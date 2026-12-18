@@ -70,8 +70,8 @@ public class Probe {
                     }
                 }
             }
-            boolean twoOutputs = name.endsWith("adder") || name.endsWith("split_add")
-                    || name.equals("sort") || name.equals("overflow");
+            boolean twoOutputs = name.endsWith("adder") || name.endsWith("subtractor") || name.endsWith("split_add")
+                    || name.endsWith("sort") || name.equals("overflow");
             int outputs = tables.isEmpty() ? (twoOutputs ? 2 : 1) : tables.size();
             if (pads.size() != outputs || (tables.isEmpty() && (a.isEmpty() || b.isEmpty())))
                 throw new AssertionError("Missing I/O for " + name);
@@ -85,7 +85,7 @@ public class Probe {
         void load(ServerLevel world, BlockPos origin) {
             boolean wired = name.equals("wired_adder");
             var template = world.getServer().getStructureTemplateManager()
-                    .get(Identifier.parse("hexwire:" + (wired ? "adder" : name))).orElseThrow();
+                    .get(Identifier.parse("hexwire:" + (wired ? "v4_adder" : name))).orElseThrow();
             if (!template.placeInWorld(world, origin, origin, new StructurePlaceSettings(), world.getRandom(), 3))
                 throw new AssertionError("Placement failed");
             scan(world,origin,template.getSize().getX(),template.getSize().getZ());
@@ -131,10 +131,12 @@ public class Probe {
             boolean ok = switch (name) {
                 case "min", "old_min" -> first == Math.min(x,y);
                 case "max", "old_max" -> first == Math.max(x,y);
-                case "abs", "old_abs" -> first == Math.abs(x-y);
+                case "abs", "old_abs", "v1_abs" -> first == Math.abs(x-y);
                 case "carry", "old_carry" -> first == (sum>=16?15:0);
-                case "sort" -> first == Math.min(x,y) && read(world,1) == Math.max(x,y);
+                case "sort", "v1_sort" -> first == Math.min(x,y) && read(world,1) == Math.max(x,y);
                 case "overflow" -> first == (sum>=16?15:0) && read(world,1) == Math.max(0,sum-16);
+                case "subtractor", "compact_subtractor", "shallow_subtractor" ->
+                    first == Math.floorMod(x-y,16) && read(world,1) == (x<y?15:0);
                 case "custom" -> first == Character.digit(tables.get(0).charAt(16*x+y),16)
                         && (tables.size()==1 || read(world,1) == Character.digit(tables.get(1).charAt(16*x+y),16));
                 case "reference", "sat_add", "old_sat_add", "v2_sat_add" -> first == Math.min(sum,15);
@@ -261,6 +263,15 @@ public class Probe {
                 for (int x=0; x<16; x++) order.add(16*fixed+x);
                 for (int x=15; x>=0; x--) order.add(16*x+fixed);
             }
+            // Cross from A = B to A = B - 1 and back for every combination.
+            for (int a=0; a<16; a++) {
+                int equal=16*a+a;
+                order.add(equal);
+                for (int b=1; b<16; b++) {
+                    order.add(16*(b-1)+b);
+                    order.add(equal);
+                }
+            }
         }
     }
 
@@ -294,6 +305,7 @@ public class Probe {
             for (int cx=4;cx<=15;cx++) {
                 world.setChunkForced(cx,4,true);
                 world.setChunkForced(cx,6,true);
+                if (cx>=8) world.setChunkForced(cx,8,true);
             }
             if (Files.exists(Path.of("custom.hex")))
                 for (int cx=4;cx<=6;cx++) for (int cz=8;cz<=10;cz++) world.setChunkForced(cx,cz,true);
@@ -316,6 +328,14 @@ public class Probe {
                                      "old_abs", "abs", "old_carry", "carry", "sort", "overflow")) {
                 Build build=new Build(id);
                 build.load(world,new BlockPos(x,64,96));
+                builds.add(build);
+                x += 16;
+            }
+            x = 128;
+            for (String id : List.of("v4_adder", "compact_adder", "subtractor", "compact_subtractor",
+                                     "shallow_subtractor", "v1_abs", "v1_sort")) {
+                Build build=new Build(id);
+                build.load(world,new BlockPos(x,64,128));
                 builds.add(build);
                 x += 16;
             }
@@ -347,8 +367,14 @@ public class Probe {
             }
             if (errors==0) {
                 for (String name : List.of("reference","old_sat_add","v2_sat_add")) compare(name,"sat_add");
-                for (String name : List.of("old_adder","reference_adder","v2_adder","v3_adder")) compare(name,"adder");
-                compare("adder","wired_adder");
+                for (String name : List.of("old_adder","reference_adder","v2_adder","v3_adder",
+                                           "v4_adder","wired_adder","compact_adder")) compare(name,"adder");
+                compare("v4_adder","wired_adder");
+                compare("subtractor","compact_subtractor");
+                compare("subtractor","shallow_subtractor");
+                compare("compact_subtractor","shallow_subtractor");
+                compare("v1_abs","abs");
+                compare("v1_sort","sort");
                 compare("v1_split_add","split_add");
                 for (String name : List.of("min","max","abs","carry")) compare("old_"+name,name);
                 compare("old_min","sort","old_max");

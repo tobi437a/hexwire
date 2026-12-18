@@ -14,13 +14,18 @@ pub enum Cell {
     Read(Id),
     Logic(Gate),
     Boost(Id),
+    // Both side ports of the same comparator are driven.
+    Dual(Gate, Id),
+    // A comparator isolates the end of a dust run from its consumers.
+    Buffer(Id, u8),
 }
 
 impl Cell {
-    pub fn inputs(self) -> (Id, Option<Id>) {
+    pub fn inputs(self) -> (Id, Option<Id>, Option<Id>) {
         match self {
-            Self::Read(r) | Self::Boost(r) => (r, None),
-            Self::Logic(g) => (g.rear, Some(g.side)),
+            Self::Read(r) | Self::Boost(r) | Self::Buffer(r, _) => (r, None, None),
+            Self::Logic(g) => (g.rear, Some(g.side), None),
+            Self::Dual(g, other) => (g.rear, Some(g.side), Some(other)),
         }
     }
 }
@@ -103,6 +108,25 @@ pub struct Design {
     pub pads: Vec<Output>,
 }
 
+#[derive(Clone, Copy)]
+pub struct Constraints {
+    pub budget: usize,
+    pub depth: usize,
+    pub size: Option<Pos>,
+    pub internal_flag: bool,
+}
+
+impl Default for Constraints {
+    fn default() -> Self {
+        Self {
+            budget: crate::stages::MAX_DEVICES,
+            depth: crate::stages::MAX_DEVICES,
+            size: None,
+            internal_flag: false,
+        }
+    }
+}
+
 struct Search<'a> {
     signals: [Signal; SLOTS],
     constants: [Signal; 16],
@@ -110,11 +134,19 @@ struct Search<'a> {
     depth: [usize; SLOTS],
     goals: Vec<Goal>,
     placer: Placer<'a>,
+    branches: Option<crate::stages::Branches>,
+    max_depth: usize,
 }
 
 impl Search<'_> {
     fn match_outputs(&mut self, count: usize, sinks: u32) {
         let cells = &self.cells[..count];
+        if let Some(branches) = &mut self.branches {
+            if sinks.count_ones() == 1 {
+                branches.consider(cells, &self.signals, &self.constants);
+            }
+            return;
+        }
         let depth = *self.depth[INPUTS..INPUTS + count].iter().max().unwrap();
         for &first in &self.goals[0].pads {
             let open = sinks & !first.drivers();
@@ -134,7 +166,11 @@ impl Search<'_> {
 
     fn try_cell(&mut self, cell: Cell, count: usize, left: usize, sinks: u32) {
         let id = INPUTS + count;
-        let (r, s) = cell.inputs();
+        let (r, s, _) = cell.inputs();
+        let depth = 1 + self.depth[r].max(s.map_or(0, |i| self.depth[i]));
+        if depth > self.max_depth {
+            return;
+        }
         let used = 1 << r | s.map_or(0, |i| 1 << i);
         // Keep one ordering of independent adjacent cells.
         if count > 0 && used & (1 << (id - 1)) == 0 && cell < self.cells[count - 1] {
@@ -143,13 +179,19 @@ impl Search<'_> {
         let next = (sinks & !used) | (1 << id);
         // A cell can retire at most two sinks and creates one. Each pad
         // can take at most two drivers.
-        if next.count_ones() as usize > left - 1 + 2 * self.goals.len() {
+        let terminals = if self.branches.is_some() {
+            1
+        } else {
+            2 * self.goals.len()
+        };
+        if next.count_ones() as usize > left - 1 + terminals {
             return;
         }
         let signal = match cell {
             Cell::Read(r) => self.signals[r],
             Cell::Logic(g) => self.signals[r].apply(&self.signals[g.side], g.mode),
             Cell::Boost(r) => self.signals[r].boost(),
+            Cell::Dual(..) | Cell::Buffer(..) => unreachable!("only used to join branches"),
         };
         // Two separate readers can be needed to keep a merged pad from
         // backfeeding a branch. Both must still read the same barrel.
@@ -161,7 +203,7 @@ impl Search<'_> {
             return;
         }
         self.signals[id] = signal;
-        self.depth[id] = 1 + self.depth[r].max(s.map_or(0, |i| self.depth[i]));
+        self.depth[id] = depth;
         self.cells[count] = cell;
         let mut lengths = [0; 2];
         for (i, goal) in self.goals.iter_mut().enumerate() {
@@ -201,7 +243,24 @@ impl Search<'_> {
 }
 
 pub fn design(targets: &[Spec], budget: usize, size: Option<Pos>) -> Result<Design, String> {
-    assert!((1..=2).contains(&targets.len()) && budget <= LIMIT);
+    search(
+        targets,
+        Constraints {
+            budget,
+            size,
+            ..Default::default()
+        },
+    )
+}
+
+pub fn search(targets: &[Spec], constraints: Constraints) -> Result<Design, String> {
+    let Constraints {
+        budget,
+        size,
+        depth,
+        ..
+    } = constraints;
+    assert!((1..=2).contains(&targets.len()) && budget <= crate::stages::MAX_DEVICES);
     let mut signals = [Signal::default(); SLOTS];
     signals[A] = Signal::pack(&table(|a, _| a));
     signals[B] = Signal::pack(&table(|_, b| b));
@@ -214,15 +273,34 @@ pub fn design(targets: &[Spec], budget: usize, size: Option<Pos>) -> Result<Desi
         depth: [0; SLOTS],
         goals: targets.iter().map(Goal::new).collect(),
         placer: Placer::new(targets, size),
+        branches: None,
+        max_depth: depth,
     };
-    for count in 1..=budget {
+    for count in 1..=budget.min(LIMIT) {
         search.visit(0, count, 0);
         if let Some(winner) = search.placer.best {
             return Ok(winner);
         }
     }
+    search.goals.clear();
+    if targets.len() == 2 && budget >= 4 {
+        for flag in 0..2 {
+            if let Some(branches) = crate::stages::Branches::new(&targets[flag], &targets[1 - flag])
+            {
+                search.branches = Some(branches);
+                for count in 1..=4 {
+                    search.visit(0, count, 0);
+                }
+                let branches = search.branches.take().unwrap();
+                if let Some(winner) = branches.place(targets, flag, constraints) {
+                    return Ok(winner);
+                }
+            }
+        }
+    }
     Err(format!(
-        "no routable design found with at most {budget} devices"
+        "no routable design found under these constraints (up to {} devices in the flat search, up to {budget} for staged designs with a binary output)",
+        budget.min(LIMIT)
     ))
 }
 
@@ -242,6 +320,17 @@ impl std::fmt::Display for Design {
             match cell {
                 Cell::Read(r) => writeln!(f, "read({})", name(r))?,
                 Cell::Boost(r) => writeln!(f, "repeat({})", name(r))?,
+                Cell::Buffer(r, loss) => writeln!(f, "buffer({} - {loss} via dust)", name(r))?,
+                Cell::Dual(g, other) => {
+                    let op = if g.mode == Mode::Sub { "sub" } else { "cmp" };
+                    writeln!(
+                        f,
+                        "{op}({}, max({}, {})) via both sides",
+                        name(g.rear),
+                        name(g.side),
+                        name(other)
+                    )?;
+                }
                 Cell::Logic(g) => {
                     let op = if g.mode == Mode::Sub { "sub" } else { "cmp" };
                     writeln!(f, "{op}({}, {})", name(g.rear), name(g.side))?;

@@ -52,6 +52,23 @@ impl Signal {
         out
     }
 
+    // Both side inputs on a comparator participate in the same maximum.
+    pub(crate) fn max(&self, other: &Self) -> Self {
+        let mut result = Self::default();
+        for word in 0..4 {
+            let mut select = 0;
+            for bit in 0..4 {
+                let a = self.0[bit][word];
+                let b = other.0[bit][word];
+                select = (a & !b) | (!(a ^ b) & select);
+            }
+            for bit in 0..4 {
+                result.0[bit][word] = (self.0[bit][word] & select) | (other.0[bit][word] & !select);
+            }
+        }
+        result
+    }
+
     // A dust junction takes the stronger signal independently in each row.
     // If neither driver exceeds the target, at least one must equal it.
     pub(crate) fn gaps(&self, target: &Self) -> Option<[u64; 4]> {
@@ -261,6 +278,7 @@ mod tests {
             Signal::pack(&table(|_, y| if y > 0 { 15 } else { 0 }))
         );
         let maximum = Signal::pack(&table(u8::max));
+        assert_eq!(a.max(&b), maximum);
         assert!(maximum.gaps(&a).is_none());
         let missing = a.gaps(&maximum).unwrap();
         for i in 0..256 {

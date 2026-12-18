@@ -14,6 +14,8 @@ pub fn builtin(name: &str) -> Result<Spec, String> {
         "excess" => table(|a, b| (a + b).saturating_sub(15)),
         "carry" => table(|a, b| 15 * u8::from(a + b >= 16)),
         "wrap" => table(|a, b| (a + b) % 16),
+        "wrap-sub" => table(|a, b| (16 + a - b) % 16),
+        "borrow" => table(|a, b| 15 * u8::from(a < b)),
         "complement" => table(|a, _| 15 - a),
         _ => return Err(format!("unknown target '{name}', see --help")),
     })

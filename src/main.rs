@@ -1,13 +1,13 @@
 mod circuit;
 mod design;
 mod fabric;
-mod joint;
 mod layout;
 mod nbt;
 mod plan;
 mod search;
 mod settled;
 mod specs;
+mod stages;
 
 use search::{LIMIT, synthesize};
 use std::{env, fs, process::ExitCode};
@@ -16,17 +16,22 @@ const HELP: &str = "Hexwire | Java Edition 1.21.1 analog logic
 
   hexwire solve <target> [--max N] [--nbt PATH]
   hexwire solve --table <file> [--max N] [--nbt PATH]
-  hexwire design <target> [<target>] [--max N] [--size WxL] [--svg PATH] [--nbt PATH]
+  hexwire design <target> [<target>] [--max N] [--depth N] [--size WxL] [--internal-flag]
+                 [--svg PATH] [--nbt PATH]
   hexwire adder [--nbt PATH]
   hexwire split-add [--nbt PATH]
 
 adder returns the low hex digit and a carry of 0 or 15.
 split-add returns the sum capped at 15 and the remaining amount.
 
-Targets: sub, cmp, min, max, abs, sat-add, excess, carry, wrap, complement
+Targets: sub, cmp, min, max, abs, sat-add, excess, carry, wrap, complement,
+         wrap-sub, borrow
 Tables contain 256 hex digits, row A, column B. Whitespace is ignored.
 solve minimizes logical comparators (default 4, range 0..6).
-design searches placed devices (default 6, range 1..6) on up to 36 floor cells.
+design searches up to 6 devices, then tries staged designs with a binary output.
+--max limits total devices (1..11, default 11). Floor area is at most 36.
+--depth limits the longest chain of devices including readers (1..11).
+--internal-flag allows an interior flag pad in staged designs.
 Either design target may be --table <file>. Pads follow argument order.";
 
 fn read_table(args: &mut impl Iterator<Item = String>) -> Result<search::Spec, String> {
@@ -46,19 +51,24 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let mut targets = Vec::new();
     let mut names = Vec::new();
     let mut svg = None;
-    let mut limit = LIMIT;
-    let mut size = None;
+    let mut limits = design::Constraints::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--max" => {
-                limit = args
+            "--max" | "--depth" => {
+                let n = args
                     .next()
                     .and_then(|v| v.parse().ok())
-                    .filter(|n| (1..=LIMIT).contains(n))
-                    .ok_or("expected --max 1..6")?
+                    .filter(|n| (1..=stages::MAX_DEVICES).contains(n))
+                    .ok_or_else(|| format!("expected {arg} 1..11"))?;
+                if arg == "--max" {
+                    limits.budget = n;
+                } else {
+                    limits.depth = n;
+                }
             }
+            "--internal-flag" => limits.internal_flag = true,
             "--size" => {
-                size = Some(
+                limits.size = Some(
                     args.next()
                         .as_deref()
                         .and_then(parse_size)
@@ -83,7 +93,15 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     if path.is_some() && path == svg {
         return Err("use different files for SVG and NBT".into());
     }
-    let d = design::design(&targets, limit, size)?;
+    if limits.internal_flag
+        && (targets.len() != 2
+            || !targets
+                .iter()
+                .any(|t| t.iter().all(|v| matches!(v, 0 | 15))))
+    {
+        return Err("--internal-flag needs two targets including a binary output (0 or 15)".into());
+    }
+    let d = design::search(&targets, limits)?;
     println!("{d}\nVerified all 256 input pairs on the placed layout.");
     if let Some(file) = svg {
         fs::write(&file, plan::svg(&d, &names)).map_err(|e| format!("{file}: {e}"))?;
@@ -182,7 +200,7 @@ fn run() -> Result<(), String> {
     if let Some(path) = path {
         let layout = match command.as_deref() {
             Some("split-add") => design::design(&targets, LIMIT, None)?.layout,
-            Some("adder") => joint::place(&targets)?,
+            Some("adder") => design::design(&targets, stages::MAX_DEVICES, None)?.layout,
             _ => {
                 let board = layout::Layout::place(&circuit, circuit.outputs[0])?;
                 board.check(&targets[0])?;

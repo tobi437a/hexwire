@@ -14,24 +14,30 @@ The two references implement published ideas in our own test layouts. The refere
 
 ## Standard results
 
-Each Hexwire build below uses one barrel per input. Footprints include the barrels and output pads. Delays are in game ticks.
+Each Hexwire build below uses one barrel per input. Footprints include the barrels and output pads. Delays are in game ticks across the 512-trial standard run.
 
 | Build | Footprint | Comparators | Repeaters | Mean game ticks | Longest observed | Errors |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | [Minimum](../examples/min.nbt) | 4 × 3 | 4 | 0 | 4.688 | 6 | 0/512 |
 | [Maximum](../examples/max.nbt) | 5 × 1 | 2 | 0 | 1.840 | 2 | 0/512 |
-| [Absolute difference](../examples/abs.nbt) | 4 × 4 | 6 | 0 | 3.672 | 4 | 0/512 |
+| [Absolute difference](../examples/abs.nbt) | 5 × 5 | 5 | 0 | 3.672 | 4 | 0/512 |
 | [Carry](../examples/carry.nbt) | 4 × 3 | 3 | 1 | 3.695 | 8 | 0/512 |
-| [Sorter](../examples/sort.nbt) | 4 × 6 | 6 | 0 | 3.934 | 6 | 0/512 |
+| [Sorter](../examples/sort.nbt) | 5 × 4 | 5 | 0 | 3.918 | 6 | 0/512 |
 | [Carry and excess over 16](../examples/overflow.nbt) | 3 × 5 | 3 | 1 | 4.938 | 8 | 0/512 |
 | [Capped sum](../examples/sat_add.nbt) | 3 × 5 | 5 | 0 | 4.535 | 8 | 0/512 |
 | [Capped sum and excess](../examples/split_add.nbt) | 6 × 4 | 6 | 0 | 5.617 | 8 | 0/512 |
-| [Sum and carry](../examples/adder.nbt) | 7 × 5 | 9 | 1 | 7.789 | 10 | 0/512 |
-| [Sum and carry with external carry tap](../docs/guide.md#addition-with-carry-output) | 8 × 5 | 9 | 2 | 7.813 | 10 | 0/512 |
+| [Half subtractor (compact edge)](../examples/subtractor.nbt) | 6 × 4 | 7 | 1 | 6.957 | 10 | 0/512 |
+| [Half subtractor (depth 4 edge)](../examples/shallow_subtractor.nbt) | 7 × 4 | 6 | 2 | 5.113 | 8 | 0/512 |
+| [Half subtractor (interior borrow)](../examples/compact_subtractor.nbt) | 5 × 4 | 6 | 1 | 5.113 | 8 | 0/512 |
+| [Half adder (exposed carry)](../examples/adder.nbt) | 6 × 6 | 9 | 2 | 7.789 | 10 | 0/512 |
+| [Half adder (interior carry)](../examples/compact_adder.nbt) | 5 × 7 | 9 | 1 | 7.789 | 10 | 0/512 |
 
-### One sorter or two circuits
+### Paired comparisons against earlier Hexwire builds
 
-The paired test compared the sorter with running the minimum and maximum builds side by side. The two independent circuits are ready when both outputs settle, so the probe takes the larger delay on each trial. The sorter averaged 3.934 ticks versus 4.723 for the separate circuits and finished sooner in 328 trials, tied in 31 and took longer in 153. Both options use six comparators and peaked at six ticks. The sorter uses one pair of input barrels in a 24-cell footprint. The two independent rectangles total 17 cells before separation and wiring and use two pairs of barrels.
+- **Sorter (`sort` vs `v1_sort` and `min + max`):** Using one reader and a strongly powered stone fork shrank the sorter from 6 comparators in 4 × 6 (24 cells) to 5 comparators in 5 × 4 (20 cells). In the 512-trial run, the new sorter tied `v1_sort` on 508 trials and finished sooner on 4 (mean 3.918 vs 3.934; stress: 11 faster, 2,005 same, 0 slower). Compared with running `min` and `max` side by side (6 comparators total, two pairs of barrels, mean 4.723), the sorter finished sooner on 328 trials, tied on 31 and took longer on 153.
+- **Absolute difference (`abs` vs `v1_abs`):** Strongly powered turns cut `abs` from 6 comparators to 5 while tying `v1_abs` on all 512 standard trials and all 2,016 stress trials (mean 3.672, peak 4). The trade-off is a larger rectangle: 5 × 5 (25 cells) versus 4 × 4 (16 cells). Passing `--size 4x4` keeps the 6-comparator build.
+- **Half subtractor variants:** Default `design wrap-sub borrow` prioritizes footprint after device count and picks a 6 × 4, depth-5 build (7 comparators, 1 repeater, mean 6.957, peak 10). Adding `--depth 4` trades 4 floor cells (7 × 4) and swaps one comparator for a second repeater, cutting mean delay to 5.113 and peak to 8 — faster than the compact edge build on 456 of 512 trials (1,402 of 2,016 in stress) and never slower. It ties the 7-device, 5 × 4 interior-borrow build on every trial.
+- **Half adder (`adder` vs earlier versions):** The solver-discovered 6 × 6 adder exposes both pads on the perimeter and tied both the old hand-coded 7 × 5 interior-carry build (`v4_adder`) and the new solver-discovered 5 × 7 interior-carry build (`compact_adder`) on all 512 standard trials and all 2,016 stress trials (mean 7.789, peak 10). Compared with adding an underfloor carry tap to `v4_adder` (`wired_adder`, 8 × 5 plus an extra support layer, mean 7.813), the new 6 × 6 build finished sooner on 6 standard trials (13 in stress) and never took longer. Compared with the earlier 6 × 6 exposed-carry build (`v3_adder`, mean 8.215), it was faster on 147 trials, tied on 295 and slower on 70.
 
 ### Addition and player references
 
@@ -42,25 +48,23 @@ The paired test compared the sorter with running the minimum and maximum builds 
 
 The Hexwire capped adder tied the reconstruction on all 512 trials. Its 3 × 5 rectangle uses one fewer floor cell and is one block longer.
 
-The Hexwire half adder uses 35 floor cells versus 72 for the reconstruction, and one pair of input barrels versus three. It tied on 358 trials and took longer on 154.
-
-The 7 × 5 measurements use the interior carry pad. The external tap adds a repeater under the eastern edge and dust outside, with an extra layer of supports. In a separate build in the same world, measuring that dust tied the interior pad on 506 trials and took longer on six.
+The Hexwire half adder uses 36 floor cells versus 72 for the reconstruction, exposes both outputs on the perimeter, and uses one pair of input barrels versus three. It tied on 358 trials and took longer on 154 (mean 7.789 vs 7.172; both peaked at 10 ticks).
 
 ## Run the tests
 
 Install vanilla Java Edition 26.4.1 through the launcher, JDK 25 and Python 3.11+. Run `python verification/run.py` from the repository. Use `--minecraft PATH` and `--jdk PATH` for custom installation roots. The script runs the installed game code locally in a temporary world under `target`. The console log is written to `target/gametest.log`. No Minecraft binaries are distributed.
 
-The [probe](Probe.java) places all 22 configurations in the same GameTest world, allows 40 ticks to settle and applies the same input pair to all builds within each tick, reversing build order on alternate trials. It verifies barrel levels and reads actual output dust power every game tick. Delay is the first tick from which all outputs stay correct for the remainder of a 36-tick window. An unchanged correct output can score zero. The test visits every input pair in two shuffled orders. This samples transitions and does not guarantee glitch-free operation, a worst-case bound across every transition or a sustainable clock rate.
+The [probe](Probe.java) places all 30 configurations in the same GameTest world, allows 40 ticks to settle and applies the same input pair to all builds within each tick, reversing build order on alternate trials. It verifies barrel levels and reads actual output dust power every game tick. Delay is the first tick from which all outputs stay correct for the remainder of a 36-tick window. An unchanged correct output can score zero. The test visits every input pair in two shuffled orders. This samples transitions and does not guarantee glitch-free operation, a worst-case bound across every transition or a sustainable clock rate.
 
-Run `python verification/run.py --stress` to include transitions between every pair of states summing to 15 and 16 in both directions, plus sweeps that change one input at a time. All 22 configurations passed all 1,520 trials each. These include the standard 512 trials.
+Run `python verification/run.py --stress` to include transitions between every pair of states summing to 15 and 16 in both directions, every transition between `A = B` and `A = B − 1` in both directions (borrow boundary), plus sweeps that change one input at a time. All 30 configurations passed all 2,016 trials each. These include the standard 512 trials.
 
 ### Check a custom build
 
 To measure a new design in the same world, pass its structure and one or two expected tables to `--check`. The probe reads the tables independently of the Rust solver, in the same order as the gold pads. It checks every input pair even for a function that uses only one barrel. Use a structure produced by `design` and keep the exported orientation.
 
 ```sh
-cargo run --release -- design --table examples/max.hex --table examples/min.hex --size 6x4 --nbt target/custom.nbt
-python verification/run.py --check target/custom.nbt examples/max.hex examples/min.hex
+cargo run --release -- design --table examples/borrow.hex --table examples/tolerance.hex --max 6 --depth 3 --size 4x7 --nbt target/custom.nbt
+python verification/run.py --check target/custom.nbt examples/borrow.hex examples/tolerance.hex
 ```
 
-Look for `HEXWIRE custom failures=0/512` and the final verified trial count. The same option works with `--stress`. A table contains 256 hexadecimal digits ordered by A then B. Whitespace is ignored.
+Look for `HEXWIRE custom failures=0/512` (mean 4.250, longest 6 on this example) and the final verified trial count. The same option works with `--stress` (0/2,016, mean 4.185, longest 6). A table contains 256 hexadecimal digits ordered by A then B. Whitespace is ignored.

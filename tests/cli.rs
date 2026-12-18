@@ -46,6 +46,29 @@ fn unpack(bytes: &[u8]) -> Vec<u8> {
 fn exported_structures_match_examples() {
     for (args, name) in [
         (&["adder"][..], "adder"),
+        (&["design", "wrap", "carry"][..], "adder"),
+        (
+            &["design", "wrap", "carry", "--internal-flag", "--max", "10"][..],
+            "compact_adder",
+        ),
+        (&["design", "wrap-sub", "borrow"][..], "subtractor"),
+        (
+            &["design", "wrap-sub", "borrow", "--depth", "4"][..],
+            "shallow_subtractor",
+        ),
+        (
+            &[
+                "design",
+                "--table",
+                "examples/wrap_sub.hex",
+                "--table",
+                "examples/borrow.hex",
+                "--internal-flag",
+                "--max",
+                "7",
+            ][..],
+            "compact_subtractor",
+        ),
         (&["split-add"][..], "split_add"),
         (&["design", "sat-add", "excess"][..], "split_add"),
         (&["design", "sat-add"][..], "sat_add"),
@@ -63,7 +86,9 @@ fn exported_structures_match_examples() {
         let mut command = cli();
         command.args(args).arg("--nbt").arg(&path);
         let svg = path.with_extension("svg");
-        if name == "sort" {
+        let with_svg = args[0] == "design"
+            && matches!(name, "sort" | "adder" | "subtractor" | "shallow_subtractor");
+        if with_svg {
             command.arg("--svg").arg(&svg);
         }
         let out = command.output().unwrap();
@@ -76,10 +101,10 @@ fn exported_structures_match_examples() {
         fs::remove_file(path).unwrap();
         let example = fs::read(format!("examples/{name}.nbt")).unwrap();
         assert_eq!(unpack(&data), unpack(&example));
-        if name == "sort" {
+        if with_svg {
             let plan = fs::read_to_string(&svg).unwrap();
             fs::remove_file(svg).unwrap();
-            let example = fs::read_to_string("examples/sort.svg").unwrap();
+            let example = fs::read_to_string(format!("examples/{name}.svg")).unwrap();
             assert_eq!(plan, example.replace("\r\n", "\n"));
         }
     }
@@ -118,7 +143,12 @@ fn design_rejects_bad_constraints_and_impossible_floors() {
     for args in [
         &["design"][..],
         &["design", "min", "max", "abs"],
-        &["design", "max", "--max", "7"],
+        &["design", "max", "--max", "12"],
+        &["design", "max", "--depth", "0"],
+        &["design", "max", "--depth", "12"],
+        &["design", "min", "max", "--internal-flag"],
+        &["design", "carry", "--internal-flag"],
+        &["design", "min", "--depth", "1"],
         &["design", "max", "--size", "3"],
         &["design", "max", "--size", "0x1"],
         &["design", "max", "--size", "2x2", "--max", "2"],
@@ -126,6 +156,40 @@ fn design_rejects_bad_constraints_and_impossible_floors() {
     ] {
         let out = cli().args(args).output().unwrap();
         assert!(!out.status.success(), "{args:?}");
+    }
+}
+
+#[test]
+fn custom_flag_infers_the_internal_dust_run_in_either_pad_order() {
+    let out = cli()
+        .args([
+            "design",
+            "--table",
+            "examples/borrow.hex",
+            "--table",
+            "examples/tolerance.hex",
+            "--max",
+            "6",
+            "--depth",
+            "3",
+            "--size",
+            "4x7",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8(out.stdout).unwrap();
+    for part in [
+        "6 devices, depth 3, 4 x 7",
+        "- 2 via dust",
+        "O2 = max(",
+        "Verified all 256",
+    ] {
+        assert!(text.contains(part), "{text}");
     }
 }
 
