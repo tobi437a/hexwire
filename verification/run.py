@@ -11,9 +11,20 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION = "26.4.1"
 parser = argparse.ArgumentParser()
 parser.add_argument("--stress", action="store_true", help="Also test carry transitions and single-input sweeps")
+parser.add_argument("--check", type=Path, nargs="+", metavar="FILE",
+                    help="Also test a design NBT against one or two .hex files in pad order")
 parser.add_argument("--minecraft", type=Path, default=Path(os.environ.get("APPDATA", Path.home())) / ".minecraft")
 parser.add_argument("--jdk", type=Path, default=Path(shutil.which("javac") or "javac").resolve().parents[1])
 args = parser.parse_args()
+tables = []
+if args.check:
+    if len(args.check) not in (2, 3):
+        parser.error("--check needs a structure and one or two output tables")
+    for path in args.check[1:]:
+        table = "".join(path.read_text(encoding="utf-8").split()).lower()
+        if len(table) != 256 or set(table) - set("0123456789abcdef"):
+            parser.error(f"{path} must contain 256 hex digits")
+        tables.append(table)
 client = args.minecraft / "versions" / VERSION / VERSION
 metadata = json.loads(Path(str(client) + ".json").read_text())
 libs = [args.minecraft / "libraries" / x["downloads"]["artifact"]["path"] for x in metadata["libraries"]]
@@ -27,11 +38,15 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
     data = pack / "data/hexwire"
     (data / "test_instance").mkdir(parents=True)
     (data / "structure").mkdir()
-    for name in ("adder", "sat_add"):
+    for name in ("adder", "sat_add", "min", "max", "abs", "carry"):
         shutil.copyfile(ROOT / "examples" / (name + ".nbt"), data / "structure" / (name + ".nbt"))
         shutil.copyfile(ROOT / "verification/before" / (name + ".nbt"), data / "structure" / ("old_" + name + ".nbt"))
-    shutil.copyfile(ROOT / "examples/split_add.nbt", data / "structure/split_add.nbt")
-    for name in ("v2_adder.nbt", "v3_adder.nbt"):
+    for name in ("split_add.nbt", "sort.nbt", "overflow.nbt"):
+        shutil.copyfile(ROOT / "examples" / name, data / "structure" / name)
+    if tables:
+        shutil.copyfile(args.check[0], data / "structure/custom.nbt")
+        (work / "custom.hex").write_text("\n".join(tables), encoding="ascii")
+    for name in ("v2_adder.nbt", "v3_adder.nbt", "v2_sat_add.nbt", "v1_split_add.nbt"):
         shutil.copyfile(ROOT / "verification/before" / name, data / "structure" / name)
     (pack / "pack.mcmeta").write_text(json.dumps({"pack": {
         "description": "Hexwire test fixtures", "min_format": 129, "max_format": 129

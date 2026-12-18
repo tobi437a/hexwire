@@ -1,8 +1,12 @@
 mod circuit;
+mod design;
+mod fabric;
 mod joint;
 mod layout;
 mod nbt;
+mod plan;
 mod search;
+mod settled;
 mod specs;
 
 use search::{LIMIT, synthesize};
@@ -12,6 +16,7 @@ const HELP: &str = "Hexwire | Java Edition 1.21.1 analog logic
 
   hexwire solve <target> [--max N] [--nbt PATH]
   hexwire solve --table <file> [--max N] [--nbt PATH]
+  hexwire design <target> [<target>] [--max N] [--size WxL] [--svg PATH] [--nbt PATH]
   hexwire adder [--nbt PATH]
   hexwire split-add [--nbt PATH]
 
@@ -20,10 +25,93 @@ split-add returns the sum capped at 15 and the remaining amount.
 
 Targets: sub, cmp, min, max, abs, sat-add, excess, carry, wrap, complement
 Tables contain 256 hex digits, row A, column B. Whitespace is ignored.
-The comparator budget defaults to 4, range 0..6. Try small budgets first.";
+solve minimizes logical comparators (default 4, range 0..6).
+design searches placed devices (default 6, range 1..6) on up to 36 floor cells.
+Either design target may be --table <file>. Pads follow argument order.";
+
+fn read_table(args: &mut impl Iterator<Item = String>) -> Result<search::Spec, String> {
+    let path = args.next().ok_or("missing table path")?;
+    let text = fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
+    specs::parse_table(&text)
+}
+
+fn parse_size(s: &str) -> Option<layout::Pos> {
+    let (w, l) = s.split_once('x')?;
+    let dim = |n: &str| n.parse().ok().filter(|v| (1..=48).contains(v));
+    Some(layout::Pos(dim(w)?, dim(l)?))
+}
+
+fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
+    let mut path = None;
+    let mut targets = Vec::new();
+    let mut names = Vec::new();
+    let mut svg = None;
+    let mut limit = LIMIT;
+    let mut size = None;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--max" => {
+                limit = args
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .filter(|n| (1..=LIMIT).contains(n))
+                    .ok_or("expected --max 1..6")?
+            }
+            "--size" => {
+                size = Some(
+                    args.next()
+                        .as_deref()
+                        .and_then(parse_size)
+                        .ok_or("expected --size WxL with each side in 1..48")?,
+                )
+            }
+            "--svg" if svg.is_none() => svg = Some(args.next().ok_or("missing SVG path")?),
+            "--nbt" if path.is_none() => path = Some(args.next().ok_or("missing NBT path")?),
+            "--table" => {
+                targets.push(read_table(&mut args)?);
+                names.push("table".to_owned());
+            }
+            name => {
+                targets.push(specs::builtin(name)?);
+                names.push(arg);
+            }
+        }
+    }
+    if !(1..=2).contains(&targets.len()) {
+        return Err("design expects one or two targets".into());
+    }
+    if path.is_some() && path == svg {
+        return Err("use different files for SVG and NBT".into());
+    }
+    let d = design::design(&targets, limit, size)?;
+    println!("{d}\nVerified all 256 input pairs on the placed layout.");
+    if let Some(file) = svg {
+        fs::write(&file, plan::svg(&d, &names)).map_err(|e| format!("{file}: {e}"))?;
+        println!("Saved {file}.");
+    }
+    if let Some(path) = path {
+        save(path, d.layout)?;
+    }
+    Ok(())
+}
+
+fn save(path: String, layout: layout::Layout) -> Result<(), String> {
+    let structure = nbt::structure(&[layout])?;
+    let [w, h, l] = structure.size;
+    fs::write(&path, structure.data).map_err(|e| format!("{path}: {e}"))?;
+    println!(
+        "Saved {path} ({w} x {h} x {l}, {} comparators, {} repeaters).",
+        structure.comparators, structure.repeaters
+    );
+    println!("Set all A barrels (blue) alike and all B barrels (orange) alike.");
+    Ok(())
+}
 
 fn run() -> Result<(), String> {
     let mut args = env::args().skip(1).collect::<Vec<_>>();
+    if args.first().is_some_and(|s| s == "design") {
+        return run_design(args.into_iter().skip(1));
+    }
     let path = if args.len() >= 2 && args[args.len() - 2] == "--nbt" {
         let file = args.pop().unwrap();
         args.pop();
@@ -60,11 +148,7 @@ fn run() -> Result<(), String> {
         }
         Some("solve") => {
             let target = match args.next().as_deref() {
-                Some("--table") => {
-                    let path = args.next().ok_or("missing table path")?;
-                    let text = fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
-                    specs::parse_table(&text)?
-                }
+                Some("--table") => read_table(&mut args)?,
                 Some(name) => specs::builtin(name)?,
                 None => return Err(HELP.into()),
             };
@@ -96,30 +180,19 @@ fn run() -> Result<(), String> {
     specs::verify(&circuit, &targets)?;
     println!("{circuit}\nVerified all 256 input pairs.");
     if let Some(path) = path {
-        let mut layouts = Vec::new();
-        if circuit.outputs.len() == 2 {
-            let layout = if command.as_deref() == Some("split-add") {
-                joint::split(&targets)?
-            } else {
-                joint::place(&targets)?
-            };
-            layouts.push(layout);
-            println!("Verified a separate dust-based layout with one barrel per input.");
-        } else {
-            for (&output, target) in circuit.outputs.iter().zip(&targets) {
-                let layout = layout::Layout::place(&circuit, output)?;
-                layout.check(target)?;
-                layouts.push(layout);
+        let layout = match command.as_deref() {
+            Some("split-add") => design::design(&targets, LIMIT, None)?.layout,
+            Some("adder") => joint::place(&targets)?,
+            _ => {
+                let board = layout::Layout::place(&circuit, circuit.outputs[0])?;
+                board.check(&targets[0])?;
+                board
             }
+        };
+        if targets.len() == 2 {
+            println!("Verified a separate dust-based layout with one barrel per input.");
         }
-        let structure = nbt::structure(&layouts)?;
-        let [w, h, l] = structure.size;
-        fs::write(&path, structure.data).map_err(|e| format!("{path}: {e}"))?;
-        println!(
-            "Saved {path} ({w} x {h} x {l}, {} comparators, {} repeaters).",
-            structure.comparators, structure.repeaters
-        );
-        println!("Set all A barrels (blue) alike and all B barrels (orange) alike.");
+        save(path, layout)?;
     }
     Ok(())
 }

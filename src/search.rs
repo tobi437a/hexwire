@@ -10,10 +10,16 @@ pub fn table(f: impl Fn(u8, u8) -> u8) -> Spec {
 
 // Four bit planes, each carrying all 256 input pairs.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-struct Signal([[u64; 4]; 4]);
+pub(crate) struct Signal([[u64; 4]; 4]);
 
 impl Signal {
-    fn pack(spec: &Spec) -> Self {
+    pub(crate) fn at(&self, row: usize) -> u8 {
+        self.0.iter().rev().fold(0, |n, plane| {
+            2 * n + ((plane[row / 64] >> (row % 64)) & 1) as u8
+        })
+    }
+
+    pub(crate) fn pack(spec: &Spec) -> Self {
         let mut s = Self::default();
         for (i, &v) in spec.iter().enumerate() {
             assert!(v < 16);
@@ -25,7 +31,7 @@ impl Signal {
     }
 
     #[inline]
-    fn apply(&self, side: &Self, mode: Mode) -> Self {
+    pub(crate) fn apply(&self, side: &Self, mode: Mode) -> Self {
         let mut out = Self::default();
         for word in 0..4 {
             let mut borrow = 0;
@@ -44,6 +50,30 @@ impl Signal {
             }
         }
         out
+    }
+
+    // A dust junction takes the stronger signal independently in each row.
+    // If neither driver exceeds the target, at least one must equal it.
+    pub(crate) fn gaps(&self, target: &Self) -> Option<[u64; 4]> {
+        let mut gaps = [0; 4];
+        for (word, gap) in gaps.iter_mut().enumerate() {
+            let mut greater = 0;
+            for bit in (0..4).rev() {
+                let a = self.0[bit][word];
+                let b = target.0[bit][word];
+                greater |= a & !b & !*gap;
+                *gap |= a ^ b;
+            }
+            if greater != 0 {
+                return None;
+            }
+        }
+        Some(gaps)
+    }
+
+    pub(crate) fn boost(&self) -> Self {
+        let powered = std::array::from_fn(|i| self.0.iter().fold(0, |v, plane| v | plane[i]));
+        Self([powered; 4])
     }
 }
 
@@ -226,5 +256,19 @@ mod tests {
             a.apply(&b, Mode::Compare),
             Signal::pack(&table(|x, y| if x >= y { x } else { 0 }))
         );
+        assert_eq!(
+            b.boost(),
+            Signal::pack(&table(|_, y| if y > 0 { 15 } else { 0 }))
+        );
+        let maximum = Signal::pack(&table(u8::max));
+        assert!(maximum.gaps(&a).is_none());
+        let missing = a.gaps(&maximum).unwrap();
+        for i in 0..256 {
+            assert_eq!(a.at(i), (i / 16) as u8);
+            assert_eq!(
+                (missing[i / 64] >> (i % 64)) & 1,
+                u64::from(i / 16 < i % 16)
+            );
+        }
     }
 }

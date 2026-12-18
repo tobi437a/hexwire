@@ -29,6 +29,24 @@ pub enum Dir {
 }
 
 impl Dir {
+    fn rotate(self) -> Self {
+        match self {
+            Self::West => Self::North,
+            Self::East => Self::South,
+            Self::North => Self::East,
+            Self::South => Self::West,
+        }
+    }
+
+    pub fn opposite(self) -> Self {
+        match self {
+            Self::West => Self::East,
+            Self::East => Self::West,
+            Self::North => Self::South,
+            Self::South => Self::North,
+        }
+    }
+
     pub fn sides(self) -> [Dir; 2] {
         match self {
             Self::West | Self::East => [Self::North, Self::South],
@@ -61,6 +79,29 @@ struct Task {
 pub struct Layout(pub Vec<(Pos, Block)>);
 
 impl Layout {
+    pub fn rotate(&mut self) {
+        for (p, b) in &mut self.0 {
+            *p = Pos(-p.1, p.0);
+            if let Block::Comparator(d, _) | Block::Repeater(d) | Block::Conductor(d) = b {
+                *d = d.rotate();
+            }
+        }
+    }
+
+    pub fn pads(&self) -> Vec<Pos> {
+        let mut pads: Vec<_> = self
+            .0
+            .iter()
+            .filter_map(|&(p, b)| (b == Block::Pad).then_some(p))
+            .collect();
+        pads.sort_by_key(|&Pos(x, z)| (z, x));
+        pads
+    }
+
+    pub fn at(&self, p: Pos) -> Option<Block> {
+        self.0.iter().find(|(q, _)| *q == p).map(|&(_, b)| b)
+    }
+
     pub fn bounds(&self) -> (Pos, Pos) {
         let mut min = Pos(0, 0);
         let mut max = Pos(0, 0);

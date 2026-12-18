@@ -1,4 +1,5 @@
 import java.nio.file.*;
+import java.io.IOException;
 import java.util.*;
 
 import net.minecraft.SharedConstants;
@@ -36,11 +37,19 @@ public class Probe {
 
     static class Build {
         final String name;
+        final List<String> tables;
         final List<BlockPos> a = new ArrayList<>(), b = new ArrayList<>(), pads = new ArrayList<>();
         int count, repeaters, constants, failures, lastWrong, worst, total;
         final List<Integer> delays = new ArrayList<>();
 
-        Build(String name) { this.name = name; }
+        Build(String name) {
+            this.name = name;
+            try {
+                tables = name.equals("custom") ? Files.readAllLines(Path.of("custom.hex")) : List.of();
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            }
+        }
 
         void scan(ServerLevel world, BlockPos origin, int w, int l) {
             for (int z=0; z<l; z++) for (int x=0; x<w; x++) {
@@ -61,11 +70,13 @@ public class Probe {
                     }
                 }
             }
-            boolean twoOutputs = name.endsWith("adder") || name.equals("split_add");
-            if (a.isEmpty() || b.isEmpty() || pads.size() != (twoOutputs ? 2 : 1))
+            boolean twoOutputs = name.endsWith("adder") || name.endsWith("split_add")
+                    || name.equals("sort") || name.equals("overflow");
+            int outputs = tables.isEmpty() ? (twoOutputs ? 2 : 1) : tables.size();
+            if (pads.size() != outputs || (tables.isEmpty() && (a.isEmpty() || b.isEmpty())))
                 throw new AssertionError("Missing I/O for " + name);
-            if ((name.equals("adder") || name.equals("split_add") || name.equals("wired_adder"))
-                    && (a.size()!=1 || b.size()!=1))
+            if (!name.startsWith("old_") && !name.startsWith("reference") && !name.equals("v2_adder")
+                    && (a.size()>1 || b.size()>1))
                 throw new AssertionError("Expected one shared barrel per input");
             System.out.printf("HEXWIRE %s %dx%d comparators=%d repeaters=%d inputs=%d/%d full barrels=%d pads=%s%n",
                     name,w,l,count,repeaters,a.size(),b.size(),constants,pads);
@@ -116,11 +127,20 @@ public class Probe {
 
         void sample(ServerLevel world, int x, int y, int elapsed) {
             int sum=x+y;
-            boolean ok;
-            if (pads.size()==1) ok = read(world,0)==Math.min(sum,15);
-            else if (name.equals("split_add"))
-                ok = read(world,0)==Math.min(sum,15) && read(world,1)==Math.max(0,sum-15);
-            else ok = read(world,0)==sum%16 && read(world,1)==(sum>=16?15:0);
+            int first = read(world,0);
+            boolean ok = switch (name) {
+                case "min", "old_min" -> first == Math.min(x,y);
+                case "max", "old_max" -> first == Math.max(x,y);
+                case "abs", "old_abs" -> first == Math.abs(x-y);
+                case "carry", "old_carry" -> first == (sum>=16?15:0);
+                case "sort" -> first == Math.min(x,y) && read(world,1) == Math.max(x,y);
+                case "overflow" -> first == (sum>=16?15:0) && read(world,1) == Math.max(0,sum-16);
+                case "custom" -> first == Character.digit(tables.get(0).charAt(16*x+y),16)
+                        && (tables.size()==1 || read(world,1) == Character.digit(tables.get(1).charAt(16*x+y),16));
+                case "reference", "sat_add", "old_sat_add", "v2_sat_add" -> first == Math.min(sum,15);
+                case "split_add", "v1_split_add" -> first == Math.min(sum,15) && read(world,1) == Math.max(0,sum-15);
+                default -> first == sum%16 && read(world,1) == (sum>=16?15:0);
+            };
             if (!ok) lastWrong=elapsed;
             if (elapsed==WINDOW-1) {
                 if (!ok && ++failures <= 4)
@@ -244,22 +264,39 @@ public class Probe {
         }
     }
 
-    void compare(int baseline, int candidate) {
-        Build old = builds.get(baseline), current = builds.get(candidate);
-        int quicker = 0, slower = 0;
+    Build find(String name) {
+        return builds.stream().filter(b -> b.name.equals(name)).findFirst().orElseThrow();
+    }
+
+    void compare(String baseline, String candidate, String... otherOutputs) {
+        Build current = find(candidate);
+        var sources = new ArrayList<Build>();
+        sources.add(find(baseline));
+        for (String name : otherOutputs) sources.add(find(name));
+        int quicker = 0, slower = 0, total = 0, peak = 0;
         for (int i=0; i<order.size(); i++) {
-            int diff = current.delays.get(i) - old.delays.get(i);
+            int ready = 0;
+            for (Build b : sources) ready = Math.max(ready,b.delays.get(i));
+            total += ready;
+            peak = Math.max(peak,ready);
+            int diff = current.delays.get(i) - ready;
             if (diff < 0) quicker++;
             if (diff > 0) slower++;
         }
-        System.out.printf("HEXWIRE %s vs %s faster=%d same=%d slower=%d%n",
-                current.name, old.name, quicker, order.size()-quicker-slower, slower);
+        String label = String.join("+",sources.stream().map(b -> b.name).toList());
+        System.out.printf(Locale.ROOT,"HEXWIRE %s vs %s faster=%d same=%d slower=%d baseline_mean=%.3f baseline_peak=%d%n",
+                current.name, label, quicker, order.size()-quicker-slower, slower, (double)total/order.size(), peak);
     }
 
     void tick(GameTestServer server) {
         var world=server.overworld();
         if (time==-60) {
-            for (int cx=4;cx<=13;cx++) world.setChunkForced(cx,4,true);
+            for (int cx=4;cx<=15;cx++) {
+                world.setChunkForced(cx,4,true);
+                world.setChunkForced(cx,6,true);
+            }
+            if (Files.exists(Path.of("custom.hex")))
+                for (int cx=4;cx<=6;cx++) for (int cz=8;cz<=10;cz++) world.setChunkForced(cx,cz,true);
         }
         if (time==-40) {
             builds.add(reference(world,new BlockPos(65,64,65)));
@@ -273,6 +310,19 @@ public class Probe {
                 Build build=new Build(id);
                 build.load(world,new BlockPos(64+builds.size()*16,64,64));
                 builds.add(build);
+            }
+            int x = 64;
+            for (String id : List.of("v2_sat_add", "v1_split_add", "old_min", "min", "old_max", "max",
+                                     "old_abs", "abs", "old_carry", "carry", "sort", "overflow")) {
+                Build build=new Build(id);
+                build.load(world,new BlockPos(x,64,96));
+                builds.add(build);
+                x += 16;
+            }
+            if (Files.exists(Path.of("custom.hex"))) {
+                Build custom = new Build("custom");
+                custom.load(world,new BlockPos(64,64,128));
+                builds.add(custom);
             }
         }
         if (time>=0) {
@@ -296,13 +346,13 @@ public class Probe {
                 errors+=b.failures;
             }
             if (errors==0) {
-                compare(0,2);
-                compare(1,2);
-                compare(3,4);
-                compare(5,4);
-                compare(6,4);
-                compare(7,4);
-                compare(4,9);
+                for (String name : List.of("reference","old_sat_add","v2_sat_add")) compare(name,"sat_add");
+                for (String name : List.of("old_adder","reference_adder","v2_adder","v3_adder")) compare(name,"adder");
+                compare("adder","wired_adder");
+                compare("v1_split_add","split_add");
+                for (String name : List.of("min","max","abs","carry")) compare("old_"+name,name);
+                compare("old_min","sort","old_max");
+                compare("min","sort","max");
                 try {Files.writeString(Path.of("verified.txt"),"Verified " + order.size() + " trials per build.");}
                 catch (Exception e) {throw new RuntimeException(e);}
             }
