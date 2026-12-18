@@ -64,7 +64,7 @@ The search prefers fewer devices, then a smaller rectangle, lower device depth a
 
 ## Search for a logical circuit
 
-`solve` minimizes the number of logical comparators, then depth. Its older [single-output router](../src/layout.rs) can copy branches and input barrels and insert buffers. It requires a comparator output. It can replace an isolated strength-15 source with a redstone block and a three-comparator positive test with a repeater.
+`solve` minimizes the number of logical comparators, then depth. Its [single-output router](../src/layout.rs) can copy branches and input barrels and insert buffers. It requires a comparator output. It can replace an isolated strength-15 source with a redstone block and a three-comparator positive test with a repeater.
 
 ```sh
 cargo run --release -- solve sat-add
@@ -123,7 +123,7 @@ The top layer looks like this with north at the top. Arrows point toward the out
 
 `S` means subtract, `C` compare, `R` one-tick repeater, `15` full barrel, `##` smooth stone, `..` dust and `--` air. SUM and OUT are dust on gold blocks for the wrapped sum and carry respectively. A is on blue concrete and B on orange. Use smooth stone under the remaining components.
 
-**Connecting carry.** OUT is surrounded. To take carry east, replace the floor block immediately east of its gold support with a repeater pointing east at minimum delay. Keep the stone above it. Place dust one block farther east at the same height as the repeater. Support both from below. This tested connection extends the build by one column and needs an extra support layer. The [previous 6 × 6 version](../verification/before/v3_adder.nbt) has an exposed carry pad if you need both signals on the top layer.
+**Connecting carry.** OUT is surrounded. To take carry east, replace the floor block immediately east of its gold support with a repeater pointing east at minimum delay. Keep the stone above it. Place dust one block farther east at the same height as the repeater. Support both from below. This tested connection extends the build by one column and needs an extra support layer.
 
 The hand-designed output stage uses one repeater to drive OUT and suppress the low branch on overflow. A two-piece dust path reduces the excess by one. The solver pairs branches by matching barrel coordinates. Two comparators read different barrels through the same stone at right angles. Strongly powered blocks let the signals turn without extra comparators. The half-adder search limits the rectangle to 36 cells, ranks by comparator plus repeater count, then footprint and occupied cells, and checks all 256 inputs before export.
 
