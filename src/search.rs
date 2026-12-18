@@ -237,8 +237,8 @@ pub fn extend(prefix: &Circuit, spec: &Spec, max_gates: usize) -> (Option<Circui
     };
     s.signals[A] = Signal::pack(&table(|a, _| a));
     s.signals[B] = Signal::pack(&table(|_, b| b));
-    s.signals[FULL] = Signal::pack(&[15; 256]);
-    s.signals[ONE] = Signal::pack(&[1; 256]);
+    s.signals[FULL] = Signal::constant(15);
+    s.signals[ONE] = Signal::constant(1);
     for (i, g) in prefix.gates.iter().enumerate() {
         s.signals[INPUTS + i] = s.signals[g.rear].apply(&s.signals[g.side], g.mode);
         s.depth[INPUTS + i] = 1 + s.depth[g.rear].max(s.depth[g.side]);

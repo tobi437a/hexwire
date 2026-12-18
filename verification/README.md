@@ -68,7 +68,7 @@ Original player builds may differ from our reconstructions. All 65 benchmark con
 | [tiled2_full_adder](../examples/tiled2_full_adder.nbt) (`--tile y:4 --slices 2`) | 10 × 11 × 12 | 28 / 18 | 19.301 / 32 | 19.465 | 2-digit chained hex adder |
 | [tiled2_full_subtractor](../examples/tiled2_full_subtractor.nbt) (`--tile y:5 --slices 2`) | 8 × 13 × 11 | 24 / 16 | 16.668 / 30 | 16.657 | 2-digit chained hex subtractor |
 
-All seven single-stage spatial means/peaks matched Rust; composed 3D builds differed by 0.16–0.46 mean ticks from Rust estimates due to same-priority update order, while all peak ticks matched. `flow_full_adder` also beat `wire_full_adder` on 114/512 trials (40 slower; 425/238 in stress) and cut peak delay from 20 to 18; `wire_full_subtractor` trades +1.06 mean ticks for West→East wire-bus I/O in 15% less floor. [CLI tests](../tests/cli.rs) reproduce all exports.
+All seven single-stage spatial builds (`stack_max`–`spatial_adder`) matched Rust means/peaks; the five untiled composed 3D builds differed by 0.16–0.46 mean ticks from Rust estimates due to same-priority update order, while all peak ticks matched. `flow_full_adder` also beat `wire_full_adder` on 114/512 trials (40 slower; 425/238 in stress) and cut peak delay from 20 to 18; `wire_full_subtractor` trades +1.06 mean ticks for West→East wire-bus I/O in 15% less floor. [CLI tests](../tests/cli.rs) reproduce all exports.
 
 ## Key paired A/B comparisons
 

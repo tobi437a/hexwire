@@ -154,7 +154,7 @@ impl<const W: usize> Branches<W> {
         if (0..W).all(|w| (flag_ones[w] & !mask[w]) == 0) {
             return;
         }
-        // Keep up to 2 shortest/distinct implementations per coverage mask.
+        // Keep up to 12 shortest/distinct implementations per coverage mask.
         let same_mask: Vec<usize> = self
             .flag_parts
             .iter()
@@ -162,11 +162,7 @@ impl<const W: usize> Branches<W> {
             .filter(|(_, p)| p.mask == mask)
             .map(|(i, _)| i)
             .collect();
-        if let Some(&idx) = same_mask
-            .iter()
-            .find(|&&i| self.flag_parts[i].cells == cells)
-        {
-            let _ = idx;
+        if same_mask.iter().any(|&i| self.flag_parts[i].cells == cells) {
             return;
         }
         if same_mask.len() >= 12 {

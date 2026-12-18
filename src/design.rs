@@ -301,25 +301,11 @@ impl<const W: usize> Search<'_, W> {
         } else {
             &[]
         };
-        for &side in wire_sides {
+        for side in wire_sides.iter().copied().chain(INPUTS..INPUTS + count) {
             if side != C {
                 // C is already 0 or 15 so boost(C) == C.
                 self.try_cell(Cell::Boost(side), count, left, sinks);
             }
-            for rear in 0..INPUTS + count {
-                if rear == ZERO || rear == side || (W == 4 && rear == C) {
-                    continue;
-                }
-                for mode in [Mode::Sub, Mode::Compare] {
-                    if rear == crate::circuit::FULL && mode == Mode::Compare {
-                        continue;
-                    }
-                    self.try_cell(Cell::Logic(Gate { rear, side, mode }), count, left, sinks);
-                }
-            }
-        }
-        for side in INPUTS..INPUTS + count {
-            self.try_cell(Cell::Boost(side), count, left, sinks);
             for rear in 0..INPUTS + count {
                 if rear == ZERO || rear == side || (W == 4 && rear == C) {
                     continue;
@@ -353,6 +339,9 @@ pub fn design(
 }
 
 pub fn search(targets: &[Vec<u8>], constraints: Constraints) -> Result<Design, String> {
+    if targets.is_empty() {
+        return Err("expected at least one target table".into());
+    }
     if targets.iter().all(|t| t.len() == 256) {
         search_width::<4>(targets, constraints)
     } else if targets.iter().all(|t| t.len() == 512) {
@@ -402,13 +391,21 @@ fn search_width<const W: usize>(
         rank,
         ..
     } = constraints;
-    assert!((1..=2).contains(&targets.len()) && budget <= crate::stages::MAX_DEVICES);
+    if !(1..=2).contains(&targets.len()) {
+        return Err("expected 1 or 2 target tables".into());
+    }
+    if budget > crate::stages::MAX_DEVICES {
+        return Err(format!(
+            "device budget {budget} exceeds maximum {}",
+            crate::stages::MAX_DEVICES
+        ));
+    }
     let mut signals = [Signal::<W>::default(); SLOTS];
     signals[..INPUTS].copy_from_slice(&inputs_for::<W>());
     let target_sigs: Vec<Signal<W>> = targets.iter().map(|t| Signal::pack(t)).collect();
     let mut search = Search::<W> {
         signals,
-        constants: std::array::from_fn(|i| Signal::pack(&vec![i as u8; W * 64])),
+        constants: std::array::from_fn(|i| Signal::constant(i as u8)),
         target_sigs,
         cells: [Cell::Read(A); LIMIT],
         depth: [0; SLOTS],
@@ -438,11 +435,16 @@ fn search_width<const W: usize>(
         }
     }
     let mut best = search.placer.best.take();
-    if rank != RankMode::Fast
-        && let Some(found) = best
-    {
-        return Ok(found);
-    }
+    let spatial = constraints.height.is_some();
+    let mut accept = |winner: Design| -> Option<Design> {
+        if best
+            .as_ref()
+            .is_none_or(|b| better_fast(&winner, b, spatial))
+        {
+            best = Some(winner);
+        }
+        (rank != RankMode::Fast).then(|| best.take().unwrap())
+    };
     search.goals.clear();
     if targets.len() == 1
         && W == 8
@@ -455,16 +457,10 @@ fn search_width<const W: usize>(
             search.visit(0, count, 0);
         }
         let branches = search.branches.take().unwrap();
-        if let Some(winner) = branches.place_single_flag(targets, constraints) {
-            if best
-                .as_ref()
-                .is_none_or(|b| better_fast(&winner, b, constraints.height.is_some()))
-            {
-                best = Some(winner);
-            }
-            if rank != RankMode::Fast {
-                return Ok(best.unwrap());
-            }
+        if let Some(winner) = branches.place_single_flag(targets, constraints)
+            && let Some(done) = accept(winner)
+        {
+            return Ok(done);
         }
     }
     if targets.len() == 2 && budget >= 4 {
@@ -473,16 +469,9 @@ fn search_width<const W: usize>(
             if W == 8
                 && let Some(winner) =
                     crate::compose::compose_carry_stage(targets, flag, constraints)
+                && let Some(done) = accept(winner)
             {
-                if best
-                    .as_ref()
-                    .is_none_or(|b| better_fast(&winner, b, constraints.height.is_some()))
-                {
-                    best = Some(winner);
-                }
-                if rank != RankMode::Fast {
-                    return Ok(best.unwrap());
-                }
+                return Ok(done);
             }
             if let Some(branches) =
                 crate::stages::Branches::<W>::new(&targets[flag], &targets[1 - flag])
@@ -492,16 +481,10 @@ fn search_width<const W: usize>(
                     search.visit(0, count, 0);
                 }
                 let branches = search.branches.take().unwrap();
-                if let Some(winner) = branches.place(targets, flag, constraints) {
-                    if best
-                        .as_ref()
-                        .is_none_or(|b| better_fast(&winner, b, constraints.height.is_some()))
-                    {
-                        best = Some(winner);
-                    }
-                    if rank != RankMode::Fast {
-                        return Ok(best.unwrap());
-                    }
+                if let Some(winner) = branches.place(targets, flag, constraints)
+                    && let Some(done) = accept(winner)
+                {
+                    return Ok(done);
                 }
             }
         }
@@ -591,7 +574,7 @@ impl std::fmt::Display for Design {
                     let block = grid.as_ref().map_or_else(|| self.layout.at(p), |g| g.at(p));
                     let label = match block {
                         None => "--".to_owned(),
-                        Some(b) => crate::plan::ascii(b, p == pads[0]),
+                        Some(b) => crate::plan::ascii(b, pads.first() == Some(&p)),
                     };
                     write!(f, " {label:>2}")?;
                 }

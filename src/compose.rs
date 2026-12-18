@@ -2623,7 +2623,7 @@ fn build_tiled_candidates(
                             TileAxis::Y => None,
                         };
                         let o1_opts: Vec<(Pos, Layout)> = if !defer_o1_invert && c_o1.0 == east2 {
-                            vec![(c_o1, cur_abc.clone())]
+                            vec![(c_o1, cur_abc)]
                         } else {
                             let mut opts = route_analog_pad_z(
                                 &cur_abc,
@@ -3045,7 +3045,7 @@ pub fn compose_carry_stage(
                                                 }
                                                 let flow_o1_opts: Vec<(Pos, Layout)> =
                                                     if !defer_o1_invert && c_o1.0 == east2 {
-                                                        vec![(c_o1, cur_abc.clone())]
+                                                        vec![(c_o1, cur_abc)]
                                                     } else {
                                                         route_analog_pad(
                                                             &cur_abc,
@@ -3067,7 +3067,7 @@ pub fn compose_carry_stage(
                                                             c_o2.1 >= fo1.1
                                                         }
                                                     {
-                                                        flow_o2_opts.push((c_o2, cur1.clone()));
+                                                        flow_o2_opts.push((c_o2, cur1));
                                                     } else if !o2_isolated {
                                                         flow_o2_opts.extend(
                                                             attach_east_flag_or_pad(

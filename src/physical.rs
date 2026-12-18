@@ -135,8 +135,11 @@ fn connections(grid: &Grid) -> Result<Vec<Links>, String> {
         }
         for (d, arm) in DIRS.into_iter().zip(grid.arms(p)) {
             let q = p.step(d);
-            if arm != Arm::None && grid.solid(q) {
-                links[grid.id(q).unwrap()].weak.push(i);
+            if arm != Arm::None
+                && let Some(j) = grid.id(q)
+                && grid.cells[j].1.conductive()
+            {
+                links[j].weak.push(i);
             }
         }
     }
@@ -562,8 +565,8 @@ pub fn check_slice_isolation(
             let t_dev = compile_device(tiled, &t_links, ti, p, d, mode)?;
             if map_sources(&t_dev.rear, slice)? != single_sources(&s_dev.rear)
                 || map_sources(&t_dev.side, slice)? != single_sources(&s_dev.side)
-                || map_sources(&t_dev.through.into_iter().collect::<Vec<_>>(), slice)?
-                    != single_sources(&s_dev.through.into_iter().collect::<Vec<_>>())
+                || map_sources(t_dev.through.as_slice(), slice)?
+                    != single_sources(s_dev.through.as_slice())
             {
                 return Err("cross-slice diode input".into());
             }

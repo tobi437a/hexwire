@@ -15,8 +15,8 @@ use Dir::*;
 pub(crate) mod spatial;
 
 const DIRS: [Dir; 4] = [West, East, North, South];
-pub const AREA_2D: i32 = 36;
-pub const AREA_3IN: i32 = 64;
+const AREA_2D: i32 = 36;
+const AREA_3IN: i32 = 64;
 
 #[derive(Clone, Copy)]
 enum Node {
@@ -173,18 +173,6 @@ impl Graph {
 
         // Helper: connect a cell driver `i` into a merged dust target `dst`.
         // If `i` also feeds another consumer, isolate with a strongly powered stone fork.
-        let mut merge_uses = vec![0usize; cells.len()];
-        for &c in cells {
-            if let Cell::Merge(a, b) = c {
-                if a >= INPUTS {
-                    merge_uses[a - INPUTS] += 1;
-                }
-                if b >= INPUTS {
-                    merge_uses[b - INPUTS] += 1;
-                }
-            }
-        }
-
         let mut fork_for = vec![None; cells.len()];
         // First wire up internal Cell::Merge nodes.
         for (i, &c) in cells.iter().enumerate() {
@@ -431,7 +419,7 @@ impl<'a> Placer<'a> {
         placer
     }
 
-    pub fn new(
+    fn new(
         targets: &'a [Vec<u8>],
         size: Option<Footprint>,
         input_mode: InputMode,
@@ -440,9 +428,7 @@ impl<'a> Placer<'a> {
     ) -> Self {
         let three_in = targets.iter().any(|t| t.len() == 512);
         let default_area = if three_in { AREA_3IN } else { AREA_2D };
-        let max_area = size.map_or(default_area, |Footprint(w, h)| {
-            (w * h).min(default_area.max(w * h))
-        });
+        let max_area = size.map_or(default_area, |Footprint(w, h)| w * h);
         Self {
             targets,
             size: size.unwrap_or(Footprint(max_area, max_area)),

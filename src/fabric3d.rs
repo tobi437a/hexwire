@@ -631,14 +631,13 @@ impl Router<'_, '_> {
             })
             .map(|&i| self.poses[i].unwrap().0)
             .collect();
-        let a_pos = self.graph.input_nodes.iter().find_map(|&i| {
+        let mut a_pos = self.graph.input_nodes.iter().find_map(|&i| {
             matches!(
                 self.graph.nodes[i],
                 Node::Passive(InputWire(crate::circuit::A))
             )
             .then(|| self.poses[i].unwrap().0)
         });
-        let mut a_pos = a_pos;
         // Restore the orientation required by footprint, flow and row-major
         // pad order only at the leaf. The root was fixed facing west.
         let mut lo = bounds.lo;

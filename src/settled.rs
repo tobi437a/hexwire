@@ -316,6 +316,9 @@ impl Compiled {
         targets: &[Vec<u8>],
         competitive: impl Fn(Timing) -> bool,
     ) -> Result<Timing, String> {
+        if targets.is_empty() {
+            return Err("expected at least one target table".into());
+        }
         if targets.iter().all(|t| t.len() == 256) {
             let sigs: Vec<Signal<4>> = targets.iter().map(|t| Signal::pack(t)).collect();
             self.eval_and_time(&sigs, competitive)

@@ -47,7 +47,7 @@ cargo run --release -- design --table examples/borrow.hex --table examples/toler
 - `--slices N` (1–16, requires `--tile`): Assemble and export `N` tiled copies directly into `--nbt` (automatically replacing interior `Cout` pads with the next slice's strongly powered `Cin` smooth stone on carry-chained builds).
 - `--internal-flag`: Allow a staged binary flag pad inside the rectangle to save a repeater and floor cells.
 - `--table FILE`: Supply a custom 256-digit (2-input, `A` then `B`) or 512-digit (3-input, `C=0` block then `C=15` block) hex truth table. Whitespace is ignored.
-- Use `--svg PATH` for a floor plan and `--nbt PATH` for a Minecraft structure. Stacks have one panel per Y layer starting at the bottom, with hatched supports.
+- Use `--svg PATH` for a floor plan (single slice when combined with `--slices N`) and `--nbt PATH` for a Minecraft structure. Stacks have one panel per Y layer starting at the bottom, with hatched supports.
 
 ### Built-in targets
 
@@ -93,7 +93,6 @@ Run `cargo run --locked -- probes-3d target/probes` to export the ten fixed stru
 - The tick simulator approximates vanilla `LevelTicks` closely but does not model every block-update tie-break; always verify timing in Minecraft.
 
 ## Tests
-
 ```sh
 cargo fmt --check
 cargo test --locked -j 2

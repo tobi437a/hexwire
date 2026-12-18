@@ -45,7 +45,7 @@ Tables contain 256 (A, B) or 512 (C=0 then C=15) hex digits. Whitespace is ignor
 --slices N exports N tiled copies (1..16) into the --nbt structure (with --tile).
 --fast optimizes simulated game ticks across device counts up to --max.
 --compact prioritizes floor area ahead of simulated ticks at minimum devices.
---max limits devices (1..24, default 24). --depth limits device chain (1..24).
+--max limits devices (design: 1..24, default 24; solve: 0..6, default 4). --depth limits device chain (1..24).
 --internal-flag allows an interior flag pad in staged designs.";
 
 fn read_table2(args: &mut impl Iterator<Item = String>) -> Result<search::Spec, String> {

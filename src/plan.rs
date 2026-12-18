@@ -158,7 +158,7 @@ pub fn svg(design: &Design, names: &[String]) -> String {
     }
     key.sort_by_key(|s| {
         [
-            "A", "B", "Ci", "O1", "O2", "C", "S", "R", "..", "##", "15", "1",
+            "A", "B", "Ci", "O1", "O2", "C", "S", "R", "..", "##", "GL", "15", "1",
         ]
         .iter()
         .position(|&k| k == s.label)

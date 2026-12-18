@@ -236,12 +236,8 @@ pub fn detect_carry_port(
     }
     let (rep, rep_dir) = rep.ok_or("Cout must be driven directly by a repeater")?;
     // Ensure no other dust or driver touches `cout`.
-    for q in DIRS
-        .map(|d| cout.step(d))
-        .into_iter()
-        .chain([cout.above(), cout.below()])
-    {
-        if q == rep || q == cout.below() {
+    for q in DIRS.map(|d| cout.step(d)).into_iter().chain([cout.above()]) {
+        if q == rep {
             continue;
         }
         if single
@@ -395,16 +391,7 @@ mod tests {
 
     #[test]
     fn rejects_redstone_block_leaking_downward_across_y_slices() {
-        // Redstone block at y=0 directly above a Pad at y=2 would leak when stacked at y:3.
-        let bad = Layout(vec![
-            (Pos(0, 1, 0), InputWire(A)),
-            (Pos(1, 1, 0), Comparator(West, Compare)),
-            (Pos(2, 1, 0), Wire),
-            (Pos(2, 0, 0), Source(FULL)),
-            (Pos(2, 2, 0), Pad),
-        ]);
-        // Single-slice isn't even valid here because Pad can't sit on Wire, so build a valid 3-tall slice:
-        let _ = bad;
+        // Redstone block at y=0 directly above a Pad at y=2 leaks when stacked at y:3.
         let leak = Layout(vec![
             (Pos(0, 1, 0), InputWire(A)),
             (Pos(1, 1, 0), Comparator(West, Compare)),
