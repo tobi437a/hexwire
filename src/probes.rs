@@ -1,0 +1,349 @@
+//! Small, hand-placed structures with independently specified pad functions.
+//! GameTest records every dust and diode, including internal signals.
+use crate::{
+    circuit::{
+        A, B, C,
+        Mode::{Compare, Sub},
+    },
+    grid::Arm,
+    layout::{Block::*, Dir::*, Layout, Pos},
+    nbt,
+    physical::Compiled,
+    search::{Signal, table, table3},
+    settled::{check_and_time, inputs_for, plan},
+};
+use std::{fs, path::Path};
+
+struct Probe {
+    name: &'static str,
+    board: Layout,
+    targets: Vec<Vec<u8>>,
+}
+
+fn fixtures() -> Vec<Probe> {
+    let step = |name, support, cap| {
+        let mut board = Layout(vec![
+            (Pos(-2, 0, 0), Source(A)),
+            (Pos(-1, 0, 0), Comparator(West, Compare)),
+            (Pos(0, 0, 0), Pad),
+            (Pos(1, 0, 0), support),
+            (Pos(1, 1, 0), Wire),
+            (Pos(2, 1, 0), Comparator(East, Compare)),
+            (Pos(3, 1, 0), Source(B)),
+            (Pos(1, 1, 1), Pad),
+        ]);
+        if let Some(b) = cap {
+            board.0.push((Pos(0, 1, 0), b));
+        }
+        let open = cap != Some(Solid);
+        Probe {
+            name,
+            board,
+            targets: vec![
+                table(|a, b| {
+                    if open && support == Solid {
+                        a.max(b.saturating_sub(1))
+                    } else {
+                        a
+                    }
+                })
+                .to_vec(),
+                table(|a, b| if open { b.max(a.saturating_sub(1)) } else { b }.saturating_sub(1))
+                    .to_vec(),
+            ],
+        }
+    };
+    vec![
+        step("stairs", Solid, None),
+        step("glass_step", Glass, None),
+        step("cut_step", Solid, Some(Solid)),
+        step("glass_ceiling", Solid, Some(Glass)),
+        Probe {
+            name: "strong_fork",
+            board: Layout(vec![
+                (Pos(-2, 0, 0), Source(A)),
+                (Pos(-1, 0, 0), Comparator(West, Compare)),
+                (Pos(0, 0, 0), Solid),
+                (Pos(0, 1, 0), Pad),
+                (Pos(0, -1, 0), Wire),
+                (Pos(1, -1, 0), Repeater(West)),
+                (Pos(2, -1, 0), Pad),
+            ]),
+            targets: vec![
+                table(|a, _| 15 * u8::from(a != 0)).to_vec(),
+                table(|a, _| a).to_vec(),
+            ],
+        },
+        Probe {
+            name: "weak_tap",
+            board: Layout(vec![
+                (Pos(-2, 1, 0), Source(A)),
+                (Pos(-1, 1, 0), Comparator(West, Compare)),
+                (Pos(0, 1, 0), Wire),
+                (Pos(0, -1, 0), Pad),
+                (Pos(1, 0, 0), Comparator(West, Sub)),
+                (Pos(2, 0, 0), Pad),
+                (Pos(1, 0, -1), Wire),
+                (Pos(1, 0, -2), Comparator(North, Compare)),
+                (Pos(1, 0, -3), Source(B)),
+            ]),
+            targets: vec![vec![0; 256], table(u8::saturating_sub).to_vec()],
+        },
+        Probe {
+            name: "read_through",
+            board: Layout(vec![
+                (Pos(-1, 0, 0), Source(A)),
+                (Pos(0, 0, 0), Solid),
+                (Pos(0, 1, -2), Source(B)),
+                (Pos(0, 1, -1), Comparator(North, Compare)),
+                (Pos(0, 1, 0), Wire),
+                (Pos(1, 0, 0), Comparator(West, Compare)),
+                (Pos(2, 0, 0), Pad),
+            ]),
+            targets: vec![table(|a, b| if b == 15 { 15 } else { a }).to_vec()],
+        },
+        Probe {
+            name: "crossover",
+            board: Layout(vec![
+                (Pos(-3, 0, 0), Source(A)),
+                (Pos(-2, 0, 0), Comparator(West, Compare)),
+                (Pos(-1, 0, 0), Wire),
+                (Pos(0, 0, 0), Wire),
+                (Pos(1, 0, 0), Pad),
+                (Pos(-2, 2, -1), Source(C)),
+                (Pos(-1, 2, -1), Comparator(West, Compare)),
+                (Pos(0, 2, -2), Source(B)),
+                (Pos(0, 2, -1), Comparator(North, Sub)),
+                (Pos(0, 2, 0), Wire),
+                (Pos(0, 2, 1), Pad),
+            ]),
+            targets: vec![
+                table3(|a, _, _| a.saturating_sub(2)),
+                table3(|_, b, c| b.saturating_sub(c).saturating_sub(1)),
+            ],
+        },
+    ]
+}
+
+impl Probe {
+    fn validate(&self) -> Result<(), String> {
+        check_and_time(&self.board, &self.targets).map_err(|e| format!("{}: {e}", self.name))?;
+        Ok(())
+    }
+
+    fn compare<const W: usize>(&self, text: &str, trials: usize) -> Result<usize, String> {
+        let compiled = Compiled::build(&self.board, self.targets.len())?;
+        let grid = &compiled.grid;
+        let mut probes: Vec<_> = grid
+            .cells
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &(p, b))| {
+                let kind = match b {
+                    Pad => "p",
+                    Wire => "w",
+                    Comparator(..) => "c",
+                    Repeater(_) => "r",
+                    _ => return None,
+                };
+                Some((p, i, kind))
+            })
+            .collect();
+        probes.sort_by_key(|&(p, _, _)| p.scan_order());
+        let header = probes
+            .iter()
+            .map(|&(p @ Pos(x, y, z), i, kind)| {
+                let mut field = format!(
+                    "{kind},{},{},{}",
+                    x - grid.min.0,
+                    y - grid.min.1,
+                    z - grid.min.2
+                );
+                if grid.cells[i].1.dust() {
+                    field.extend(grid.arms(p).map(|arm| match arm {
+                        Arm::None => 'n',
+                        Arm::Side => 's',
+                        Arm::Up => 'u',
+                    }));
+                }
+                field
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut lines = text.lines();
+        let actual = lines.next().unwrap_or_default();
+        if actual != header {
+            return Err(format!(
+                "{}: signal or dust shape mismatch, expected {header}, got {actual}",
+                self.name
+            ));
+        }
+        let mut rows = vec![];
+        let mut observations = vec![];
+        const WINDOW: usize = 36;
+        for line in lines {
+            let (row, samples) = line.split_once(' ').ok_or("missing samples")?;
+            let row = row.parse::<usize>().map_err(|e| e.to_string())?;
+            if row >= W * 64 || samples.len() != probes.len() * WINDOW || !samples.is_ascii() {
+                return Err(format!("{}: invalid trace row {}", self.name, rows.len()));
+            }
+            rows.push(row);
+            observations.push(samples.as_bytes());
+        }
+        if rows.len() != trials || rows.get(..512) != Some(&plan(W == 8).curr[..]) {
+            return Err(format!("{}: wrong trial count or shuffle", self.name));
+        }
+
+        let inputs = inputs_for::<W>();
+        let settled = compiled.settled(&inputs);
+        let mut errors = 0;
+        for (batch, chunk) in rows.chunks(512).enumerate() {
+            let start = batch * 512;
+            let mut curr = [0; 512];
+            curr[..chunk.len()].copy_from_slice(chunk);
+            let mut prev = [0; 512];
+            if start > 0 {
+                prev[0] = rows[start - 1];
+            }
+            prev[1..].copy_from_slice(&curr[..511]);
+            let current = inputs.map(|v| v.permute(&curr));
+            let mut frames: Vec<Vec<Signal<8>>> = vec![];
+            compiled.simulate(&settled, &prev, &current, |values| {
+                frames.push(probes.iter().map(|&(_, i, _)| values[i]).collect());
+            });
+            for (lane, &row) in chunk.iter().enumerate() {
+                let trial = start + lane;
+                for (j, &(p, i, _)) in probes.iter().enumerate() {
+                    if frames.last().unwrap()[j].at(lane) != settled[i].at(row) {
+                        return Err(format!("{}: simulator did not settle at {p:?}", self.name));
+                    }
+                    for tick in 0..WINDOW {
+                        let expected = frames[(tick / 2).min(frames.len() - 1)][j].at(lane);
+                        let actual = observations[trial][tick * probes.len() + j] as char;
+                        if actual.to_digit(16) != Some(u32::from(expected)) {
+                            if errors < 4 {
+                                eprintln!(
+                                    "{} trial {trial}, row {} -> {row}, tick {tick}, {p:?}: sim {expected:x}, game {actual}",
+                                    self.name, prev[lane]
+                                );
+                            }
+                            errors += 1;
+                        }
+                    }
+                }
+            }
+        }
+        let checks = trials * WINDOW * probes.len();
+        println!(
+            "{}: {errors} discrepancies in {checks} signal samples",
+            self.name
+        );
+        if errors != 0 {
+            return Err(format!("{}: trace mismatch", self.name));
+        }
+        Ok(checks)
+    }
+}
+
+pub fn run(dir: &Path, check: Option<&str>) -> Result<(), String> {
+    let trials = match check {
+        None => None,
+        Some("--check") => Some(512),
+        Some("--stress") => Some(2016),
+        _ => return Err("expected probes-3d DIR [--check|--stress]".into()),
+    };
+    let mut total = 0;
+    let mut manifest = String::new();
+    if trials.is_none() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    for probe in fixtures() {
+        probe.validate()?;
+        let name = probe.name;
+        if let Some(count) = trials {
+            let text = fs::read_to_string(dir.join(format!("{name}.trace")))
+                .map_err(|e| format!("{name}: {e}"))?;
+            total += if probe.targets[0].len() == 512 {
+                probe.compare::<8>(&text, count)?
+            } else {
+                probe.compare::<4>(&text, count)?
+            };
+        } else {
+            let structure = nbt::structure(&[probe.board])?;
+            fs::write(dir.join(format!("{name}.nbt")), structure.data)
+                .map_err(|e| e.to_string())?;
+            manifest.push_str(&format!("{name} {}\n", probe.targets.len()));
+            println!("Saved {name}.nbt {:?}", structure.size);
+        }
+    }
+    if trials.is_some() {
+        println!("Verified {total} 3D signal samples with 0 discrepancies.");
+    } else {
+        fs::write(dir.join("probes.txt"), manifest).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verify_stacks_in_all_horizontal_orientations() {
+        for mut probe in fixtures() {
+            let original = probe.board.0.clone();
+            for _ in 0..2 {
+                for _ in 0..4 {
+                    probe.validate().unwrap();
+                    let nbt = nbt::structure(std::slice::from_ref(&probe.board)).unwrap();
+                    assert!(nbt.size[1] >= 3);
+                    probe.board.rotate();
+                }
+                probe.board.flip_z();
+            }
+            assert_eq!(probe.board.0, original);
+        }
+    }
+
+    #[test]
+    fn equal_priority_barrel_read_precedes_the_change_above_the_stone() {
+        let probe = fixtures()
+            .into_iter()
+            .find(|f| f.name == "read_through")
+            .unwrap();
+        let c = Compiled::build(&probe.board, 1).unwrap();
+        let inputs = inputs_for::<4>();
+        let settled = c.settled(&inputs);
+        // Vanilla trial 5. A=1,B=10 -> A=3,B=15. The strong override
+        // reaches the output at game tick 4, with strength 3 at ticks 2 and 3.
+        let current = inputs.map(|v| v.permute(&[63; 512]));
+        let mut frames = vec![];
+        c.simulate(&settled, &[26; 512], &current, |vals| {
+            frames.push(vals[c.pads[0]].at(0))
+        });
+        assert_eq!(frames, [1, 3, 15]);
+    }
+
+    #[test]
+    fn a_single_wrong_odd_tick_fails_even_if_every_trial_settles() {
+        let probe = Probe {
+            name: "zero",
+            board: Layout(vec![(Pos(0, 0, 0), Pad)]),
+            targets: vec![vec![0; 256]],
+        };
+        let mut trace = String::from("p,0,1,0ssss\n");
+        for row in plan(false).curr {
+            trace.push_str(&format!("{row} {}\n", "0".repeat(36)));
+        }
+        assert_eq!(probe.compare::<4>(&trace, 512).unwrap(), 512 * 36);
+        let i = trace.find(' ').unwrap() + 2;
+        trace.replace_range(i..=i, "f");
+        assert!(
+            probe
+                .compare::<4>(&trace, 512)
+                .unwrap_err()
+                .contains("trace mismatch")
+        );
+        assert!(probe.compare::<4>(&trace, 2016).is_err());
+    }
+}

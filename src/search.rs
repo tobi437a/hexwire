@@ -25,6 +25,12 @@ impl<const W: usize> Default for Signal<W> {
 }
 
 impl<const W: usize> Signal<W> {
+    pub(crate) fn constant(value: u8) -> Self {
+        Self(std::array::from_fn(|bit| {
+            [0u64.wrapping_sub(u64::from((value >> bit) & 1)); W]
+        }))
+    }
+
     pub(crate) fn at(&self, row: usize) -> u8 {
         self.0.iter().rev().fold(0, |n, plane| {
             2 * n + ((plane[row / 64] >> (row % 64)) & 1) as u8

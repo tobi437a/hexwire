@@ -11,7 +11,7 @@ use crate::{
     layout::{
         Block::{self, *},
         Dir::{self, *},
-        Layout, Pos,
+        Footprint, Layout, Pos,
     },
     search::{Signal, table3},
     settled::{Timing, check_and_time, driver, time_network, wire},
@@ -180,7 +180,7 @@ fn synthesize_stage2(dec: &Decomposition, barrel_c: bool, rank: RankMode) -> Opt
         general_stage2_dfs(4, &mut cells, &mut sigs, val_sig, flg_sig, &mut candidates);
     }
 
-    for cap in [Pos(5, 5), Pos(6, 6)] {
+    for cap in [Footprint(5, 5), Footprint(6, 6)] {
         let mut placer = Placer::new(&targets, Some(cap), InputMode::Wire, false, rank);
         placer.barrel_c = barrel_c;
         placer.perimeter_inputs = true;
@@ -305,14 +305,14 @@ fn symmetries(base: &Layout, pad0: Pos, pad1: Pos) -> Vec<(Layout, Pos, Pos)> {
     for flip in [false, true] {
         if flip {
             cur.flip_z();
-            p0 = Pos(p0.0, -p0.1);
-            p1 = Pos(p1.0, -p1.1);
+            p0 = p0.flip_z();
+            p1 = p1.flip_z();
         }
         for _ in 0..4 {
             out.push((cur.clone(), p0, p1));
             cur.rotate();
-            p0 = Pos(-p0.1, p0.0);
-            p1 = Pos(-p1.1, p1.0);
+            p0 = p0.rotate();
+            p1 = p1.rotate();
         }
     }
     out
@@ -323,7 +323,7 @@ fn shift(layout: &Layout, dx: i32, dz: i32) -> Layout {
         layout
             .0
             .iter()
-            .map(|&(Pos(x, z), b)| (Pos(x + dx, z + dz), b))
+            .map(|&(p, b)| (p.offset(dx, dz), b))
             .collect(),
     )
 }
@@ -333,7 +333,7 @@ fn shift(layout: &Layout, dx: i32, dz: i32) -> Layout {
 /// existing blocks and accidental coupling.
 fn route_flag_bridge(board: &Layout, start_o2: Pos, end_o2: Pos) -> Option<Vec<(Pos, Block)>> {
     let map: HashMap<Pos, Block> = board.0.iter().copied().collect();
-    let (Pos(x0, z0), Pos(w, h)) = board.bounds();
+    let (Pos(x0, _, z0), Pos(w, _, h)) = board.bounds();
     let (min_x, max_x, min_z, max_z) = (x0 - 3, x0 + w + 2, z0 - 3, z0 + h + 2);
 
     let wire_safe = |p: Pos, allow_touch: Option<Pos>| -> bool {
@@ -384,8 +384,8 @@ fn route_flag_bridge(board: &Layout, start_o2: Pos, end_o2: Pos) -> Option<Vec<(
         let p = start_o2.step(d);
         if p.0 >= min_x
             && p.0 <= max_x
-            && p.1 >= min_z
-            && p.1 <= max_z
+            && p.2 >= min_z
+            && p.2 <= max_z
             && wire_safe(p, Some(start_o2))
         {
             dist.insert(p, (1, None));
@@ -408,7 +408,7 @@ fn route_flag_bridge(board: &Layout, start_o2: Pos, end_o2: Pos) -> Option<Vec<(
         }
         for d in DIRS {
             let nxt = cur.step(d);
-            if nxt.0 < min_x || nxt.0 > max_x || nxt.1 < min_z || nxt.1 > max_z {
+            if nxt.0 < min_x || nxt.0 > max_x || nxt.2 < min_z || nxt.2 > max_z {
                 continue;
             }
             if dist.contains_key(&nxt) || goals.iter().any(|&(_, rep, _)| rep == nxt) {
@@ -569,51 +569,48 @@ pub fn compose_carry_stage(
     let st2_in_syms = symmetries(&st2.layout, st2_in_a, st2_in_c);
 
     for (l1, p1_o1, p1_o2) in &st1_syms {
-        let (Pos(x1, z1), Pos(w1, h1)) = l1.bounds();
-        // Build coupler options:
-        // - Direct mode: `p1_o1` on East edge -> `Compare(West)` at `(p1_o1.0 + 1, p1_o1.1)` -> East into Stage 2.
-        // - Inverted mode (`sub(15, S1)`):
-        //   (a) `p1_o1` on East edge -> `Sub(North/South)` at `(p1_o1.0 + 1, p1_o1.1)` -> South/North into Stage 2.
-        //   (b) `p1_o1` on North/South edge -> `Sub(West)` at `(p1_o1.0, p1_o1.1 ± 1)` -> East into Stage 2 (side-by-side!).
-        let mut coupler_opts: Vec<(Pos, Dir, Pos, Option<Pos>)> = Vec::new();
+        let (Pos(x1, _, z1), Pos(w1, _, h1)) = l1.bounds();
+        // A straight coupler reads the first pad from the west. The
+        // complement variant subtracts it from a full barrel on the rear.
+        let mut coupler_opts = Vec::new();
+        if p1_o1.0 == x1 + w1 - 1 {
+            let c = p1_o1.step(East);
+            if dec.invert_io {
+                for d in [North, South] {
+                    coupler_opts.push((c, d, c.step(d.opposite()), Some(c.step(d))));
+                }
+            } else {
+                coupler_opts.push((c, West, c.step(East), None));
+            }
+        }
         if dec.invert_io {
-            if p1_o1.0 == x1 + w1 - 1 {
-                let c = Pos(p1_o1.0 + 1, p1_o1.1);
-                coupler_opts.push((c, North, Pos(c.0, c.1 + 1), Some(Pos(c.0, c.1 - 1))));
-                coupler_opts.push((c, South, Pos(c.0, c.1 - 1), Some(Pos(c.0, c.1 + 1))));
+            for (edge, d) in [(z1, North), (z1 + h1 - 1, South)] {
+                if p1_o1.2 == edge {
+                    let c = p1_o1.step(d);
+                    coupler_opts.push((c, West, c.step(East), Some(c.step(West))));
+                }
             }
-            if p1_o1.1 == z1 {
-                let c = Pos(p1_o1.0, p1_o1.1 - 1);
-                coupler_opts.push((c, West, Pos(c.0 + 1, c.1), Some(Pos(c.0 - 1, c.1))));
-            }
-            if p1_o1.1 == z1 + h1 - 1 {
-                let c = Pos(p1_o1.0, p1_o1.1 + 1);
-                coupler_opts.push((c, West, Pos(c.0 + 1, c.1), Some(Pos(c.0 - 1, c.1))));
-            }
-        } else if p1_o1.0 == x1 + w1 - 1 {
-            let c = Pos(p1_o1.0 + 1, p1_o1.1);
-            coupler_opts.push((c, West, Pos(c.0 + 1, c.1), None));
         }
         for &(coupler, c_dir, target_a, full_pos) in &coupler_opts {
             for ((l2, p2_o1, p2_o2), (_, p2_a, p2_c)) in st2_syms.iter().zip(&st2_in_syms) {
-                let (Pos(x2, z2), Pos(_, h2)) = l2.bounds();
+                let (Pos(x2, _, z2), Pos(_, _, h2)) = l2.bounds();
                 // Require Stage 2's InputWire(A) on the edge facing the coupler!
                 let edge_ok = match c_dir {
                     West => p2_a.0 == x2,
-                    North => p2_a.1 == z2,
-                    South => p2_a.1 == z2 + h2 - 1,
+                    North => p2_a.2 == z2,
+                    South => p2_a.2 == z2 + h2 - 1,
                     East => false,
                 };
                 if !edge_ok {
                     continue;
                 }
                 let dx = target_a.0 - p2_a.0;
-                let dz = target_a.1 - p2_a.1;
+                let dz = target_a.2 - p2_a.2;
                 let l2s = shift(l2, dx, dz);
-                let q2_o1 = Pos(p2_o1.0 + dx, p2_o1.1 + dz);
-                let q2_o2 = Pos(p2_o2.0 + dx, p2_o2.1 + dz);
-                let q2_a = Pos(p2_a.0 + dx, p2_a.1 + dz);
-                let q2_c = Pos(p2_c.0 + dx, p2_c.1 + dz);
+                let q2_o1 = p2_o1.offset(dx, dz);
+                let q2_o2 = p2_o2.offset(dx, dz);
+                let q2_a = p2_a.offset(dx, dz);
+                let q2_c = p2_c.offset(dx, dz);
 
                 // Combine Stage 1 + coupler + Stage 2 (converting internal O1/O2 to Wire and q2_a to Conductor).
                 let mut combined = Layout(Vec::with_capacity(l1.0.len() + l2s.0.len() + 14));
@@ -722,7 +719,7 @@ pub fn compose_carry_stage(
                         for flip in [false, true] {
                             if flip {
                                 final_layout.flip_z();
-                                first = Pos(first.0, -first.1);
+                                first = first.flip_z();
                             }
                             for _ in 0..4 {
                                 if final_layout.pads()[0] == first {
@@ -730,7 +727,7 @@ pub fn compose_carry_stage(
                                     break;
                                 }
                                 final_layout.rotate();
-                                first = Pos(-first.1, first.0);
+                                first = first.rotate();
                             }
                             if oriented {
                                 break;
@@ -739,7 +736,7 @@ pub fn compose_carry_stage(
                         if !oriented {
                             continue;
                         }
-                        let (Pos(fx, fz), Pos(fw, fh)) = final_layout.bounds();
+                        let (Pos(fx, _, fz), Pos(fw, _, fh)) = final_layout.bounds();
                         if let Some(limit) = limits.size
                             && !((fw <= limit.0 && fh <= limit.1)
                                 || (fh <= limit.0 && fw <= limit.1))
@@ -747,7 +744,7 @@ pub fn compose_carry_stage(
                             continue;
                         }
                         // Ensure both final output pads sit on the perimeter.
-                        if final_layout.pads().iter().any(|&Pos(a, b)| {
+                        if final_layout.pads().iter().any(|&Pos(a, _, b)| {
                             a != fx && a != fx + fw - 1 && b != fz && b != fz + fh - 1
                         }) {
                             continue;

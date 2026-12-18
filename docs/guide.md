@@ -8,7 +8,7 @@ Hexwire exports gzip Java structure files (DataVersion 3955, tested in Java **26
 
 - **Barrel inputs (default):** Set **A** (blue concrete), **B** (orange concrete), and optional binary **C** (lime concrete, `0` or `15`). Leave **15** barrels full and **1** composters at level 1.
 - **Wire inputs (`--inputs wire`):** Drive perimeter smooth-stone blocks on blue (**A**), orange (**B**), or lime (**C**) concrete with an external comparator pointing into each stone.
-- **Outputs:** Read redstone dust on gold blocks after settling. Without rotation, pads are ordered north-to-south, breaking ties west-to-east (`O1`, then `O2`).
+- **Outputs:** Read redstone dust on gold blocks after settling. Without rotation, scan pads from bottom to top, then north to south, then west to east (`O1`, then `O2`).
 
 | Inputs `(A, B, C)` | Full adder `(sum, carry)` | Full subtractor `(diff, borrow)` | Split add `(sat, excess)` |
 | --- | --- | --- | --- |
@@ -61,9 +61,19 @@ cargo run --release -- design --table examples/borrow.hex --table examples/toler
 2. **Staged & two-stage synthesis ([`stages.rs`](../src/stages.rs), [`compose.rs`](../src/compose.rs)):** Two-output problems with a binary `0/15` flag split into flag-off/flag-on branches (up to 4 devices each) with common-subexpression sharing. Single-output 3-input flags (`full-carry`, `full-borrow`) synthesize disjoint half-masks merged onto one pad. Carry/borrow-in arithmetic (`full-sum full-carry`, `full-diff full-borrow`) decomposes into a 2-input half stage coupled into a 5 × 5 decrement stage (complementing `15 − S1` for addition) with a perimeter one-way flag OR bridge.
 3. **Planar routing & tick simulation ([`fabric.rs`](../src/fabric.rs), [`settled.rs`](../src/settled.rs)):** Places shared inputs, strongly powered stone forks (preventing merge backfeed), and turns on an `O(1)` grid. Independently verifies all 256/512 settled states, rejects feedback loops and multi-driver conflicts, and runs a bit-parallel 512-transition tick simulator modeling same-tick diode cascades.
 
+### 3D layouts
+
+Run `cargo run --locked -- probes-3d target/probes` to export the eight hand-placed structures in [probes.rs](../src/probes.rs). Load them into empty space. Run the [GameTest comparison](../verification/README.md#3d-signal-traces) after changing a layout or the simulation.
+
+- `Pos(x, y, z)` uses positive Y for up. Rotating or reflecting a board preserves height. A comparator or repeater always faces its horizontal rear input.
+- [Grid](../src/grid.rs) materializes missing supports and shares existing supports with the [NBT writer](../src/nbt.rs). Stone and glass may hang over air in a stack. Use stone under marked ports so the exporter can color it. The limit is 48 × 48 × 48 including supports.
+- The [physical verifier](../src/physical.rs) compiles directed paths from each dust position back to its drivers. The shortest path from each driver sets its loss. A diode update refreshes only the dust it can reach. The same paths drive settled checks and tick simulation.
+- Conductive steps pass dust power both ways with one strength lost per hop. Glass supports allow upward transmission. A conducting block over the lower dust cuts a step. See [redstone dust](https://minecraft.wiki/w/Redstone_Dust) and [redstone mechanics](https://minecraft.wiki/w/Redstone_mechanics).
+- Strong power feeds dust above, below and beside a block. Dust weakly powers its support and blocks in the direction of its arms. Weak power feeds rear ports but cannot refresh dust. A [comparator](https://minecraft.wiki/w/Redstone_comparator) can read a container through one conducting block unless rear power reaches 15.
+
 ### Limits
 
-- All layouts are single-layer 2D and carry no global optimality proof.
+- Search and SVG plans remain planar. The 3D verifier covers feed-forward circuits using the supported blocks. It rejects active feedback and repeater locking. There is no global optimality proof.
 - With `--inputs wire`, forcing all inputs and outputs onto the outer perimeter is impossible in flat 2D for circuits whose dependency graph contains a `K_{2,3}` across `{A, B, O1}` (such as `abs`, `wrap-sub borrow`, `full-carry`, and `full-borrow`). Planar bus circuits (`max`, `min`, `sat-add`, `carry`, `min max`, `sat-add excess`) route cleanly.
 - The tick simulator approximates vanilla `LevelTicks` closely but does not model every block-update tie-break; always verify timing in Minecraft.
 

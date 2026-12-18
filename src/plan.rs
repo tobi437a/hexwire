@@ -42,6 +42,7 @@ impl Symbol {
             Source(ONE) => ("1", "#ebd0ad", None, "Composter, level 1"),
             FullBarrel => ("15", "#ebd0ad", None, "Full barrel"),
             Solid | Conductor(_) => ("##", "#c5ceda", None, "Smooth stone"),
+            Glass => ("GL", "#b2eafa", None, "Glass"),
             Wire => ("..", "#ffb6b0", None, "Redstone dust"),
             Pad if first => ("O1", "#fbd463", None, "Output 1"),
             Pad => ("O2", "#fbd463", None, "Output 2"),
@@ -94,13 +95,13 @@ pub fn ascii(block: Block, first: bool) -> String {
 // Never interpolate user paths or file contents into XML.
 pub fn svg(design: &Design, names: &[String]) -> String {
     let layout = &design.layout;
-    let (Pos(x0, z0), Pos(w, l)) = layout.bounds();
+    let (Pos(x0, _, z0), Pos(w, _, l)) = layout.bounds();
     let first = layout.pads()[0];
     let mut key = Vec::<Symbol>::new();
     let mut board = String::new();
     for row in 0..l {
         for col in 0..w {
-            let p = Pos(x0 + col, z0 + row);
+            let p = Pos(x0 + col, 0, z0 + row);
             let (x, y) = (col * 64 + 32, row * 64 + 32);
             if let Some(b) = layout.at(p) {
                 let s = Symbol::new(b, p == first, names);

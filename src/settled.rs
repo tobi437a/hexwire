@@ -2,18 +2,16 @@
 //! Evaluates all 256 (or 512 with binary C) input states in bit-parallel and
 //! simulates 512 transitions at 2 game ticks per comparator/repeater stage.
 use crate::{
-    circuit::{FULL, INPUTS, Mode, ONE},
+    circuit::{INPUTS, Mode},
     design::{Cell, Output},
     layout::{
         Block::{self, *},
-        Dir::{self, *},
-        Layout, Pos,
+        Dir, Layout,
     },
+    physical::Compiled,
     search::{Signal, table, table3},
 };
 use std::sync::OnceLock;
-
-pub const DIRS: [Dir; 4] = [North, South, West, East];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Timing {
@@ -29,20 +27,11 @@ impl Timing {
 }
 
 pub fn wire(b: Block) -> bool {
-    matches!(b, Wire | Pad)
+    b.dust()
 }
 
 pub fn driver(b: Block, d: Dir) -> bool {
     matches!(b, Comparator(f, _) | Repeater(f) if f == d)
-}
-
-fn dir_idx(d: Dir) -> usize {
-    match d {
-        North => 0,
-        South => 1,
-        West => 2,
-        East => 3,
-    }
 }
 
 struct JavaRng(u64);
@@ -95,41 +84,16 @@ fn build_plan(three_input: bool) -> TransitionPlan {
         curr[256..].copy_from_slice(&second);
     } else {
         let mut order: Vec<usize> = (0..512).collect();
-        JavaRng::new(437).shuffle(&mut order);
+        JavaRng::new(439).shuffle(&mut order);
         curr.copy_from_slice(&order);
     }
     let mut prev = [0usize; 512];
     prev[1..].copy_from_slice(&curr[..511]);
-    let base = if three_input {
-        [
-            Signal::<8>::pack(&table3(|a, _, _| a)),
-            Signal::<8>::pack(&table3(|_, b, _| b)),
-            Signal::<8>::pack(&[15; 512]),
-            Signal::<8>::pack(&[1; 512]),
-            Signal::<8>::default(),
-            Signal::<8>::pack(&table3(|_, _, c| c)),
-        ]
+    let inputs = if three_input {
+        inputs_for::<8>().map(|v| v.permute(&curr))
     } else {
-        let mut a = [0u8; 512];
-        let mut b = [0u8; 512];
-        for i in 0..512 {
-            a[i] = (curr[i] / 16) as u8;
-            b[i] = (curr[i] % 16) as u8;
-        }
-        return TransitionPlan {
-            prev,
-            curr,
-            inputs: [
-                Signal::<8>::pack(&a),
-                Signal::<8>::pack(&b),
-                Signal::<8>::pack(&[15; 512]),
-                Signal::<8>::pack(&[1; 512]),
-                Signal::<8>::default(),
-                Signal::<8>::default(),
-            ],
-        };
+        inputs_for::<4>().map(|v| v.permute(&curr))
     };
-    let inputs = std::array::from_fn(|id| base[id].permute::<8>(&curr));
     TransitionPlan { prev, curr, inputs }
 }
 
@@ -148,8 +112,8 @@ pub(crate) fn inputs_for<const W: usize>() -> [Signal<W>; INPUTS] {
         [
             Signal::pack(&table(|a, _| a)),
             Signal::pack(&table(|_, b| b)),
-            Signal::pack(&[15; 256]),
-            Signal::pack(&[1; 256]),
+            Signal::constant(15),
+            Signal::constant(1),
             Signal::default(),
             Signal::default(),
         ]
@@ -157,8 +121,8 @@ pub(crate) fn inputs_for<const W: usize>() -> [Signal<W>; INPUTS] {
         [
             Signal::pack(&table3(|a, _, _| a)),
             Signal::pack(&table3(|_, b, _| b)),
-            Signal::pack(&[15; 512]),
-            Signal::pack(&[1; 512]),
+            Signal::constant(15),
+            Signal::constant(1),
             Signal::default(),
             Signal::pack(&table3(|_, _, c| c)),
         ]
@@ -198,7 +162,7 @@ pub(crate) fn time_network<const W: usize>(
     depth: usize,
 ) -> Timing {
     let base = inputs_for::<W>();
-    let constants: [Signal<W>; 16] = std::array::from_fn(|k| Signal::pack(&vec![k as u8; W * 64]));
+    let constants: [Signal<W>; 16] = std::array::from_fn(|k| Signal::constant(k as u8));
     let mut settled = vec![Signal::<W>::default(); INPUTS + cells.len()];
     settled[..INPUTS].copy_from_slice(&base);
     for (i, &cell) in cells.iter().enumerate() {
@@ -213,7 +177,7 @@ pub(crate) fn time_network<const W: usize>(
     }
 
     let p = plan(W == 8);
-    let const8: [Signal<8>; 16] = std::array::from_fn(|k| Signal::pack(&[k as u8; 512]));
+    let const8: [Signal<8>; 16] = std::array::from_fn(|k| Signal::constant(k as u8));
     let target8: Vec<Signal<8>> = targets.iter().map(|t| t.permute::<8>(&p.curr)).collect();
     let mut cur = vec![Signal::<8>::default(); INPUTS + cells.len()];
     cur[..INPUTS].copy_from_slice(&p.inputs);
@@ -308,374 +272,31 @@ pub(crate) fn time_network<const W: usize>(
     summarize_wrong(&wrong)
 }
 
-struct Compiled {
-    blocks: Vec<Block>,
-    adj: Vec<[Option<usize>; 4]>,
-    behind: Vec<[Option<usize>; 4]>,
-    pads: Vec<usize>,
-    has_wire_adj: bool,
-}
-
 impl Compiled {
-    fn build(board: &Layout, expected_pads: usize) -> Result<Self, String> {
-        if board.0.is_empty() {
-            return Err("empty layout".into());
-        }
-        let (Pos(x0, z0), Pos(w, l)) = board.bounds();
-        let mut grid = vec![None; (w * l) as usize];
-        for (i, &(Pos(x, z), _)) in board.0.iter().enumerate() {
-            let slot = ((z - z0) * w + (x - x0)) as usize;
-            if grid[slot].is_some() {
-                return Err("overlapping blocks or missing output pad".into());
-            }
-            grid[slot] = Some(i);
-        }
-        let lookup = |p: Pos| -> Option<usize> {
-            let (dx, dz) = (p.0 - x0, p.1 - z0);
-            if dx < 0 || dz < 0 || dx >= w || dz >= l {
-                return None;
-            }
-            grid[(dz * w + dx) as usize]
-        };
-        let n = board.0.len();
-        let blocks: Vec<Block> = board.0.iter().map(|&(_, b)| b).collect();
-        let mut adj = vec![[None; 4]; n];
-        let mut behind = vec![[None; 4]; n];
-        let mut has_wire_adj = false;
-        for (i, &(p, block)) in board.0.iter().enumerate() {
-            for d in DIRS {
-                let di = dir_idx(d);
-                let q = p.step(d);
-                let j = lookup(q);
-                adj[i][di] = j;
-                if let Some(j) = j {
-                    let b = blocks[j];
-                    if b == Solid {
-                        behind[i][di] = lookup(q.step(d));
-                    }
-                    if wire(block) && wire(b) {
-                        has_wire_adj = true;
-                    }
-                    // Guard against backfeeding a strongly powered perimeter input block:
-                    // no internal driver may point into it, and any adjacent dust may not
-                    // also be driven by another source (which would weakly backfeed the stone).
-                    if matches!(block, InputWire(_)) {
-                        if driver(b, d) {
-                            return Err("input block backfed by internal driver".into());
-                        }
-                        if wire(b) {
-                            for d2 in DIRS {
-                                if let Some(k) = lookup(q.step(d2))
-                                    && k != i
-                                {
-                                    let bk = blocks[k];
-                                    if driver(bk, d2)
-                                        || matches!(bk, Conductor(_) | InputWire(_))
-                                        || wire(bk)
-                                    {
-                                        return Err("input wire merged with another driver".into());
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        let mut pad_pos: Vec<(Pos, usize)> = board
-            .0
+    fn eval_and_time<const W: usize>(&self, targets: &[Signal<W>]) -> Result<Timing, String> {
+        let settled = self.settled(&inputs_for::<W>());
+        if self
+            .pads
             .iter()
-            .enumerate()
-            .filter_map(|(i, &(p, b))| (b == Pad).then_some((p, i)))
-            .collect();
-        pad_pos.sort_by_key(|&(Pos(x, z), _)| (z, x));
-        if pad_pos.len() != expected_pads {
-            return Err("overlapping blocks or missing output pad".into());
-        }
-        let pads = pad_pos.into_iter().map(|(_, i)| i).collect();
-        Ok(Self {
-            blocks,
-            adj,
-            behind,
-            pads,
-            has_wire_adj,
-        })
-    }
-
-    fn depth(&self) -> Result<(usize, Vec<usize>), String> {
-        let n = self.blocks.len();
-        let mut vals = vec![0usize; n];
-        let mut next = vec![0usize; n];
-        for _ in 0..=n + 15 * self.pads.len() {
-            for (i, &block) in self.blocks.iter().enumerate() {
-                let read = |d: Dir, rear: bool| -> usize {
-                    let di = dir_idx(d);
-                    let Some(j) = self.adj[i][di] else { return 0 };
-                    match self.blocks[j] {
-                        Solid if rear => self.behind[i][di].map_or(0, |k| vals[k]),
-                        Conductor(_) | InputWire(_)
-                            if wire(block) || rear || matches!(block, Repeater(_)) =>
-                        {
-                            vals[j]
-                        }
-                        Source(_) | FullBarrel if rear => vals[j],
-                        b if driver(b, d) => vals[j],
-                        Wire | Pad => vals[j],
-                        _ => 0,
-                    }
-                };
-                next[i] = match block {
-                    Source(_) | FullBarrel | InputWire(_) | Solid => 0,
-                    Repeater(d) => 1 + read(d, false),
-                    Comparator(d, _) => {
-                        let [x, y] = d.sides().map(|s| read(s, false));
-                        1 + read(d, true).max(x).max(y)
-                    }
-                    Conductor(_) => DIRS
-                        .into_iter()
-                        .filter_map(|d| {
-                            let j = self.adj[i][dir_idx(d)]?;
-                            driver(self.blocks[j], d).then_some(vals[j])
-                        })
-                        .max()
-                        .unwrap_or(0),
-                    Wire | Pad => DIRS.into_iter().map(|d| read(d, false)).max().unwrap(),
-                };
-            }
-            if next == vals {
-                let max_d = *vals.iter().max().unwrap_or(&0);
-                return Ok((max_d, vals));
-            }
-            std::mem::swap(&mut next, &mut vals);
-        }
-        Err("feedback through a device".into())
-    }
-
-    #[inline]
-    fn read_sig<const W: usize>(
-        &self,
-        i: usize,
-        block: Block,
-        d: Dir,
-        rear: bool,
-        vals: &[Signal<W>],
-        one: &Signal<W>,
-    ) -> Signal<W> {
-        let di = dir_idx(d);
-        let Some(j) = self.adj[i][di] else {
-            return Signal::default();
-        };
-        match self.blocks[j] {
-            Solid if rear => self.behind[i][di].map_or_else(Signal::default, |k| vals[k]),
-            Conductor(_) | InputWire(_) if wire(block) || rear || matches!(block, Repeater(_)) => {
-                vals[j]
-            }
-            Source(_) | FullBarrel if rear => vals[j],
-            b if driver(b, d) => vals[j],
-            Wire | Pad if wire(block) => vals[j].apply(one, Mode::Sub),
-            Wire | Pad => vals[j],
-            _ => Signal::default(),
-        }
-    }
-
-    fn settle_passive<const W: usize>(&self, vals: &mut [Signal<W>], one: &Signal<W>) {
-        // Conductors depend only on adjacent drivers (one pass).
-        for (i, &block) in self.blocks.iter().enumerate() {
-            if matches!(block, Conductor(_)) {
-                let mut v = Signal::default();
-                for d in DIRS {
-                    if let Some(j) = self.adj[i][dir_idx(d)]
-                        && driver(self.blocks[j], d)
-                    {
-                        v = v.max(&vals[j]);
-                    }
-                }
-                vals[i] = v;
-            }
-        }
-        // Wires and pads settle from drivers, conductors, and adjacent wires.
-        let mut next = vals.to_vec();
-        let rounds = if self.has_wire_adj {
-            self.blocks.len() + 15 * self.pads.len()
-        } else {
-            1
-        };
-        for _ in 0..rounds {
-            let mut changed = false;
-            for (i, &block) in self.blocks.iter().enumerate() {
-                if wire(block) {
-                    let mut v = Signal::default();
-                    for d in DIRS {
-                        v = v.max(&self.read_sig(i, block, d, false, vals, one));
-                    }
-                    if v != vals[i] {
-                        changed = true;
-                    }
-                    next[i] = v;
-                }
-            }
-            if !changed {
-                break;
-            }
-            for (i, &block) in self.blocks.iter().enumerate() {
-                if wire(block) {
-                    vals[i] = next[i];
-                }
-            }
-        }
-    }
-
-    fn eval_and_time<const W: usize>(
-        &self,
-        targets: &[Signal<W>],
-        depth: usize,
-        levels: &[usize],
-        compute_timing: bool,
-    ) -> Result<Timing, String> {
-        let base = inputs_for::<W>();
-        let one = base[ONE];
-        let n = self.blocks.len();
-        let mut vals = vec![Signal::<W>::default(); n];
-        for (i, &block) in self.blocks.iter().enumerate() {
-            vals[i] = match block {
-                Source(id) | InputWire(id) => base[id],
-                FullBarrel => base[FULL],
-                _ => Signal::default(),
-            };
-        }
-        let mut next = vals.clone();
-        let mut settled = false;
-        for _ in 0..=n + 15 * self.pads.len() {
-            for (i, &block) in self.blocks.iter().enumerate() {
-                next[i] = match block {
-                    Source(id) | InputWire(id) => base[id],
-                    FullBarrel => base[FULL],
-                    Solid => Signal::default(),
-                    Conductor(_) => {
-                        let mut v = Signal::default();
-                        for d in DIRS {
-                            if let Some(j) = self.adj[i][dir_idx(d)]
-                                && driver(self.blocks[j], d)
-                            {
-                                v = v.max(&vals[j]);
-                            }
-                        }
-                        v
-                    }
-                    Repeater(d) => self.read_sig(i, block, d, false, &vals, &one).boost(),
-                    Comparator(d, mode) => {
-                        let rear = self.read_sig(i, block, d, true, &vals, &one);
-                        let [s0, s1] = d
-                            .sides()
-                            .map(|s| self.read_sig(i, block, s, false, &vals, &one));
-                        rear.apply(&s0.max(&s1), mode)
-                    }
-                    Wire | Pad => {
-                        let mut v = Signal::default();
-                        for d in DIRS {
-                            v = v.max(&self.read_sig(i, block, d, false, &vals, &one));
-                        }
-                        v
-                    }
-                };
-            }
-            if next == vals {
-                settled = true;
-                break;
-            }
-            std::mem::swap(&mut next, &mut vals);
-        }
-        if !settled
-            || self
-                .pads
-                .iter()
-                .zip(targets)
-                .any(|(&pad, target)| vals[pad] != *target)
+            .zip(targets)
+            .any(|(&i, t)| settled[i] != *t)
         {
             return Err("physical layout does not match target table".into());
         }
-        if !compute_timing {
-            return Ok(Timing::default());
-        }
-
-        // Exact 512-transition discrete-tick simulation on the physical blocks.
         let p = plan(W == 8);
-        let one8 = p.inputs[ONE];
-        let target8: Vec<Signal<8>> = targets.iter().map(|t| t.permute::<8>(&p.curr)).collect();
-        let mut cur = vec![Signal::<8>::default(); n];
-        for (i, &block) in self.blocks.iter().enumerate() {
-            cur[i] = match block {
-                Source(id) | InputWire(id) => p.inputs[id],
-                FullBarrel => p.inputs[FULL],
-                Comparator(..) | Repeater(_) => vals[i].permute::<8>(&p.prev),
-                _ => Signal::default(),
-            };
-        }
-        self.settle_passive(&mut cur, &one8);
-
-        let mut wrong = Vec::with_capacity(depth + 1);
-        let mut sched = vec![[0u64; 8]; n];
-        for rtick in 0..=depth {
-            let mut mask = [0u64; 8];
+        let target8: Vec<Signal<8>> = targets.iter().map(|t| t.permute(&p.curr)).collect();
+        let mut wrong = Vec::with_capacity(self.levels.len() + 1);
+        self.simulate(&settled, &p.prev, &p.inputs, |vals| {
+            let mut mask = [0; 8];
             for (&pad, tgt) in self.pads.iter().zip(&target8) {
-                let diff = cur[pad].diff_mask(tgt);
-                for w in 0..8 {
-                    mask[w] |= diff[w];
+                for (m, diff) in mask.iter_mut().zip(vals[pad].diff_mask(tgt)) {
+                    *m |= diff;
                 }
             }
             wrong.push(mask);
-            if rtick == depth {
-                break;
-            }
-            let mut any_sched = false;
-            for (i, &block) in self.blocks.iter().enumerate() {
-                let v = match block {
-                    Repeater(d) => self.read_sig(i, block, d, false, &cur, &one8).boost(),
-                    Comparator(d, mode) => {
-                        let rear = self.read_sig(i, block, d, true, &cur, &one8);
-                        let [s0, s1] = d
-                            .sides()
-                            .map(|s| self.read_sig(i, block, s, false, &cur, &one8));
-                        rear.apply(&s0.max(&s1), mode)
-                    }
-                    _ => {
-                        sched[i] = [0u64; 8];
-                        continue;
-                    }
-                };
-                let m = v.diff_mask(&cur[i]);
-                if m != [0u64; 8] {
-                    any_sched = true;
-                }
-                sched[i] = m;
-            }
-            if !any_sched {
-                break;
-            }
-            for lvl in 1..=depth {
-                let mut touched = false;
-                for (i, &block) in self.blocks.iter().enumerate() {
-                    if levels[i] != lvl || sched[i] == [0u64; 8] {
-                        continue;
-                    }
-                    let v = match block {
-                        Repeater(d) => self.read_sig(i, block, d, false, &cur, &one8).boost(),
-                        Comparator(d, mode) => {
-                            let rear = self.read_sig(i, block, d, true, &cur, &one8);
-                            let [s0, s1] = d
-                                .sides()
-                                .map(|s| self.read_sig(i, block, s, false, &cur, &one8));
-                            rear.apply(&s0.max(&s1), mode)
-                        }
-                        _ => continue,
-                    };
-                    cur[i] = v.select(&cur[i], &sched[i]);
-                    touched = true;
-                }
-                if touched {
-                    self.settle_passive(&mut cur, &one8);
-                }
-            }
+        });
+        if wrong.last() != Some(&[0; 8]) {
+            return Err("physical layout did not settle within the depth bound".into());
         }
         Ok(summarize_wrong(&wrong))
     }
@@ -683,13 +304,13 @@ impl Compiled {
 
 pub fn check_and_time(board: &Layout, targets: &[Vec<u8>]) -> Result<(usize, Timing), String> {
     let compiled = Compiled::build(board, targets.len())?;
-    let (depth, levels) = compiled.depth()?;
+    let depth = compiled.levels.len();
     let timing = if targets.iter().all(|t| t.len() == 256) {
         let sigs: Vec<Signal<4>> = targets.iter().map(|t| Signal::pack(t)).collect();
-        compiled.eval_and_time(&sigs, depth, &levels, true)?
+        compiled.eval_and_time(&sigs)?
     } else if targets.iter().all(|t| t.len() == 512) {
         let sigs: Vec<Signal<8>> = targets.iter().map(|t| Signal::pack(t)).collect();
-        compiled.eval_and_time(&sigs, depth, &levels, true)?
+        compiled.eval_and_time(&sigs)?
     } else {
         return Err("mismatched target lengths".into());
     };
@@ -707,18 +328,18 @@ mod tests {
     use super::*;
     use crate::{
         circuit::{A, B, Mode::Compare},
-        layout::Pos,
+        layout::{Dir::*, Pos},
     };
 
     #[test]
     fn even_a_stable_zero_feedback_loop_is_rejected() {
         let b = Layout(vec![
-            (Pos(0, 0), Comparator(West, Compare)),
-            (Pos(1, 0), Wire),
-            (Pos(1, 1), Wire),
-            (Pos(0, 1), Pad),
-            (Pos(-1, 1), Wire),
-            (Pos(-1, 0), Wire),
+            (Pos(0, 0, 0), Comparator(West, Compare)),
+            (Pos(1, 0, 0), Wire),
+            (Pos(1, 0, 1), Wire),
+            (Pos(0, 0, 1), Pad),
+            (Pos(-1, 0, 1), Wire),
+            (Pos(-1, 0, 0), Wire),
         ]);
         assert_eq!(
             check(&b, &[[0; 256]]),
@@ -729,12 +350,12 @@ mod tests {
     #[test]
     fn conductor_receives_strong_power_from_any_side() {
         let b = Layout(vec![
-            (Pos(0, 0), Source(A)),
-            (Pos(1, 0), Comparator(West, Compare)),
-            (Pos(2, 0), Conductor(West)),
-            (Pos(2, -1), Pad),
-            (Pos(2, 1), Comparator(South, Compare)),
-            (Pos(2, 2), Source(B)),
+            (Pos(0, 0, 0), Source(A)),
+            (Pos(1, 0, 0), Comparator(West, Compare)),
+            (Pos(2, 0, 0), Conductor(West)),
+            (Pos(2, 0, -1), Pad),
+            (Pos(2, 0, 1), Comparator(South, Compare)),
+            (Pos(2, 0, 2), Source(B)),
         ]);
         let (depth, timing) =
             check_and_time(&b, &[crate::search::table(u8::max).to_vec()]).unwrap();
@@ -747,9 +368,9 @@ mod tests {
     #[test]
     fn input_wire_cannot_be_backfed_or_shorted() {
         let bad = Layout(vec![
-            (Pos(0, 0), InputWire(A)),
-            (Pos(1, 0), Comparator(East, Compare)), // points west into InputWire(A)
-            (Pos(2, 0), Pad),
+            (Pos(0, 0, 0), InputWire(A)),
+            (Pos(1, 0, 0), Comparator(East, Compare)), // points west into InputWire(A)
+            (Pos(2, 0, 0), Pad),
         ]);
         assert!(check(&bad, &[crate::search::table(|a, _| a)]).is_err());
     }

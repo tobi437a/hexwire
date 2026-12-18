@@ -1,21 +1,48 @@
 use crate::circuit::{A, B, Circuit, FULL, INPUTS, Id, Mode, ONE, ZERO};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Pos(pub i32, pub i32);
+pub struct Footprint(pub i32, pub i32);
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Pos(pub i32, pub i32, pub i32);
 
 impl Pos {
     pub fn step(self, dir: Dir) -> Pos {
-        let Pos(x, z) = self;
+        let Pos(x, y, z) = self;
         match dir {
-            Dir::West => Pos(x - 1, z),
-            Dir::East => Pos(x + 1, z),
-            Dir::North => Pos(x, z - 1),
-            Dir::South => Pos(x, z + 1),
+            Dir::West => Pos(x - 1, y, z),
+            Dir::East => Pos(x + 1, y, z),
+            Dir::North => Pos(x, y, z - 1),
+            Dir::South => Pos(x, y, z + 1),
         }
     }
 
+    pub fn offset(self, dx: i32, dz: i32) -> Self {
+        Self(self.0 + dx, self.1, self.2 + dz)
+    }
+
+    pub fn above(self) -> Self {
+        Self(self.0, self.1 + 1, self.2)
+    }
+
+    pub fn below(self) -> Self {
+        Self(self.0, self.1 - 1, self.2)
+    }
+
+    pub fn rotate(self) -> Self {
+        Self(-self.2, self.1, self.0)
+    }
+
+    pub fn flip_z(self) -> Self {
+        Self(self.0, self.1, -self.2)
+    }
+
+    pub fn scan_order(self) -> (i32, i32, i32) {
+        (self.1, self.2, self.0)
+    }
+
     fn adjacent(self, other: Pos) -> bool {
-        self.0.abs_diff(other.0) + self.1.abs_diff(other.1) == 1
+        self.0.abs_diff(other.0) + self.1.abs_diff(other.1) + self.2.abs_diff(other.2) == 1
     }
 }
 
@@ -71,6 +98,7 @@ pub enum Block {
     InputWire(Id),
     FullBarrel,
     Solid,
+    Glass,
     Conductor(Dir),
     Wire,
     Pad,
@@ -90,7 +118,7 @@ pub struct Layout(pub Vec<(Pos, Block)>);
 impl Layout {
     pub fn rotate(&mut self) {
         for (p, b) in &mut self.0 {
-            *p = Pos(-p.1, p.0);
+            *p = p.rotate();
             if let Block::Comparator(d, _) | Block::Repeater(d) | Block::Conductor(d) = b {
                 *d = d.rotate();
             }
@@ -99,7 +127,7 @@ impl Layout {
 
     pub fn flip_z(&mut self) {
         for (p, b) in &mut self.0 {
-            *p = Pos(p.0, -p.1);
+            *p = p.flip_z();
             if let Block::Comparator(d, _) | Block::Repeater(d) | Block::Conductor(d) = b {
                 *d = d.flip_z();
             }
@@ -112,7 +140,7 @@ impl Layout {
             .iter()
             .filter_map(|&(p, b)| (b == Block::Pad).then_some(p))
             .collect();
-        pads.sort_by_key(|&Pos(x, z)| (z, x));
+        pads.sort_by_key(|&p| p.scan_order());
         pads
     }
 
@@ -121,19 +149,22 @@ impl Layout {
     }
 
     pub fn bounds(&self) -> (Pos, Pos) {
-        let mut min = Pos(0, 0);
-        let mut max = Pos(0, 0);
-        for &(Pos(x, z), _) in &self.0 {
-            min = Pos(min.0.min(x), min.1.min(z));
-            max = Pos(max.0.max(x), max.1.max(z));
+        let mut min = self.0.first().map_or(Pos(0, 0, 0), |&(p, _)| p);
+        let mut max = min;
+        for &(Pos(x, y, z), _) in &self.0 {
+            min = Pos(min.0.min(x), min.1.min(y), min.2.min(z));
+            max = Pos(max.0.max(x), max.1.max(y), max.2.max(z));
         }
-        (min, Pos(max.0 - min.0 + 1, max.1 - min.1 + 1))
+        (
+            min,
+            Pos(max.0 - min.0 + 1, max.1 - min.1 + 1, max.2 - min.2 + 1),
+        )
     }
 
     fn insert(&mut self, pos: Pos, block: Block) -> bool {
         // Keep the output pad clear. Every redstone block may touch just
         // its intended comparator, since it powers all four directions.
-        if (pos != Pos(0, 0) && pos.adjacent(Pos(1, 0)))
+        if (pos != Pos(0, 0, 0) && pos.adjacent(Pos(1, 0, 0)))
             || self.0.iter().any(|&(p, b)| {
                 p == pos
                     || (pos.adjacent(p)
@@ -249,17 +280,17 @@ impl Layout {
         if output < INPUTS {
             return Err("export requires a comparator output".into());
         }
-        let mut layout = Self(vec![(Pos(1, 0), Block::Pad)]);
+        let mut layout = Self(vec![(Pos(1, 0, 0), Block::Pad)]);
         let root = Task {
             id: output,
-            pos: Pos(0, 0),
+            pos: Pos(0, 0, 0),
             facing: Dir::West,
             side: false,
         };
         for buffers in 0..=8 {
             if layout.route(c, vec![root], buffers, &mut 500_000) {
                 let (_, size) = layout.bounds();
-                if size.0 <= 48 && size.1 <= 48 {
+                if size.0 <= 48 && size.2 <= 48 {
                     // Prefer a simple redstone block wherever it cannot
                     // power another comparator. Keep the rest isolated.
                     for i in 0..layout.0.len() {
@@ -326,7 +357,7 @@ impl Layout {
     pub fn check(&self, target: &crate::search::Spec) -> Result<(), String> {
         for a in 0..16 {
             for b in 0..16 {
-                if self.signal(Pos(0, 0), Dir::West, false, a, b)
+                if self.signal(Pos(0, 0, 0), Dir::West, false, a, b)
                     != target[usize::from(a) * 16 + usize::from(b)]
                 {
                     return Err(format!("layout failed at A={a}, B={b}"));

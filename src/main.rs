@@ -2,9 +2,12 @@ mod circuit;
 mod compose;
 mod design;
 mod fabric;
+mod grid;
 mod layout;
 mod nbt;
+mod physical;
 mod plan;
+mod probes;
 mod search;
 mod settled;
 mod specs;
@@ -23,6 +26,7 @@ const HELP: &str = "Hexwire | Java Edition 1.21.1 analog logic
                  [--svg PATH] [--nbt PATH]
   hexwire adder [--nbt PATH]
   hexwire split-add [--nbt PATH]
+  hexwire probes-3d DIR [--check|--stress]
 
 Targets (2-input A, B): sub, cmp, min, max, abs, sat-add, excess, carry, wrap,
                         complement, wrap-sub, borrow
@@ -47,10 +51,10 @@ fn read_design_table(args: &mut impl Iterator<Item = String>) -> Result<Vec<u8>,
     specs::parse_design_table(&text)
 }
 
-fn parse_size(s: &str) -> Option<layout::Pos> {
+fn parse_size(s: &str) -> Option<layout::Footprint> {
     let (w, l) = s.split_once('x')?;
     let dim = |n: &str| n.parse().ok().filter(|v| (1..=48).contains(v));
-    Some(layout::Pos(dim(w)?, dim(l)?))
+    Some(layout::Footprint(dim(w)?, dim(l)?))
 }
 
 fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
@@ -163,6 +167,15 @@ fn save(path: String, layout: layout::Layout, inputs: InputMode) -> Result<(), S
 
 fn run() -> Result<(), String> {
     let mut args = env::args().skip(1).collect::<Vec<_>>();
+    if args.first().is_some_and(|s| s == "probes-3d") {
+        if !(2..=3).contains(&args.len()) {
+            return Err("expected probes-3d DIR [--check|--stress]".into());
+        }
+        return probes::run(
+            std::path::Path::new(&args[1]),
+            args.get(2).map(String::as_str),
+        );
+    }
     if args.first().is_some_and(|s| s == "design") {
         return run_design(args.into_iter().skip(1));
     }

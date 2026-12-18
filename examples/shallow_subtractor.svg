@@ -31,26 +31,26 @@
 <g transform="translate(416 96) scale(1)">
 <rect x="-28" y="-28" width="56" height="56" rx="8" fill="#fbd463"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">O2</text></g>
 <g transform="translate(32 160) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
-<g transform="translate(96 160) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#a9cbf8"/><path transform="rotate(180)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">S</text></g>
-<g transform="translate(160 160) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#72b7ff"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">A</text></g>
-<g transform="translate(224 160) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#b4e6df"/><path transform="rotate(0)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">C</text></g>
-<g transform="translate(288 160) scale(1)">
 <rect x="-28" y="-28" width="56" height="56" rx="8" fill="#a9cbf8"/><path transform="rotate(-90)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">S</text></g>
+<g transform="translate(96 160) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#b4e6df"/><path transform="rotate(180)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">C</text></g>
+<g transform="translate(160 160) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ffae6c"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">B</text></g>
+<g transform="translate(224 160) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#a9cbf8"/><path transform="rotate(0)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">S</text></g>
+<g transform="translate(288 160) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
 <rect x="324" y="132" width="56" height="56" rx="8" fill="#e7edf3"/>
 <rect x="388" y="132" width="56" height="56" rx="8" fill="#e7edf3"/>
-<rect x="4" y="196" width="56" height="56" rx="8" fill="#e7edf3"/>
+<g transform="translate(32 224) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#72b7ff"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">A</text></g>
 <g transform="translate(96 224) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ffb6b0"/><path fill="#b52835" d="M0 -13 L13 0 L0 13 L-13 0Z"/></g>
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#b4e6df"/><path transform="rotate(0)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">C</text></g>
 <g transform="translate(160 224) scale(1)">
 <rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
 <g transform="translate(224 224) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#b4e6df"/><path transform="rotate(180)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">C</text></g>
-<g transform="translate(288 224) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ffae6c"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">B</text></g>
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ffb6b0"/><path fill="#b52835" d="M0 -13 L13 0 L0 13 L-13 0Z"/></g>
+<rect x="260" y="196" width="56" height="56" rx="8" fill="#e7edf3"/>
 <rect x="324" y="196" width="56" height="56" rx="8" fill="#e7edf3"/>
 <rect x="388" y="196" width="56" height="56" rx="8" fill="#e7edf3"/>
 </g>

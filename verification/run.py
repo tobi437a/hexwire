@@ -10,6 +10,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "26.4.1"
 parser = argparse.ArgumentParser()
+parser.add_argument("--3d", dest="three_d", action="store_true",
+                    help="Compare every signal and tick on the Rust-generated 3D probes")
 parser.add_argument("--stress", action="store_true", help="Also test carry and borrow transitions and single-input sweeps")
 parser.add_argument("--check", type=Path, nargs="+", metavar="FILE",
                     help="Also test a design NBT against one or two .hex files in pad order")
@@ -18,6 +20,8 @@ parser.add_argument("--jdk", type=Path, default=Path(shutil.which("javac") or "j
 args = parser.parse_args()
 tables = []
 if args.check:
+    if args.three_d:
+        parser.error("--3d and --check are separate suites")
     if len(args.check) not in (2, 3):
         parser.error("--check needs a structure and one or two output tables")
     for path in args.check[1:]:
@@ -38,21 +42,28 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
     data = pack / "data/hexwire"
     (data / "test_instance").mkdir(parents=True)
     (data / "structure").mkdir()
-    for name in ("adder", "sat_add", "min", "max", "abs", "carry"):
-        shutil.copyfile(ROOT / "examples" / (name + ".nbt"), data / "structure" / (name + ".nbt"))
-        shutil.copyfile(ROOT / "verification/before" / (name + ".nbt"), data / "structure" / ("old_" + name + ".nbt"))
-    for name in ("split_add.nbt", "sort.nbt", "overflow.nbt",
-                 "compact_adder.nbt", "subtractor.nbt", "compact_subtractor.nbt", "shallow_subtractor.nbt",
-                 "fast_adder.nbt", "fast_carry.nbt", "full_adder.nbt", "full_subtractor.nbt",
-                 "full_carry.nbt", "full_borrow.nbt", "wire_sat_add.nbt", "wire_split_add.nbt",
-                 "wire_sort.nbt", "wire_min.nbt", "wire_carry.nbt"):
-        shutil.copyfile(ROOT / "examples" / name, data / "structure" / name)
-    if tables:
-        shutil.copyfile(args.check[0], data / "structure/custom.nbt")
-        (work / "custom.hex").write_text("\n".join(tables), encoding="ascii")
-    for name in ("v2_adder.nbt", "v3_adder.nbt", "v4_adder.nbt", "v2_sat_add.nbt", "v1_split_add.nbt",
-                 "v1_abs.nbt", "v1_sort.nbt", "v1_min.nbt"):
-        shutil.copyfile(ROOT / "verification/before" / name, data / "structure" / name)
+    if args.three_d:
+        probes = ["cargo", "run", "--quiet", "--locked", "-j", "2", "--", "probes-3d", str(work)]
+        subprocess.run(probes, cwd=ROOT, check=True)
+        for path in work.glob("*.nbt"):
+            shutil.copyfile(path, data / "structure" / path.name)
+    else:
+        for name in ("adder", "sat_add", "min", "max", "abs", "carry"):
+            shutil.copyfile(ROOT / "examples" / (name + ".nbt"), data / "structure" / (name + ".nbt"))
+            shutil.copyfile(ROOT / "verification/before" / (name + ".nbt"), data / "structure" / ("old_" + name + ".nbt"))
+        for name in ("split_add.nbt", "sort.nbt", "overflow.nbt",
+                     "compact_adder.nbt", "subtractor.nbt", "compact_subtractor.nbt", "shallow_subtractor.nbt",
+                     "fast_adder.nbt", "fast_carry.nbt", "full_adder.nbt", "full_subtractor.nbt",
+                     "full_carry.nbt", "full_borrow.nbt", "wire_sat_add.nbt", "wire_split_add.nbt",
+                     "wire_sort.nbt", "wire_min.nbt", "wire_carry.nbt"):
+            shutil.copyfile(ROOT / "examples" / name, data / "structure" / name)
+        if tables:
+            shutil.copyfile(args.check[0], data / "structure/custom.nbt")
+            (work / "custom.hex").write_text("\n".join(tables), encoding="ascii")
+        for name in ("v2_adder.nbt", "v3_adder.nbt", "v4_adder.nbt", "v2_sat_add.nbt", "v1_split_add.nbt",
+                     "v1_abs.nbt", "v1_sort.nbt", "v1_min.nbt",
+                     "v1_shallow_subtractor.nbt", "v1_full_subtractor.nbt", "v1_wire_carry.nbt"):
+            shutil.copyfile(ROOT / "verification/before" / name, data / "structure" / name)
     (pack / "pack.mcmeta").write_text(json.dumps({"pack": {
         "description": "Hexwire test fixtures", "min_format": 129, "max_format": 129
     }}))
@@ -73,7 +84,10 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
     for line in lines:
         if "HEXWIRE" in line:
             print(line)
-    if proc.returncode or not (work / "verified.txt").exists():
+    result = work / ("recorded.txt" if args.three_d else "verified.txt")
+    if proc.returncode or not result.exists():
         print("\n".join(lines[-30:]))
         raise SystemExit("Verification failed. See target/gametest.log")
-    print((work / "verified.txt").read_text())
+    print(result.read_text(), flush=True)
+    if args.three_d:
+        subprocess.run([*probes, "--stress" if args.stress else "--check"], cwd=ROOT, check=True)

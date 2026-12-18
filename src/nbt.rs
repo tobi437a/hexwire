@@ -1,5 +1,6 @@
 use crate::{
     circuit::{A, B, C, FULL, Mode, ONE},
+    grid::{Arm, Grid},
     layout::{Block, Dir, Layout, Pos},
 };
 use flate2::{Compression, write::GzEncoder};
@@ -51,12 +52,12 @@ impl Nbt {
 #[derive(PartialEq, Eq)]
 struct State(&'static str, Vec<(&'static str, &'static str)>);
 
-fn blocks(block: Block) -> [State; 2] {
-    let floor = match block {
-        Block::Source(A) | Block::InputWire(A) => "blue_concrete",
-        Block::Source(B) | Block::InputWire(B) => "orange_concrete",
-        Block::Source(C) | Block::InputWire(C) => "lime_concrete",
-        Block::Pad => "gold_block",
+fn state(grid: &Grid, pos: Pos, block: Block) -> State {
+    let stone = match grid.at(pos.above()) {
+        Some(Block::Source(A) | Block::InputWire(A)) => "blue_concrete",
+        Some(Block::Source(B) | Block::InputWire(B)) => "orange_concrete",
+        Some(Block::Source(C) | Block::InputWire(C)) => "lime_concrete",
+        Some(Block::Pad) => "gold_block",
         _ => "smooth_stone",
     };
     let facing = |dir| match dir {
@@ -65,7 +66,7 @@ fn blocks(block: Block) -> [State; 2] {
         Dir::North => "north",
         Dir::South => "south",
     };
-    let top = match block {
+    match block {
         Block::Repeater(dir) => State(
             "repeater",
             vec![
@@ -95,19 +96,32 @@ fn blocks(block: Block) -> [State; 2] {
             State("barrel", vec![("facing", "up"), ("open", "false")])
         }
         Block::Source(_) => unreachable!("zero wires are eliminated by synthesis"),
-        Block::Solid | Block::Conductor(_) | Block::InputWire(_) => State("smooth_stone", vec![]),
-        Block::Pad | Block::Wire => State(
-            "redstone_wire",
-            vec![
-                ("east", "side"),
-                ("west", "side"),
-                ("north", "none"),
-                ("south", "none"),
-                ("power", "0"),
-            ],
-        ),
-    };
-    [State(floor, vec![]), top]
+        Block::Solid | Block::Conductor(_) => State(stone, vec![]),
+        Block::Glass => State("glass", vec![]),
+        Block::InputWire(_) => State("smooth_stone", vec![]),
+        Block::Pad | Block::Wire => {
+            // Preserve the established planar fixtures, which reshape on load.
+            let [north, south, west, east] = if grid.planar {
+                ["none", "none", "side", "side"]
+            } else {
+                grid.arms(pos).map(|a| match a {
+                    Arm::None => "none",
+                    Arm::Side => "side",
+                    Arm::Up => "up",
+                })
+            };
+            State(
+                "redstone_wire",
+                vec![
+                    ("east", east),
+                    ("west", west),
+                    ("north", north),
+                    ("south", south),
+                    ("power", "0"),
+                ],
+            )
+        }
+    }
 }
 
 pub struct Structure {
@@ -120,42 +134,55 @@ pub struct Structure {
 pub fn structure(layouts: &[Layout]) -> Result<Structure, String> {
     let mut palette = Vec::new();
     let mut placed = Vec::new();
-    let (mut width, mut length) = (0, 0);
+    let (mut width, mut height, mut length) = (0, 0, 0);
     let mut comparators = 0;
     let mut repeaters = 0;
     for layout in layouts {
-        let (Pos(x0, z0), Pos(w, l)) = layout.bounds();
+        let grid = Grid::new(layout)?;
+        let Pos(x0, y0, z0) = grid.min;
+        let Pos(w, h, l) = grid.size;
         if length > 0 {
             length += 2;
         }
         width = width.max(w);
-        for &(Pos(x, z), block) in &layout.0 {
+        height = height.max(h);
+        let mut emit = |pos @ Pos(x, y, z): Pos, block| {
             comparators += usize::from(matches!(block, Block::Comparator(..)));
             repeaters += usize::from(matches!(block, Block::Repeater(..)));
-            for (y, state) in blocks(block).into_iter().enumerate() {
-                let label = match (y, block) {
-                    (1, Block::Source(A)) => Some("A"),
-                    (1, Block::Source(B)) => Some("B"),
-                    (1, Block::Source(C)) => Some("C"),
-                    (1, Block::FullBarrel) => Some("15"),
-                    _ => None,
-                };
-                let idx = palette.iter().position(|v| *v == state).unwrap_or_else(|| {
-                    palette.push(state);
-                    palette.len() - 1
-                });
-                placed.push(([x - x0, y as i32, z - z0 + length], idx as i32, label));
+            let label = match block {
+                Block::Source(A) => Some("A"),
+                Block::Source(B) => Some("B"),
+                Block::Source(C) => Some("C"),
+                Block::FullBarrel => Some("15"),
+                _ => None,
+            };
+            let state = state(&grid, pos, block);
+            let idx = palette.iter().position(|v| *v == state).unwrap_or_else(|| {
+                palette.push(state);
+                palette.len() - 1
+            });
+            placed.push(([x - x0, y - y0, z - z0 + length], idx as i32, label));
+        };
+        if grid.planar {
+            // Keep the original palette insertion order for flat structures.
+            for &(p, b) in &layout.0 {
+                emit(p.below(), Block::Solid);
+                emit(p, b);
+            }
+        } else {
+            for &(p, b) in &grid.cells {
+                emit(p, b);
             }
         }
         length += l;
     }
-    if width > 48 || length > 48 {
+    if layouts.is_empty() || length > 48 {
         return Err("layout exceeds structure block limits".into());
     }
     let mut n = Nbt::default();
     n.tag(COMPOUND, "");
     n.int("DataVersion", 3955); // Java 1.21.1
-    let size = [width, 2, length];
+    let size = [width, height, length];
     n.xyz("size", size);
     n.list("palette", COMPOUND, palette.len());
     for State(name, props) in palette {

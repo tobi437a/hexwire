@@ -4,7 +4,7 @@
 use crate::{
     circuit::{A, B, C, Gate, INPUTS, Id, Mode, ZERO},
     fabric::Placer,
-    layout::{Layout, Pos},
+    layout::{Footprint, Layout, Pos},
     search::{LIMIT, Signal},
     settled::{Timing, inputs_for, time_network},
 };
@@ -138,7 +138,7 @@ pub struct Design {
 pub struct Constraints {
     pub budget: usize,
     pub depth: usize,
-    pub size: Option<Pos>,
+    pub size: Option<Footprint>,
     pub internal_flag: bool,
     pub inputs: InputMode,
     pub flow: bool,
@@ -321,7 +321,11 @@ impl<const W: usize> Search<'_, W> {
 }
 
 #[cfg(test)]
-pub fn design(targets: &[[u8; 256]], budget: usize, size: Option<Pos>) -> Result<Design, String> {
+pub fn design(
+    targets: &[[u8; 256]],
+    budget: usize,
+    size: Option<Footprint>,
+) -> Result<Design, String> {
     let vecs: Vec<Vec<u8>> = targets.iter().map(|t| t.to_vec()).collect();
     search(
         &vecs,
@@ -345,7 +349,7 @@ pub fn search(targets: &[Vec<u8>], constraints: Constraints) -> Result<Design, S
 
 fn better_fast(a: &Design, b: &Design) -> bool {
     let key = |d: &Design| {
-        let (_, Pos(w, h)) = d.layout.bounds();
+        let (_, Pos(w, _, h)) = d.layout.bounds();
         (
             u32::from(d.timing.worst),
             d.timing.total,
@@ -476,7 +480,7 @@ fn search_width<const W: usize>(
 impl std::fmt::Display for Design {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         use crate::circuit::name;
-        let (Pos(x0, z0), Pos(w, l)) = self.layout.bounds();
+        let (Pos(x0, _, z0), Pos(w, _, l)) = self.layout.bounds();
         writeln!(
             f,
             "{} devices, depth {}, est. {:.3} mean / {} peak game ticks, {w} x {l} floor, {} occupied",
@@ -527,7 +531,7 @@ impl std::fmt::Display for Design {
         writeln!(f, "\nTop layer, north at top, arrows point to outputs")?;
         for z in z0..z0 + l {
             for x in x0..x0 + w {
-                let p = Pos(x, z);
+                let p = Pos(x, 0, z);
                 let label = match self.layout.at(p) {
                     None => "--".to_owned(),
                     Some(b) => crate::plan::ascii(b, p == pads[0]),
@@ -555,9 +559,9 @@ mod tests {
         let line = design(&target, 2, None).unwrap();
         assert_eq!(line.depth, 1);
         assert!(line.pads[0].merge.is_some());
-        assert_eq!(line.layout.bounds().1, Pos(5, 1));
-        let compact = design(&target, 2, Some(Pos(3, 2))).unwrap();
-        assert_eq!(compact.layout.bounds().1, Pos(3, 2));
+        assert_eq!(line.layout.bounds().1, Pos(5, 1, 1));
+        let compact = design(&target, 2, Some(Footprint(3, 2))).unwrap();
+        assert_eq!(compact.layout.bounds().1, Pos(3, 1, 2));
         assert!(
             compact
                 .layout
@@ -572,8 +576,8 @@ mod tests {
     fn shared_barrels_and_pads_survive_rotation_and_reversed_targets() {
         for names in [["sub", "cmp"], ["cmp", "sub"]] {
             let targets = names.map(|s| builtin(s).unwrap());
-            let board = design(&targets, 3, Some(Pos(3, 4))).unwrap().layout;
-            assert_eq!(board.bounds().1, Pos(3, 4));
+            let board = design(&targets, 3, Some(Footprint(3, 4))).unwrap().layout;
+            assert_eq!(board.bounds().1, Pos(3, 1, 4));
             for id in [A, B] {
                 assert_eq!(
                     board
@@ -606,7 +610,7 @@ mod tests {
     #[test]
     fn a_transient_on_the_dust_tail_can_outlast_the_block_count() {
         let targets = [table(|a, b| (a + b).saturating_sub(16))];
-        let mut d = design(&targets, 3, Some(Pos(3, 5))).unwrap();
+        let mut d = design(&targets, 3, Some(Footprint(3, 5))).unwrap();
         assert_eq!(d.pads[0].loss, 1);
         assert_eq!(d.layout.0.len(), 8);
         d.layout.0.retain(|(_, b)| *b != Block::Wire);

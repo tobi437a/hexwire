@@ -39,6 +39,9 @@ public class Probe {
         final String name;
         final List<String> tables;
         final List<BlockPos> a = new ArrayList<>(), b = new ArrayList<>(), c = new ArrayList<>(), pads = new ArrayList<>();
+        final List<BlockPos> signals = new ArrayList<>();
+        StringBuilder trace;
+        int tracePads;
         boolean wireDriven, threeInput;
         int count, repeaters, constants, failures, lastWrong, worst, total;
         final List<Integer> delays = new ArrayList<>();
@@ -75,11 +78,25 @@ public class Probe {
             throw new AssertionError("Cannot attach external wire driver to " + pos + " for " + name);
         }
 
-        void scan(ServerLevel world, BlockPos origin, int w, int l) {
-            for (int z=0; z<l; z++) for (int x=0; x<w; x++) {
-                BlockPos pos = origin.offset(x,1,z);
+        void scan(ServerLevel world, BlockPos origin, int w, int h, int l) {
+            for (int y=0; y<h; y++) for (int z=0; z<l; z++) for (int x=0; x<w; x++) {
+                BlockPos pos = origin.offset(x,y,z);
                 BlockState state = world.getBlockState(pos);
                 BlockState floor = world.getBlockState(pos.below());
+                if (trace != null) {
+                    String kind = state.is(Blocks.COMPARATOR) ? "c" : state.is(Blocks.REPEATER) ? "r"
+                        : state.is(Blocks.REDSTONE_WIRE) ? (floor.is(Blocks.GOLD_BLOCK) ? "p" : "w") : null;
+                    if (kind != null) {
+                        if (!signals.isEmpty()) trace.append(' ');
+                        signals.add(pos);
+                        trace.append(kind).append(',').append(x).append(',').append(y).append(',').append(z);
+                        if (state.is(Blocks.REDSTONE_WIRE)) {
+                            for (var arm : List.of(RedstoneWireBlock.NORTH, RedstoneWireBlock.SOUTH,
+                                    RedstoneWireBlock.WEST, RedstoneWireBlock.EAST))
+                                trace.append(state.getValue(arm).getSerializedName().charAt(0));
+                        }
+                    }
+                }
                 if (state.is(Blocks.COMPARATOR)) count++;
                 if (state.is(Blocks.REPEATER)) repeaters++;
                 if (state.is(Blocks.REDSTONE_WIRE) && floor.is(Blocks.GOLD_BLOCK))
@@ -105,13 +122,17 @@ public class Probe {
             boolean twoOutputs = name.endsWith("adder") || name.endsWith("subtractor") || name.endsWith("split_add")
                     || name.endsWith("sort") || name.equals("overflow");
             int outputs = tables.isEmpty() ? (twoOutputs ? 2 : 1) : tables.size();
-            if (pads.size() != outputs || (tables.isEmpty() && (a.isEmpty() || b.isEmpty())))
+            if (trace != null) {
+                outputs = tracePads;
+                trace.append('\n');
+            }
+            if (pads.size() != outputs || (tables.isEmpty() && (a.isEmpty() || (trace == null && b.isEmpty()))))
                 throw new AssertionError("Missing I/O for " + name);
             if (!name.startsWith("old_") && !name.startsWith("reference") && !name.equals("v2_adder")
                     && (a.size()>1 || b.size()>1 || c.size()>1))
                 throw new AssertionError("Expected one shared input per variable");
-            System.out.printf("HEXWIRE %s %dx%d comparators=%d repeaters=%d inputs=%d/%d/%d%s full barrels=%d pads=%s%n",
-                    name,w,l,count,repeaters,a.size(),b.size(),c.size(),wireDriven ? "(wire)" : "",constants,pads);
+            System.out.printf("HEXWIRE %s %dx%dx%d comparators=%d repeaters=%d inputs=%d/%d/%d%s full barrels=%d pads=%s%n",
+                    name,w,h,l,count,repeaters,a.size(),b.size(),c.size(),wireDriven ? "(wire)" : "",constants,pads);
         }
 
         void load(ServerLevel world, BlockPos origin) {
@@ -120,7 +141,7 @@ public class Probe {
                     .get(Identifier.parse("hexwire:" + (wired ? "v4_adder" : name))).orElseThrow();
             if (!template.placeInWorld(world, origin, origin, new StructurePlaceSettings(), world.getRandom(), 3))
                 throw new AssertionError("Placement failed");
-            scan(world,origin,template.getSize().getX(),template.getSize().getZ());
+            scan(world,origin,template.getSize().getX(),template.getSize().getY(),template.getSize().getZ());
             if (wired) {
                 // Read the carry's gold support from the east, under the
                 // conductor. Measure the external dust instead of the pad.
@@ -158,6 +179,17 @@ public class Probe {
         }
 
         void sample(ServerLevel world, int x, int y, int cin, int elapsed) {
+            if (trace != null) {
+                if (elapsed == 0) trace.append(cin*256 + x*16 + y).append(' ');
+                for (BlockPos pos : signals) {
+                    BlockState state = world.getBlockState(pos);
+                    int value = state.is(Blocks.REDSTONE_WIRE) ? state.getValue(BlockStateProperties.POWER)
+                            : world.getSignal(pos, state.getValue(ComparatorBlock.FACING));
+                    trace.append(Character.forDigit(value, 16));
+                }
+                if (elapsed == WINDOW-1) trace.append('\n');
+                return;
+            }
             int sum = x + y + cin;
             int first = read(world,0);
             int idx = (cin > 0 ? 256 : 0) + 16*x + y;
@@ -165,15 +197,15 @@ public class Probe {
                 case "min", "old_min", "v1_min", "wire_min" -> first == Math.min(x,y);
                 case "max", "old_max" -> first == Math.max(x,y);
                 case "abs", "old_abs", "v1_abs" -> first == Math.abs(x-y);
-                case "carry", "old_carry", "fast_carry", "wire_carry" -> first == (x+y>=16?15:0);
+                case "carry", "old_carry", "fast_carry", "wire_carry", "v1_wire_carry" -> first == (x+y>=16?15:0);
                 case "sort", "v1_sort", "wire_sort" -> first == Math.min(x,y) && read(world,1) == Math.max(x,y);
                 case "overflow" -> first == (x+y>=16?15:0) && read(world,1) == Math.max(0,x+y-16);
-                case "subtractor", "compact_subtractor", "shallow_subtractor" ->
+                case "subtractor", "compact_subtractor", "shallow_subtractor", "v1_shallow_subtractor" ->
                     first == Math.floorMod(x-y,16) && read(world,1) == (x<y?15:0);
                 case "full_carry" -> first == (sum>=16?15:0);
                 case "full_borrow" -> first == (x < y + cin ? 15 : 0);
                 case "full_adder" -> first == sum%16 && read(world,1) == (sum>=16?15:0);
-                case "full_subtractor" -> first == Math.floorMod(x-y-cin,16) && read(world,1) == (x < y + cin ? 15 : 0);
+                case "full_subtractor", "v1_full_subtractor" -> first == Math.floorMod(x-y-cin,16) && read(world,1) == (x < y + cin ? 15 : 0);
                 case "custom" -> {
                     int row = tables.get(0).length() == 512 ? idx : 16*x + y;
                     yield first == Character.digit(tables.get(0).charAt(row),16)
@@ -220,7 +252,7 @@ public class Probe {
         world.setBlockAndUpdate(origin.offset(3,1,2),sub);
         world.setBlockAndUpdate(origin.offset(3,0,3),Blocks.GOLD_BLOCK.defaultBlockState());
         world.setBlockAndUpdate(origin.offset(3,1,3),Blocks.REDSTONE_WIRE.defaultBlockState());
-        build.scan(world,origin,4,4);
+        build.scan(world,origin,4,2,4);
         return build;
     }
 
@@ -276,7 +308,7 @@ public class Probe {
         b.put(2,-2,full);
         b.put(3,-1,read.setValue(ComparatorBlock.FACING,Direction.EAST));
         b.input(4,-1,true);
-        build.scan(world,origin.offset(1,0,0),8,9);
+        build.scan(world,origin.offset(1,0,0),8,2,9);
         return build;
     }
 
@@ -284,6 +316,7 @@ public class Probe {
     final List<Build> builds = new ArrayList<>();
     final List<Integer> order = new ArrayList<>();
     final List<Integer> order3 = new ArrayList<>();
+    final boolean record = Files.exists(Path.of("probes.txt"));
     int time=-60;
 
     Probe(boolean stress) {
@@ -363,7 +396,9 @@ public class Probe {
 
     void tick(GameTestServer server) {
         var world=server.overworld();
-        if (time==-60) {
+        if (time==-60 && record) {
+            for (int cx=4;cx<=16;cx++) world.setChunkForced(cx,4,true);
+        } else if (time==-60) {
             for (int cx=4;cx<=16;cx++) {
                 world.setChunkForced(cx,4,true);
                 world.setChunkForced(cx,6,true);
@@ -376,7 +411,19 @@ public class Probe {
             if (Files.exists(Path.of("custom.hex")))
                 for (int cx=4;cx<=6;cx++) for (int cz=8;cz<=10;cz++) world.setChunkForced(cx,cz,true);
         }
-        if (time==-40) {
+        if (time==-40 && record) {
+            try {
+                for (String line : Files.readAllLines(Path.of("probes.txt"))) {
+                    String[] fields = line.split(" ");
+                    Build build = new Build(fields[0]);
+                    build.trace = new StringBuilder();
+                    build.tracePads = Integer.parseInt(fields[1]);
+                    build.load(world, new BlockPos(66+builds.size()*16,64,66));
+                    builds.add(build);
+                }
+            } catch (IOException e) { throw new IllegalStateException(e); }
+            if (builds.isEmpty()) throw new AssertionError("Missing 3D fixtures");
+        } else if (time==-40) {
             builds.add(reference(world,new BlockPos(65,64,65)));
             for (String id : List.of("old_sat_add","sat_add","old_adder","adder")) {
                 Build build=new Build(id);
@@ -414,12 +461,13 @@ public class Probe {
             var mgr = world.getServer().getStructureTemplateManager();
             int[][] extraPos = {
                 {64,160}, {96,160}, {128,160}, {144,160}, {160,160}, {176,160}, {192,160},
-                {68,196}, {88,196}, {108,196}, {128,196}, {148,196}
+                {68,196}, {88,196}, {108,196}, {128,196}, {148,196}, {168,196}, {188,196}, {212,196}
             };
             String[] extraIds = {
                 "full_adder", "full_subtractor", "full_carry", "full_borrow",
                 "fast_adder", "v1_min", "fast_carry",
-                "wire_sat_add", "wire_split_add", "wire_sort", "wire_min", "wire_carry"
+                "wire_sat_add", "wire_split_add", "wire_sort", "wire_min", "wire_carry",
+                "v1_shallow_subtractor", "v1_full_subtractor", "v1_wire_carry"
             };
             for (int idx = 0; idx < extraIds.length; idx++) {
                 String id = extraIds[idx];
@@ -449,6 +497,14 @@ public class Probe {
             }
         }
         if (++time==WINDOW*order.size()) {
+            if (record) {
+                try {
+                    for (Build b:builds) Files.writeString(Path.of(b.name + ".trace"), b.trace);
+                    Files.writeString(Path.of("recorded.txt"), "Recorded " + order.size() + " trials per 3D build.");
+                } catch (IOException e) { throw new IllegalStateException(e); }
+                server.halt(false);
+                return;
+            }
             int errors=0;
             for (Build b:builds) {
                 System.out.printf(Locale.ROOT,"HEXWIRE %s failures=%d/%d worst=%d mean=%.3f game ticks%n",
@@ -463,6 +519,9 @@ public class Probe {
                 compare("subtractor","compact_subtractor");
                 compare("subtractor","shallow_subtractor");
                 compare("compact_subtractor","shallow_subtractor");
+                compare("v1_shallow_subtractor","shallow_subtractor");
+                compare("v1_full_subtractor","full_subtractor");
+                compare("v1_wire_carry","wire_carry");
                 compare("v1_abs","abs");
                 compare("v1_sort","sort");
                 compare("v1_split_add","split_add");

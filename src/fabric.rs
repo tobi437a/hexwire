@@ -4,7 +4,7 @@
 use crate::{
     circuit::{A, B, C, FULL, INPUTS, Mode},
     design::{Cell, Design, InputMode, Output, RankMode},
-    layout::{Block, Dir, Layout, Pos},
+    layout::{Block, Dir, Footprint, Layout, Pos},
     settled::{Timing, check_and_time, driver, wire},
 };
 use Block::*;
@@ -373,7 +373,7 @@ fn non_direct_diodes(layout: &Layout) -> u32 {
 
 pub struct Placer<'a> {
     targets: &'a [Vec<u8>],
-    size: Pos,
+    size: Footprint,
     max_area: i32,
     pub best: Option<Design>,
     pub interior: Option<usize>,
@@ -389,19 +389,19 @@ pub struct Placer<'a> {
 impl<'a> Placer<'a> {
     pub fn new(
         targets: &'a [Vec<u8>],
-        size: Option<Pos>,
+        size: Option<Footprint>,
         input_mode: InputMode,
         flow: bool,
         rank: RankMode,
     ) -> Self {
         let three_in = targets.iter().any(|t| t.len() == 512);
         let default_area = if three_in { AREA_3IN } else { AREA_2D };
-        let max_area = size.map_or(default_area, |Pos(w, h)| {
+        let max_area = size.map_or(default_area, |Footprint(w, h)| {
             (w * h).min(default_area.max(w * h))
         });
         Self {
             targets,
-            size: size.unwrap_or(Pos(max_area, max_area)),
+            size: size.unwrap_or(Footprint(max_area, max_area)),
             max_area,
             best: None,
             interior: None,
@@ -490,11 +490,11 @@ impl<'a> Placer<'a> {
         let root = graph.root;
         let mut poses = vec![None; graph.nodes.len()];
         // The entire design may be rotated without changing its cost.
-        poses[root] = Some((Pos(0, 0), West));
+        poses[root] = Some((Pos(0, 0, 0), West));
         let root_block = graph.nodes[root].block(West);
-        let board = Layout(vec![(Pos(0, 0), root_block)]);
+        let board = Layout(vec![(Pos(0, 0, 0), root_block)]);
         let mut grid = [None; GRID * GRID];
-        grid[grid_idx(Pos(0, 0)).unwrap()] = Some(root_block);
+        grid[grid_idx(Pos(0, 0, 0)).unwrap()] = Some(root_block);
         Routing {
             graph,
             poses,
@@ -515,7 +515,10 @@ const GRID: usize = 32;
 const GRID_OFF: i32 = 16;
 
 #[inline]
-fn grid_idx(Pos(x, z): Pos) -> Option<usize> {
+fn grid_idx(Pos(x, y, z): Pos) -> Option<usize> {
+    if y != 0 {
+        return None;
+    }
     let gx = x + GRID_OFF;
     let gz = z + GRID_OFF;
     if (0..GRID as i32).contains(&gx) && (0..GRID as i32).contains(&gz) {
@@ -672,8 +675,8 @@ impl Routing<'_> {
             let on_edge = |p: Pos, is_in: bool| match (d, is_in) {
                 (East, true) | (West, false) => p.0 == x,
                 (East, false) | (West, true) => p.0 == x + w - 1,
-                (South, true) | (North, false) => p.1 == z,
-                (South, false) | (North, true) => p.1 == z + h - 1,
+                (South, true) | (North, false) => p.2 == z,
+                (South, false) | (North, true) => p.2 == z + h - 1,
             };
             if pads.is_some()
                 && ((matches!(d, East | West) && w < 2) || (matches!(d, North | South) && h < 2))
@@ -717,7 +720,7 @@ impl Routing<'_> {
         for (index, &out) in self.graph.outputs.iter().enumerate() {
             if best.interior != Some(index)
                 && self.pads[index].loss == 0
-                && let Some((Pos(a, b), _)) = self.poses[out]
+                && let Some((Pos(a, _, b), _)) = self.poses[out]
                 && a != x
                 && a != x1
                 && b != z
@@ -728,7 +731,7 @@ impl Routing<'_> {
         }
         if best.perimeter_inputs {
             for &inp in &self.graph.input_nodes {
-                if let Some((Pos(a, b), _)) = self.poses[inp]
+                if let Some((Pos(a, _, b), _)) = self.poses[inp]
                     && a != x
                     && a != x1
                     && b != z
@@ -763,7 +766,7 @@ impl Routing<'_> {
         };
         let (p, facing) = self.poses[start].unwrap();
         let ext =
-            |b: [i32; 4], q: Pos| [b[0].min(q.0), b[1].max(q.0), b[2].min(q.1), b[3].max(q.1)];
+            |b: [i32; 4], q: Pos| [b[0].min(q.0), b[1].max(q.0), b[2].min(q.2), b[3].max(q.2)];
         let need_wire_for_side = matches!(
             self.graph.nodes[e.from],
             Node::Passive(InputWire(_)) | Node::Fork(_)
@@ -866,8 +869,8 @@ impl Routing<'_> {
         let next_bounds = [
             bounds[0].min(p.0),
             bounds[1].max(p.0),
-            bounds[2].min(p.1),
-            bounds[3].max(p.1),
+            bounds[2].min(p.2),
+            bounds[3].max(p.2),
         ];
         let node = self.graph.nodes[end];
         for f in port.options(dir) {
@@ -884,7 +887,7 @@ impl Routing<'_> {
                     else {
                         return true;
                     };
-                    u.0 + w.0 == 2 * v.0 && u.1 + w.1 == 2 * v.1
+                    u.0 + w.0 == 2 * v.0 && u.2 + w.2 == 2 * v.2
                 }) {
                     self.walk(i + 1, next_bounds, long_turns, best);
                 }
@@ -980,7 +983,7 @@ impl Routing<'_> {
     }
 
     fn finish(&self, pads: &[Pos], best: &mut Placer) {
-        let (Pos(x, z), Pos(w, h)) = self.board.bounds();
+        let (Pos(x, _, z), Pos(w, _, h)) = self.board.bounds();
         let sc = score_of(
             best.rank,
             self.devices,
@@ -991,12 +994,12 @@ impl Routing<'_> {
         );
         if sc >= best.best_score
             || !(best.fits(w, h) || best.fits(h, w))
-            || pads.iter().enumerate().any(|(i, &Pos(a, b))| {
+            || pads.iter().enumerate().any(|(i, &Pos(a, _, b))| {
                 best.interior != Some(i) && a != x && a != x + w - 1 && b != z && b != z + h - 1
             })
             || (best.perimeter_inputs
                 && self.graph.input_nodes.iter().any(|&inp| {
-                    let Pos(a, b) = self.poses[inp].unwrap().0;
+                    let Pos(a, _, b) = self.poses[inp].unwrap().0;
                     a != x && a != x + w - 1 && b != z && b != z + h - 1
                 }))
             || !self.isolated()
@@ -1030,9 +1033,9 @@ impl Routing<'_> {
             };
             for _ in 0..turns {
                 layout.rotate();
-                first = Pos(-first.1, first.0);
+                first = first.rotate();
             }
-            let (_, Pos(fw, fh)) = layout.bounds();
+            let (_, Pos(fw, _, fh)) = layout.bounds();
             if !best.fits(fw, fh) {
                 return;
             }
@@ -1042,7 +1045,7 @@ impl Routing<'_> {
         } else {
             if !best.fits(w, h) {
                 layout.rotate();
-                first = Pos(-first.1, first.0);
+                first = first.rotate();
             }
             // A half turn reverses pad order in the structure's row-major scan.
             if layout.pads()[0] != first {
