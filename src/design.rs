@@ -1,13 +1,30 @@
 //! Search in units that can actually be placed. A barrel can feed a rear
 //! port directly, but a side port or dust pad needs a driven signal.
+//! In wire-input mode, perimeter input wires are already driven signals.
 use crate::{
-    circuit::{A, B, FULL, Gate, INPUTS, Id, Mode, ONE},
+    circuit::{A, B, C, Gate, INPUTS, Id, Mode, ZERO},
     fabric::Placer,
     layout::{Layout, Pos},
-    search::{LIMIT, Signal, Spec, table},
+    search::{LIMIT, Signal},
+    settled::{Timing, inputs_for, time_network},
 };
 
 const SLOTS: usize = INPUTS + LIMIT;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum InputMode {
+    #[default]
+    Barrel,
+    Wire,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum RankMode {
+    #[default]
+    Latency,
+    Compact,
+    Fast,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Cell {
@@ -18,14 +35,21 @@ pub enum Cell {
     Dual(Gate, Id),
     // A comparator isolates the end of a dust run from its consumers.
     Buffer(Id, u8),
+    // Passive dust junction combining two driven signals (0 devices, 0 ticks).
+    Merge(Id, Id),
 }
 
 impl Cell {
+    pub fn is_device(self) -> bool {
+        !matches!(self, Self::Merge(..))
+    }
+
     pub fn inputs(self) -> (Id, Option<Id>, Option<Id>) {
         match self {
             Self::Read(r) | Self::Boost(r) | Self::Buffer(r, _) => (r, None, None),
             Self::Logic(g) => (g.rear, Some(g.side), None),
             Self::Dual(g, other) => (g.rear, Some(g.side), Some(other)),
+            Self::Merge(a, b) => (a, Some(b), None),
         }
     }
 }
@@ -43,15 +67,15 @@ impl Output {
     }
 }
 
-struct Goal {
-    target: Signal,
-    gaps: [Option<[u64; 4]>; SLOTS],
+struct Goal<const W: usize> {
+    target: Signal<W>,
+    gaps: [Option<[u64; W]>; SLOTS],
     pads: Vec<Output>,
     peak: Option<(usize, u8)>,
 }
 
-impl Goal {
-    fn new(spec: &Spec) -> Self {
+impl<const W: usize> Goal<W> {
+    fn new(spec: &[u8]) -> Self {
         let (row, &level) = spec.iter().enumerate().max_by_key(|(_, v)| *v).unwrap();
         Self {
             target: Signal::pack(spec),
@@ -61,7 +85,7 @@ impl Goal {
         }
     }
 
-    fn add(&mut self, id: Id, signal: &Signal, constants: &[Signal; 16]) {
+    fn add(&mut self, id: Id, signal: &Signal<W>, constants: &[Signal<W>; 16]) {
         // A nonzero output row fixes the only possible length of a dust
         // run. Check that length against every other row, including zeros.
         if let Some((row, level)) = self.peak
@@ -76,7 +100,7 @@ impl Goal {
         }
         self.gaps[id] = signal.gaps(&self.target);
         let Some(missing) = self.gaps[id] else { return };
-        if missing == [0; 4] {
+        if missing == [0; W] {
             self.pads.push(Output {
                 driver: id,
                 merge: None,
@@ -88,8 +112,8 @@ impl Goal {
         // dust merge as an extra gate in every prefix.
         for other in INPUTS..id {
             if let Some(m) = self.gaps[other]
-                && m != [0; 4]
-                && (0..4).all(|i| m[i] & missing[i] == 0)
+                && m != [0; W]
+                && (0..W).all(|i| m[i] & missing[i] == 0)
             {
                 self.pads.push(Output {
                     driver: id,
@@ -104,6 +128,8 @@ impl Goal {
 pub struct Design {
     pub layout: Layout,
     pub depth: usize,
+    pub timing: Timing,
+    pub devices: usize,
     pub cells: Vec<Cell>,
     pub pads: Vec<Output>,
 }
@@ -114,6 +140,9 @@ pub struct Constraints {
     pub depth: usize,
     pub size: Option<Pos>,
     pub internal_flag: bool,
+    pub inputs: InputMode,
+    pub flow: bool,
+    pub rank: RankMode,
 }
 
 impl Default for Constraints {
@@ -123,22 +152,27 @@ impl Default for Constraints {
             depth: crate::stages::MAX_DEVICES,
             size: None,
             internal_flag: false,
+            inputs: InputMode::Barrel,
+            flow: false,
+            rank: RankMode::Latency,
         }
     }
 }
 
-struct Search<'a> {
-    signals: [Signal; SLOTS],
-    constants: [Signal; 16],
+struct Search<'a, const W: usize> {
+    signals: [Signal<W>; SLOTS],
+    constants: [Signal<W>; 16],
+    target_sigs: Vec<Signal<W>>,
     cells: [Cell; LIMIT],
     depth: [usize; SLOTS],
-    goals: Vec<Goal>,
+    goals: Vec<Goal<W>>,
     placer: Placer<'a>,
-    branches: Option<crate::stages::Branches>,
+    branches: Option<crate::stages::Branches<W>>,
     max_depth: usize,
+    input_mode: InputMode,
 }
 
-impl Search<'_> {
+impl<const W: usize> Search<'_, W> {
     fn match_outputs(&mut self, count: usize, sinks: u32) {
         let cells = &self.cells[..count];
         if let Some(branches) = &mut self.branches {
@@ -152,12 +186,15 @@ impl Search<'_> {
             let open = sinks & !first.drivers();
             if self.goals.len() == 1 {
                 if open == 0 {
-                    self.placer.offer(cells, &[first], depth);
+                    let timing = time_network::<W>(cells, &[first], &self.target_sigs, depth);
+                    self.placer.offer(cells, &[first], depth, timing);
                 }
             } else {
                 for &second in &self.goals[1].pads {
                     if open & !second.drivers() == 0 && first.drivers() & second.drivers() == 0 {
-                        self.placer.offer(cells, &[first, second], depth);
+                        let pads = [first, second];
+                        let timing = time_network::<W>(cells, &pads, &self.target_sigs, depth);
+                        self.placer.offer(cells, &pads, depth, timing);
                     }
                 }
             }
@@ -191,15 +228,30 @@ impl Search<'_> {
             Cell::Read(r) => self.signals[r],
             Cell::Logic(g) => self.signals[r].apply(&self.signals[g.side], g.mode),
             Cell::Boost(r) => self.signals[r].boost(),
-            Cell::Dual(..) | Cell::Buffer(..) => unreachable!("only used to join branches"),
+            Cell::Dual(..) | Cell::Buffer(..) | Cell::Merge(..) => {
+                unreachable!("only used to join branches")
+            }
         };
-        // Two separate readers can be needed to keep a merged pad from
-        // backfeeding a branch. Both must still read the same barrel.
         if let Cell::Read(_) = cell {
-            if count >= 2 && self.cells[count - 2] == cell {
+            // In wire mode, inputs are already driven, so one isolating buffer
+            // per input suffices in staged branches (up to two in flat search).
+            // In barrel mode, at most two readers per input may be needed.
+            let max_reads = if self.input_mode == InputMode::Wire && self.branches.is_some() {
+                1
+            } else {
+                2
+            };
+            let existing = self.cells[..count].iter().filter(|&&c| c == cell).count();
+            if existing >= max_reads {
                 return;
             }
-        } else if signal == Signal::default() || self.signals[INPUTS..id].contains(&signal) {
+        } else if signal == Signal::default()
+            || self.signals[INPUTS..id].contains(&signal)
+            || (self.input_mode == InputMode::Wire
+                && (signal == self.signals[A]
+                    || signal == self.signals[B]
+                    || (W == 8 && signal == self.signals[C])))
+        {
             return;
         }
         self.signals[id] = signal;
@@ -225,16 +277,42 @@ impl Search<'_> {
         if left == 1 && self.goals.len() == 2 && self.goals.iter().all(|g| g.pads.is_empty()) {
             return;
         }
-        for input in [A, B] {
+        let vars: &[Id] = if W == 8 { &[A, B, C] } else { &[A, B] };
+        for &input in vars {
             self.try_cell(Cell::Read(input), count, left, sinks);
+        }
+        let wire_sides: &[Id] = if self.input_mode == InputMode::Wire {
+            vars
+        } else {
+            &[]
+        };
+        for &side in wire_sides {
+            if side != C {
+                // C is already 0 or 15 so boost(C) == C.
+                self.try_cell(Cell::Boost(side), count, left, sinks);
+            }
+            for rear in 0..INPUTS + count {
+                if rear == ZERO || rear == side || (W == 4 && rear == C) {
+                    continue;
+                }
+                for mode in [Mode::Sub, Mode::Compare] {
+                    if rear == crate::circuit::FULL && mode == Mode::Compare {
+                        continue;
+                    }
+                    self.try_cell(Cell::Logic(Gate { rear, side, mode }), count, left, sinks);
+                }
+            }
         }
         for side in INPUTS..INPUTS + count {
             self.try_cell(Cell::Boost(side), count, left, sinks);
             for rear in 0..INPUTS + count {
-                if rear == crate::circuit::ZERO || rear == side {
+                if rear == ZERO || rear == side || (W == 4 && rear == C) {
                     continue;
                 }
                 for mode in [Mode::Sub, Mode::Compare] {
+                    if rear == crate::circuit::FULL && mode == Mode::Compare {
+                        continue;
+                    }
                     self.try_cell(Cell::Logic(Gate { rear, side, mode }), count, left, sinks);
                 }
             }
@@ -242,9 +320,11 @@ impl Search<'_> {
     }
 }
 
-pub fn design(targets: &[Spec], budget: usize, size: Option<Pos>) -> Result<Design, String> {
+#[cfg(test)]
+pub fn design(targets: &[[u8; 256]], budget: usize, size: Option<Pos>) -> Result<Design, String> {
+    let vecs: Vec<Vec<u8>> = targets.iter().map(|t| t.to_vec()).collect();
     search(
-        targets,
+        &vecs,
         Constraints {
             budget,
             size,
@@ -253,55 +333,144 @@ pub fn design(targets: &[Spec], budget: usize, size: Option<Pos>) -> Result<Desi
     )
 }
 
-pub fn search(targets: &[Spec], constraints: Constraints) -> Result<Design, String> {
+pub fn search(targets: &[Vec<u8>], constraints: Constraints) -> Result<Design, String> {
+    if targets.iter().all(|t| t.len() == 256) {
+        search_width::<4>(targets, constraints)
+    } else if targets.iter().all(|t| t.len() == 512) {
+        search_width::<8>(targets, constraints)
+    } else {
+        Err("all target tables must have the same length (256 or 512)".into())
+    }
+}
+
+fn better_fast(a: &Design, b: &Design) -> bool {
+    let key = |d: &Design| {
+        let (_, Pos(w, h)) = d.layout.bounds();
+        (
+            u32::from(d.timing.worst),
+            d.timing.total,
+            d.devices as u32,
+            (w * h) as u32,
+            d.layout.0.len() as u32,
+        )
+    };
+    key(a) < key(b)
+}
+
+fn search_width<const W: usize>(
+    targets: &[Vec<u8>],
+    constraints: Constraints,
+) -> Result<Design, String> {
     let Constraints {
         budget,
         size,
         depth,
+        inputs,
+        flow,
+        rank,
         ..
     } = constraints;
     assert!((1..=2).contains(&targets.len()) && budget <= crate::stages::MAX_DEVICES);
-    let mut signals = [Signal::default(); SLOTS];
-    signals[A] = Signal::pack(&table(|a, _| a));
-    signals[B] = Signal::pack(&table(|_, b| b));
-    signals[FULL] = Signal::pack(&[15; 256]);
-    signals[ONE] = Signal::pack(&[1; 256]);
-    let mut search = Search {
+    let mut signals = [Signal::<W>::default(); SLOTS];
+    signals[..INPUTS].copy_from_slice(&inputs_for::<W>());
+    let target_sigs: Vec<Signal<W>> = targets.iter().map(|t| Signal::pack(t)).collect();
+    let mut search = Search::<W> {
         signals,
-        constants: std::array::from_fn(|i| Signal::pack(&[i as u8; 256])),
+        constants: std::array::from_fn(|i| Signal::pack(&vec![i as u8; W * 64])),
+        target_sigs,
         cells: [Cell::Read(A); LIMIT],
         depth: [0; SLOTS],
-        goals: targets.iter().map(Goal::new).collect(),
-        placer: Placer::new(targets, size),
+        goals: targets.iter().map(|t| Goal::new(t)).collect(),
+        placer: Placer::new(targets, size, inputs, flow, rank),
         branches: None,
         max_depth: depth,
+        input_mode: inputs,
     };
-    for count in 1..=budget.min(LIMIT) {
+    let has_binary = targets
+        .iter()
+        .any(|t| t.iter().all(|v| matches!(v, 0 | 15)));
+    let flat_cap = match (W, inputs, has_binary) {
+        (8, InputMode::Wire, _) => 3,
+        (8, InputMode::Barrel, true) => 4,
+        (8, InputMode::Barrel, false) => 5,
+        (4, InputMode::Wire, true) => 3,
+        (4, InputMode::Wire, false) => 4,
+        _ => LIMIT,
+    };
+    for count in 1..=budget.min(flat_cap) {
         search.visit(0, count, 0);
-        if let Some(winner) = search.placer.best {
-            return Ok(winner);
+        if rank != RankMode::Fast
+            && let Some(found) = search.placer.best.take()
+        {
+            return Ok(found);
         }
     }
+    let mut best = search.placer.best.take();
+    if rank != RankMode::Fast
+        && let Some(found) = best
+    {
+        return Ok(found);
+    }
     search.goals.clear();
+    if targets.len() == 1
+        && W == 8
+        && budget >= 4
+        && let Some(branches) = crate::stages::Branches::<W>::new_single_flag(&targets[0])
+    {
+        search.branches = Some(branches);
+        let branch_cap = if inputs == InputMode::Wire { 3 } else { 4 };
+        for count in 1..=branch_cap {
+            search.visit(0, count, 0);
+        }
+        let branches = search.branches.take().unwrap();
+        if let Some(winner) = branches.place_single_flag(targets, constraints) {
+            if best.as_ref().is_none_or(|b| better_fast(&winner, b)) {
+                best = Some(winner);
+            }
+            if rank != RankMode::Fast {
+                return Ok(best.unwrap());
+            }
+        }
+    }
     if targets.len() == 2 && budget >= 4 {
+        let branch_cap = if inputs == InputMode::Wire { 3 } else { 4 };
         for flag in 0..2 {
-            if let Some(branches) = crate::stages::Branches::new(&targets[flag], &targets[1 - flag])
+            if W == 8
+                && let Some(winner) =
+                    crate::compose::compose_carry_stage(targets, flag, constraints)
+            {
+                if best.as_ref().is_none_or(|b| better_fast(&winner, b)) {
+                    best = Some(winner);
+                }
+                if rank != RankMode::Fast {
+                    return Ok(best.unwrap());
+                }
+            }
+            if let Some(branches) =
+                crate::stages::Branches::<W>::new(&targets[flag], &targets[1 - flag])
             {
                 search.branches = Some(branches);
-                for count in 1..=4 {
+                for count in 1..=branch_cap {
                     search.visit(0, count, 0);
                 }
                 let branches = search.branches.take().unwrap();
                 if let Some(winner) = branches.place(targets, flag, constraints) {
-                    return Ok(winner);
+                    if best.as_ref().is_none_or(|b| better_fast(&winner, b)) {
+                        best = Some(winner);
+                    }
+                    if rank != RankMode::Fast {
+                        return Ok(best.unwrap());
+                    }
                 }
             }
         }
     }
-    Err(format!(
-        "no routable design found under these constraints (up to {} devices in the flat search, up to {budget} for staged designs with a binary output)",
-        budget.min(LIMIT)
-    ))
+    best.ok_or_else(|| {
+        format!(
+            "no routable design found under these constraints (up to {} devices in the flat search, up to {budget} for staged designs with a binary output)",
+            budget.min(flat_cap)
+        )
+    })
 }
 
 impl std::fmt::Display for Design {
@@ -310,17 +479,23 @@ impl std::fmt::Display for Design {
         let (Pos(x0, z0), Pos(w, l)) = self.layout.bounds();
         writeln!(
             f,
-            "{} devices, depth {}, {w} x {l} floor, {} occupied",
-            self.cells.len(),
+            "{} devices, depth {}, est. {:.3} mean / {} peak game ticks, {w} x {l} floor, {} occupied",
+            self.devices,
             self.depth,
+            self.timing.mean(),
+            self.timing.worst,
             self.layout.0.len()
         )?;
+        if self.cells.is_empty() {
+            writeln!(f, "  (composed two-stage 2D layout)")?;
+        }
         for (i, &cell) in self.cells.iter().enumerate() {
             write!(f, "  {} = ", name(INPUTS + i))?;
             match cell {
                 Cell::Read(r) => writeln!(f, "read({})", name(r))?,
                 Cell::Boost(r) => writeln!(f, "repeat({})", name(r))?,
                 Cell::Buffer(r, loss) => writeln!(f, "buffer({} - {loss} via dust)", name(r))?,
+                Cell::Merge(a, b) => writeln!(f, "max({}, {}) via dust", name(a), name(b))?,
                 Cell::Dual(g, other) => {
                     let op = if g.mode == Mode::Sub { "sub" } else { "cmp" };
                     writeln!(
@@ -371,7 +546,7 @@ impl std::fmt::Display for Design {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{layout::Block, settled::check, specs::builtin};
+    use crate::{layout::Block, search::table, settled::check, specs::builtin};
 
     #[test]
     fn dust_can_replace_logic_or_turn_around_a_corner() {

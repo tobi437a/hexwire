@@ -47,6 +47,14 @@ impl Dir {
         }
     }
 
+    pub fn flip_z(self) -> Self {
+        match self {
+            Self::North => Self::South,
+            Self::South => Self::North,
+            d => d,
+        }
+    }
+
     pub fn sides(self) -> [Dir; 2] {
         match self {
             Self::West | Self::East => [Self::North, Self::South],
@@ -60,6 +68,7 @@ pub enum Block {
     Comparator(Dir, Mode),
     Repeater(Dir),
     Source(Id),
+    InputWire(Id),
     FullBarrel,
     Solid,
     Conductor(Dir),
@@ -84,6 +93,15 @@ impl Layout {
             *p = Pos(-p.1, p.0);
             if let Block::Comparator(d, _) | Block::Repeater(d) | Block::Conductor(d) = b {
                 *d = d.rotate();
+            }
+        }
+    }
+
+    pub fn flip_z(&mut self) {
+        for (p, b) in &mut self.0 {
+            *p = Pos(p.0, -p.1);
+            if let Block::Comparator(d, _) | Block::Repeater(d) | Block::Conductor(d) = b {
+                *d = d.flip_z();
             }
         }
     }

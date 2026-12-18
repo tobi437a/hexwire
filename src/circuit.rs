@@ -6,7 +6,8 @@ pub const B: Id = 1;
 pub const FULL: Id = 2;
 pub const ONE: Id = 3;
 pub const ZERO: Id = 4;
-pub const INPUTS: usize = 5;
+pub const C: Id = 5;
+pub const INPUTS: usize = 6;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Mode {
@@ -35,6 +36,7 @@ pub fn name(id: Id) -> String {
         FULL => "15".into(),
         ONE => "1".into(),
         ZERO => "0".into(),
+        C => "C".into(),
         _ => format!("g{}", id - INPUTS + 1),
     }
 }
@@ -73,7 +75,7 @@ impl Circuit {
     }
 
     pub fn evaluate(&self, a: u8, b: u8) -> Vec<u8> {
-        let mut values = vec![a, b, 15, 1, 0];
+        let mut values = vec![a, b, 15, 1, 0, 0];
         for gate in &self.gates {
             let (r, s) = (values[gate.rear], values[gate.side]);
             values.push(match gate.mode {

@@ -1,4 +1,4 @@
-use crate::circuit::{A, B, Circuit, FULL, Gate, INPUTS, Mode, ONE, ZERO};
+use crate::circuit::{A, B, C, Circuit, FULL, Gate, INPUTS, Mode, ONE, ZERO};
 
 pub const LIMIT: usize = 6;
 const SLOTS: usize = INPUTS + 2 * LIMIT;
@@ -8,18 +8,31 @@ pub fn table(f: impl Fn(u8, u8) -> u8) -> Spec {
     std::array::from_fn(|i| f((i / 16) as u8, (i % 16) as u8))
 }
 
-// Four bit planes, each carrying all 256 input pairs.
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub(crate) struct Signal([[u64; 4]; 4]);
+pub fn table3(f: impl Fn(u8, u8, u8) -> u8) -> Vec<u8> {
+    (0..512)
+        .map(|i| f(((i / 16) % 16) as u8, (i % 16) as u8, 15 * (i >= 256) as u8))
+        .collect()
+}
 
-impl Signal {
+// Four bit planes, each carrying W * 64 input combinations (256 for A/B, 512 with binary C).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Signal<const W: usize = 4>(pub [[u64; W]; 4]);
+
+impl<const W: usize> Default for Signal<W> {
+    fn default() -> Self {
+        Self([[0; W]; 4])
+    }
+}
+
+impl<const W: usize> Signal<W> {
     pub(crate) fn at(&self, row: usize) -> u8 {
         self.0.iter().rev().fold(0, |n, plane| {
             2 * n + ((plane[row / 64] >> (row % 64)) & 1) as u8
         })
     }
 
-    pub(crate) fn pack(spec: &Spec) -> Self {
+    pub(crate) fn pack(spec: &[u8]) -> Self {
+        assert_eq!(spec.len(), W * 64);
         let mut s = Self::default();
         for (i, &v) in spec.iter().enumerate() {
             assert!(v < 16);
@@ -33,7 +46,7 @@ impl Signal {
     #[inline]
     pub(crate) fn apply(&self, side: &Self, mode: Mode) -> Self {
         let mut out = Self::default();
-        for word in 0..4 {
+        for word in 0..W {
             let mut borrow = 0;
             for bit in 0..4 {
                 let a = self.0[bit][word];
@@ -53,9 +66,10 @@ impl Signal {
     }
 
     // Both side inputs on a comparator participate in the same maximum.
+    #[inline]
     pub(crate) fn max(&self, other: &Self) -> Self {
         let mut result = Self::default();
-        for word in 0..4 {
+        for word in 0..W {
             let mut select = 0;
             for bit in 0..4 {
                 let a = self.0[bit][word];
@@ -71,8 +85,8 @@ impl Signal {
 
     // A dust junction takes the stronger signal independently in each row.
     // If neither driver exceeds the target, at least one must equal it.
-    pub(crate) fn gaps(&self, target: &Self) -> Option<[u64; 4]> {
-        let mut gaps = [0; 4];
+    pub(crate) fn gaps(&self, target: &Self) -> Option<[u64; W]> {
+        let mut gaps = [0; W];
         for (word, gap) in gaps.iter_mut().enumerate() {
             let mut greater = 0;
             for bit in (0..4).rev() {
@@ -88,9 +102,45 @@ impl Signal {
         Some(gaps)
     }
 
+    #[inline]
     pub(crate) fn boost(&self) -> Self {
         let powered = std::array::from_fn(|i| self.0.iter().fold(0, |v, plane| v | plane[i]));
         Self([powered; 4])
+    }
+
+    #[inline]
+    pub(crate) fn diff_mask(&self, other: &Self) -> [u64; W] {
+        std::array::from_fn(|w| {
+            (0..4).fold(0u64, |acc, bit| acc | (self.0[bit][w] ^ other.0[bit][w]))
+        })
+    }
+
+    /// Lane-wise blend: take `self` where `mask` bit is 1, `other` where 0.
+    #[inline]
+    pub(crate) fn select(&self, other: &Self, mask: &[u64; W]) -> Self {
+        let mut out = [[0u64; W]; 4];
+        for b in 0..4 {
+            for w in 0..W {
+                let m = mask[w];
+                out[b][w] = (self.0[b][w] & m) | (other.0[b][w] & !m);
+            }
+        }
+        Self(out)
+    }
+
+    pub(crate) fn permute<const N: usize>(&self, order: &[usize]) -> Signal<N> {
+        assert_eq!(order.len(), N * 64);
+        let mut out = Signal::<N>::default();
+        for (t, &row) in order.iter().enumerate() {
+            let src_w = row / 64;
+            let src_b = row % 64;
+            let dst_w = t / 64;
+            let dst_b = t % 64;
+            for bit in 0..4 {
+                out.0[bit][dst_w] |= ((self.0[bit][src_w] >> src_b) & 1) << dst_b;
+            }
+        }
+        out
     }
 }
 
@@ -117,11 +167,11 @@ impl Search {
     fn visit(&mut self, n: usize, left: usize, sinks: u32) {
         let next = self.base + n;
         for rear in 0..next {
-            if rear == ZERO {
+            if rear == ZERO || rear == C {
                 continue;
             }
             for side in 0..next {
-                if side == rear || side == ZERO {
+                if side == rear || side == ZERO || side == C {
                     continue;
                 }
                 let pending = sinks & !(1 << rear | 1 << side);
@@ -223,6 +273,7 @@ mod tests {
             [15; 256],
             [1; 256],
             [0; 256],
+            [0; 256],
         ];
         let mut costs = HashMap::new();
         fn enumerate(wires: &mut Vec<Spec>, costs: &mut HashMap<Spec, usize>) {
@@ -263,21 +314,21 @@ mod tests {
     }
     #[test]
     fn bit_planes_match_all_nibble_pairs() {
-        let a = Signal::pack(&table(|x, _| x));
-        let b = Signal::pack(&table(|_, y| y));
+        let a = Signal::<4>::pack(&table(|x, _| x));
+        let b = Signal::<4>::pack(&table(|_, y| y));
         assert_eq!(
             a.apply(&b, Mode::Sub),
-            Signal::pack(&table(u8::saturating_sub))
+            Signal::<4>::pack(&table(u8::saturating_sub))
         );
         assert_eq!(
             a.apply(&b, Mode::Compare),
-            Signal::pack(&table(|x, y| if x >= y { x } else { 0 }))
+            Signal::<4>::pack(&table(|x, y| if x >= y { x } else { 0 }))
         );
         assert_eq!(
             b.boost(),
-            Signal::pack(&table(|_, y| if y > 0 { 15 } else { 0 }))
+            Signal::<4>::pack(&table(|_, y| if y > 0 { 15 } else { 0 }))
         );
-        let maximum = Signal::pack(&table(u8::max));
+        let maximum = Signal::<4>::pack(&table(u8::max));
         assert_eq!(a.max(&b), maximum);
         assert!(maximum.gaps(&a).is_none());
         let missing = a.gaps(&maximum).unwrap();

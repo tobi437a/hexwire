@@ -1,6 +1,6 @@
 use crate::{
     circuit::Circuit,
-    search::{Spec, extend, table},
+    search::{Spec, extend, table, table3},
 };
 
 pub fn builtin(name: &str) -> Result<Spec, String> {
@@ -19,6 +19,45 @@ pub fn builtin(name: &str) -> Result<Spec, String> {
         "complement" => table(|a, _| 15 - a),
         _ => return Err(format!("unknown target '{name}', see --help")),
     })
+}
+
+pub fn design_builtin(name: &str) -> Result<Vec<u8>, String> {
+    match name {
+        "full-sum" => Ok(table3(|a, b, c| (a + b + u8::from(c > 0)) % 16)),
+        "full-carry" => Ok(table3(|a, b, c| {
+            15 * u8::from(a + b + u8::from(c > 0) >= 16)
+        })),
+        "full-diff" => Ok(table3(|a, b, c| (16 + a - b - u8::from(c > 0)) % 16)),
+        "full-borrow" => Ok(table3(|a, b, c| 15 * u8::from(a < b + u8::from(c > 0)))),
+        _ => builtin(name).map(|s| s.to_vec()),
+    }
+}
+
+pub fn parse_design_table(text: &str) -> Result<Vec<u8>, String> {
+    let mut digits = Vec::new();
+    for ch in text.chars().filter(|c| !c.is_whitespace()) {
+        let v = ch.to_digit(16).ok_or("expected 256 or 512 hex digits")? as u8;
+        digits.push(v);
+    }
+    if matches!(digits.len(), 256 | 512) {
+        Ok(digits)
+    } else {
+        Err(format!(
+            "expected 256 or 512 hex digits, got {}",
+            digits.len()
+        ))
+    }
+}
+
+pub fn align_tables(tables: &mut [Vec<u8>]) {
+    if tables.iter().any(|t| t.len() == 512) {
+        for t in tables {
+            if t.len() == 256 {
+                let copy = t.clone();
+                t.extend(copy);
+            }
+        }
+    }
 }
 
 pub fn parse_table(text: &str) -> Result<Spec, String> {

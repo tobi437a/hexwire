@@ -22,8 +22,8 @@ if args.check:
         parser.error("--check needs a structure and one or two output tables")
     for path in args.check[1:]:
         table = "".join(path.read_text(encoding="utf-8").split()).lower()
-        if len(table) != 256 or set(table) - set("0123456789abcdef"):
-            parser.error(f"{path} must contain 256 hex digits")
+        if len(table) not in (256, 512) or set(table) - set("0123456789abcdef"):
+            parser.error(f"{path} must contain 256 or 512 hex digits")
         tables.append(table)
 client = args.minecraft / "versions" / VERSION / VERSION
 metadata = json.loads(Path(str(client) + ".json").read_text())
@@ -42,13 +42,16 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
         shutil.copyfile(ROOT / "examples" / (name + ".nbt"), data / "structure" / (name + ".nbt"))
         shutil.copyfile(ROOT / "verification/before" / (name + ".nbt"), data / "structure" / ("old_" + name + ".nbt"))
     for name in ("split_add.nbt", "sort.nbt", "overflow.nbt",
-                 "compact_adder.nbt", "subtractor.nbt", "compact_subtractor.nbt", "shallow_subtractor.nbt"):
+                 "compact_adder.nbt", "subtractor.nbt", "compact_subtractor.nbt", "shallow_subtractor.nbt",
+                 "fast_adder.nbt", "fast_carry.nbt", "full_adder.nbt", "full_subtractor.nbt",
+                 "full_carry.nbt", "full_borrow.nbt", "wire_sat_add.nbt", "wire_split_add.nbt",
+                 "wire_sort.nbt", "wire_min.nbt", "wire_carry.nbt"):
         shutil.copyfile(ROOT / "examples" / name, data / "structure" / name)
     if tables:
         shutil.copyfile(args.check[0], data / "structure/custom.nbt")
         (work / "custom.hex").write_text("\n".join(tables), encoding="ascii")
     for name in ("v2_adder.nbt", "v3_adder.nbt", "v4_adder.nbt", "v2_sat_add.nbt", "v1_split_add.nbt",
-                 "v1_abs.nbt", "v1_sort.nbt"):
+                 "v1_abs.nbt", "v1_sort.nbt", "v1_min.nbt"):
         shutil.copyfile(ROOT / "verification/before" / name, data / "structure" / name)
     (pack / "pack.mcmeta").write_text(json.dumps({"pack": {
         "description": "Hexwire test fixtures", "min_format": 129, "max_format": 129

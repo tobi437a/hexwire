@@ -1,5 +1,5 @@
 use crate::{
-    circuit::{A, B, FULL, Mode, ONE},
+    circuit::{A, B, C, FULL, Mode, ONE},
     layout::{Block, Dir, Layout, Pos},
 };
 use flate2::{Compression, write::GzEncoder};
@@ -53,8 +53,9 @@ struct State(&'static str, Vec<(&'static str, &'static str)>);
 
 fn blocks(block: Block) -> [State; 2] {
     let floor = match block {
-        Block::Source(A) => "blue_concrete",
-        Block::Source(B) => "orange_concrete",
+        Block::Source(A) | Block::InputWire(A) => "blue_concrete",
+        Block::Source(B) | Block::InputWire(B) => "orange_concrete",
+        Block::Source(C) | Block::InputWire(C) => "lime_concrete",
         Block::Pad => "gold_block",
         _ => "smooth_stone",
     };
@@ -90,11 +91,11 @@ fn blocks(block: Block) -> [State; 2] {
         }
         Block::Source(FULL) => State("redstone_block", vec![]),
         Block::Source(ONE) => State("composter", vec![("level", "1")]),
-        Block::Source(A | B) | Block::FullBarrel => {
+        Block::Source(A | B | C) | Block::FullBarrel => {
             State("barrel", vec![("facing", "up"), ("open", "false")])
         }
         Block::Source(_) => unreachable!("zero wires are eliminated by synthesis"),
-        Block::Solid | Block::Conductor(_) => State("smooth_stone", vec![]),
+        Block::Solid | Block::Conductor(_) | Block::InputWire(_) => State("smooth_stone", vec![]),
         Block::Pad | Block::Wire => State(
             "redstone_wire",
             vec![
@@ -135,6 +136,7 @@ pub fn structure(layouts: &[Layout]) -> Result<Structure, String> {
                 let label = match (y, block) {
                     (1, Block::Source(A)) => Some("A"),
                     (1, Block::Source(B)) => Some("B"),
+                    (1, Block::Source(C)) => Some("C"),
                     (1, Block::FullBarrel) => Some("15"),
                     _ => None,
                 };

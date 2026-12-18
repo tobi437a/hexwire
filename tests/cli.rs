@@ -47,11 +47,16 @@ fn exported_structures_match_examples() {
     for (args, name) in [
         (&["adder"][..], "adder"),
         (&["design", "wrap", "carry"][..], "adder"),
+        (&["design", "wrap", "carry", "--fast"][..], "fast_adder"),
         (
             &["design", "wrap", "carry", "--internal-flag", "--max", "10"][..],
             "compact_adder",
         ),
-        (&["design", "wrap-sub", "borrow"][..], "subtractor"),
+        (
+            &["design", "wrap-sub", "borrow", "--compact"][..],
+            "subtractor",
+        ),
+        (&["design", "wrap-sub", "borrow"][..], "shallow_subtractor"),
         (
             &["design", "wrap-sub", "borrow", "--depth", "4"][..],
             "shallow_subtractor",
@@ -76,10 +81,38 @@ fn exported_structures_match_examples() {
         (&["design", "max"][..], "max"),
         (&["design", "abs"][..], "abs"),
         (&["design", "carry"][..], "carry"),
+        (&["design", "carry", "--fast"][..], "fast_carry"),
         (&["design", "min", "max"][..], "sort"),
         (
             &["design", "carry", "--table", "examples/over16.hex"][..],
             "overflow",
+        ),
+        (&["design", "full-carry"][..], "full_carry"),
+        (&["design", "full-borrow"][..], "full_borrow"),
+        (&["design", "full-sum", "full-carry"][..], "full_adder"),
+        (
+            &["design", "full-diff", "full-borrow"][..],
+            "full_subtractor",
+        ),
+        (
+            &["design", "sat-add", "--inputs", "wire", "--flow"][..],
+            "wire_sat_add",
+        ),
+        (
+            &["design", "sat-add", "excess", "--inputs", "wire"][..],
+            "wire_split_add",
+        ),
+        (
+            &["design", "min", "max", "--inputs", "wire"][..],
+            "wire_sort",
+        ),
+        (
+            &["design", "min", "--inputs", "wire", "--flow"][..],
+            "wire_min",
+        ),
+        (
+            &["design", "carry", "--inputs", "wire", "--flow"][..],
+            "wire_carry",
         ),
     ] {
         let path = std::env::temp_dir().join(format!("hexwire-{name}-{}.nbt", std::process::id()));
@@ -87,7 +120,17 @@ fn exported_structures_match_examples() {
         command.args(args).arg("--nbt").arg(&path);
         let svg = path.with_extension("svg");
         let with_svg = args[0] == "design"
-            && matches!(name, "sort" | "adder" | "subtractor" | "shallow_subtractor");
+            && matches!(
+                name,
+                "sort"
+                    | "adder"
+                    | "fast_adder"
+                    | "subtractor"
+                    | "shallow_subtractor"
+                    | "full_adder"
+                    | "full_subtractor"
+                    | "wire_sat_add"
+            );
         if with_svg {
             command.arg("--svg").arg(&svg);
         }
@@ -143,9 +186,11 @@ fn design_rejects_bad_constraints_and_impossible_floors() {
     for args in [
         &["design"][..],
         &["design", "min", "max", "abs"],
-        &["design", "max", "--max", "12"],
+        &["design", "max", "--max", "25"],
         &["design", "max", "--depth", "0"],
-        &["design", "max", "--depth", "12"],
+        &["design", "max", "--depth", "25"],
+        &["design", "max", "--inputs", "invalid"],
+        &["design", "max", "--fast", "--compact"],
         &["design", "min", "max", "--internal-flag"],
         &["design", "carry", "--internal-flag"],
         &["design", "min", "--depth", "1"],
@@ -184,7 +229,8 @@ fn custom_flag_infers_the_internal_dust_run_in_either_pad_order() {
     );
     let text = String::from_utf8(out.stdout).unwrap();
     for part in [
-        "6 devices, depth 3, 4 x 7",
+        "6 devices, depth 3,",
+        "4 x 7 floor",
         "- 2 via dust",
         "O2 = max(",
         "Verified all 256",
@@ -202,7 +248,8 @@ fn design_prints_the_placed_network() {
     assert!(out.status.success());
     let text = String::from_utf8(out.stdout).unwrap();
     for part in [
-        "2 devices, depth 1, 1 x 5",
+        "2 devices, depth 1,",
+        "1 x 5 floor",
         "O1 = max(",
         "via dust",
         "Verified all 256",

@@ -1,17 +1,18 @@
 //! Place a connected device graph by walking its edges in either direction.
-//! A branch shares one junction. A repeated input shares one physical barrel.
+//! A branch shares one junction. A repeated input shares one physical barrel
+//! or perimeter input wire.
 use crate::{
-    circuit::{A, B, FULL, INPUTS, Mode},
-    design::{Cell, Design, Output},
+    circuit::{A, B, C, FULL, INPUTS, Mode},
+    design::{Cell, Design, InputMode, Output, RankMode},
     layout::{Block, Dir, Layout, Pos},
-    search::Spec,
-    settled::{check, driver, wire},
+    settled::{Timing, check_and_time, driver, wire},
 };
 use Block::*;
 use Dir::*;
 
 const DIRS: [Dir; 4] = [West, East, North, South];
-const AREA: i32 = 36;
+pub const AREA_2D: i32 = 36;
+pub const AREA_3IN: i32 = 64;
 
 #[derive(Clone, Copy)]
 enum Node {
@@ -28,11 +29,12 @@ impl Node {
             Self::Device(Cell::Read(_) | Cell::Buffer(..)) => Comparator(d, Mode::Compare),
             Self::Device(Cell::Boost(_)) => Repeater(d),
             Self::Device(Cell::Logic(g) | Cell::Dual(g, _)) => Comparator(d, g.mode),
+            Self::Device(Cell::Merge(..)) => unreachable!("merges become passive wire/pad nodes"),
         }
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum Port {
     Output,
     Rear,
@@ -66,6 +68,7 @@ struct Graph {
     nodes: Vec<Node>,
     edges: Vec<Edge>,
     outputs: Vec<usize>,
+    input_nodes: Vec<usize>,
     links: Vec<(usize, usize)>,
 }
 
@@ -75,13 +78,29 @@ impl Graph {
         self.nodes.len() - 1
     }
 
-    fn source(&mut self, id: usize) -> usize {
-        if matches!(id, A | B)
-            && let Some(n) = self
+    fn source(&mut self, id: usize, mode: InputMode, barrel_c: bool) -> usize {
+        if matches!(id, A | B | C) {
+            let target = match mode {
+                InputMode::Barrel => Source(id),
+                InputMode::Wire => {
+                    if id == C && barrel_c {
+                        Source(C)
+                    } else {
+                        InputWire(id)
+                    }
+                }
+            };
+            if let Some(n) = self
                 .nodes
                 .iter()
-                .position(|v| matches!(v, Node::Passive(Source(i)) if *i == id))
-        {
+                .position(|v| matches!(v, Node::Passive(b) if *b == target))
+            {
+                return n;
+            }
+            let n = self.add(target);
+            if !(id == C && barrel_c) {
+                self.input_nodes.push(n);
+            }
             return n;
         }
         self.add(if id == FULL { FullBarrel } else { Source(id) })
@@ -95,10 +114,15 @@ impl Graph {
         });
     }
 
-    fn build(cells: &[Cell], pads: &[Output]) -> Option<Self> {
+    fn build(
+        cells: &[Cell],
+        pads: &[Output],
+        mode: InputMode,
+        barrel_c: bool,
+        fork_fanout: bool,
+    ) -> Option<Self> {
         let mut graph = Self::default();
-        graph.nodes.extend(cells.iter().copied().map(Node::Device));
-        let mut uses = vec![0; cells.len()];
+        let mut uses = vec![0usize; cells.len()];
         for &c in cells {
             let (r, s, t) = c.inputs();
             for id in Some(r)
@@ -110,14 +134,94 @@ impl Graph {
                 uses[id - INPUTS] += 1;
             }
         }
+        // Identify merges that double directly as zero-loss output pads.
+        let mut pad_for_cell = vec![None; cells.len()];
+        for (pi, &pad) in pads.iter().enumerate() {
+            if pad.merge.is_none() && pad.loss == 0 && pad.driver >= INPUTS {
+                let ci = pad.driver - INPUTS;
+                if matches!(cells[ci], Cell::Merge(..)) {
+                    pad_for_cell[ci] = Some(pi);
+                }
+            }
+        }
+        for (i, &c) in cells.iter().enumerate() {
+            let node = match c {
+                Cell::Merge(..) => {
+                    if pad_for_cell[i].is_some() {
+                        Node::Passive(Pad)
+                    } else {
+                        Node::Passive(Wire)
+                    }
+                }
+                _ => Node::Device(c),
+            };
+            graph.nodes.push(node);
+        }
+
         let mut taps: Vec<_> = (0..cells.len()).collect();
-        let mut root = pads[0].driver - INPUTS;
-        for &pad in pads {
+        let mut root = cells
+            .iter()
+            .position(|c| c.is_device())
+            .unwrap_or(pads[0].driver - INPUTS);
+        if pads[0].driver >= INPUTS && cells[pads[0].driver - INPUTS].is_device() {
+            root = pads[0].driver - INPUTS;
+        }
+
+        // Helper: connect a cell driver `i` into a merged dust target `dst`.
+        // If `i` also feeds another consumer, isolate with a strongly powered stone fork.
+        let mut merge_uses = vec![0usize; cells.len()];
+        for &c in cells {
+            if let Cell::Merge(a, b) = c {
+                if a >= INPUTS {
+                    merge_uses[a - INPUTS] += 1;
+                }
+                if b >= INPUTS {
+                    merge_uses[b - INPUTS] += 1;
+                }
+            }
+        }
+
+        // First wire up internal Cell::Merge nodes.
+        for (i, &c) in cells.iter().enumerate() {
+            if let Cell::Merge(a, b) = c {
+                for drv in [a, b] {
+                    if drv < INPUTS {
+                        return None;
+                    }
+                    let di = drv - INPUTS;
+                    // If `di` has any consumer outside this single merge, fork it.
+                    let other_uses = uses[di].saturating_sub(1);
+                    let pad_uses = pads
+                        .iter()
+                        .filter(|p| p.driver == drv || p.merge == Some(drv))
+                        .count();
+                    if other_uses + pad_uses > 0 {
+                        let fork = graph.nodes.len();
+                        graph.nodes.push(Node::Fork(di));
+                        graph.join(di, fork);
+                        graph.join(fork, i);
+                        taps[di] = graph.add(Wire);
+                        graph.join(fork, taps[di]);
+                    } else {
+                        graph.join(di, i);
+                    }
+                }
+            }
+        }
+
+        for (pi, &pad) in pads.iter().enumerate() {
+            if let Some(ci) = pad_for_cell.iter().position(|&x| x == Some(pi)) {
+                graph.outputs.push(ci);
+                continue;
+            }
             let out = graph.add(if pad.loss == 0 { Pad } else { Wire });
             graph.outputs.push(out);
-            for driver in Some(pad.driver).into_iter().chain(pad.merge) {
-                let i = driver - INPUTS;
-                if pad.merge.is_some() && uses[i] > 0 {
+            for driver_id in Some(pad.driver).into_iter().chain(pad.merge) {
+                if driver_id < INPUTS {
+                    return None;
+                }
+                let i = driver_id - INPUTS;
+                if pad.merge.is_some() && uses[i] > 0 && taps[i] == i {
                     // Power two independent dust cells from one strong
                     // block. Only one of them receives the other driver.
                     let fork = graph.nodes.len();
@@ -129,28 +233,52 @@ impl Graph {
                     continue;
                 }
                 graph.join(i, out);
-                taps[i] = out;
+                if taps[i] == i {
+                    taps[i] = out;
+                }
+            }
+        }
+        let mut has_buffer = vec![false; cells.len()];
+        for &c in cells {
+            if let Cell::Buffer(r, _) = c
+                && r >= INPUTS
+            {
+                has_buffer[r - INPUTS] = true;
             }
         }
         for (i, &count) in uses.iter().enumerate() {
-            if count > 1 && taps[i] == i {
-                taps[i] = graph.add(Wire);
-                graph.join(i, taps[i]);
+            if count > 1 && taps[i] == i && cells[i].is_device() {
+                if fork_fanout && !has_buffer[i] {
+                    let fork = graph.nodes.len();
+                    graph.nodes.push(Node::Fork(i));
+                    graph.join(i, fork);
+                    taps[i] = fork;
+                } else {
+                    taps[i] = graph.add(Wire);
+                    graph.join(i, taps[i]);
+                }
             }
         }
         for (to, &c) in cells.iter().enumerate() {
+            if matches!(c, Cell::Merge(..)) {
+                continue;
+            }
             let (r, s, t) = c.inputs();
             for (id, port) in [(Some(r), Port::Rear), (s, Port::Side), (t, Port::Side)] {
                 let Some(id) = id else { continue };
                 let mut from = if id < INPUTS {
-                    graph.source(id)
+                    graph.source(id, mode, barrel_c)
                 } else {
                     taps[id - INPUTS]
                 };
                 if let Cell::Buffer(_, loss) = c {
                     // Inside the fork, only consecutive pieces of dust
                     // may touch. Anchor the search in this short loop.
-                    debug_assert!(matches!(graph.nodes[from], Node::Passive(Wire)));
+                    if !matches!(graph.nodes[from], Node::Passive(Wire)) {
+                        let w = graph.add(Wire);
+                        graph.join(from, w);
+                        from = w;
+                    }
                     root = to;
                     for _ in 0..loss {
                         let next = graph.add(Wire);
@@ -174,18 +302,20 @@ impl Graph {
         for i in 0..graph.edges.len() {
             let (j, e) = graph.edges[i..].iter().enumerate().max_by_key(|(_, e)| {
                 let new = if known[e.from] { e.to } else { e.from };
-                let rigid = matches!(graph.nodes[e.from], Node::Passive(_));
+                let both = usize::from(known[e.from]) + usize::from(known[e.to]);
+                let is_leaf = both == 1 && degree[new] == 1;
+                let rigidity = match (graph.nodes[e.from], graph.nodes[e.to]) {
+                    (Node::Passive(b), Node::Device(_)) if !matches!(b, Source(_)) => 3u8,
+                    (Node::Passive(_), _) | (Node::Fork(_), _) => 2u8,
+                    (Node::Device(_), Node::Passive(_) | Node::Fork(_)) => 1u8,
+                    _ => 0u8,
+                };
                 let local = !graph.links.is_empty()
                     && matches!(
                         graph.nodes[new],
                         Node::Passive(Pad | Wire) | Node::Device(Cell::Boost(_) | Cell::Dual(..))
                     );
-                (
-                    usize::from(known[e.from]) + usize::from(known[e.to]),
-                    local,
-                    degree[new],
-                    rigid,
-                )
+                (both, !is_leaf, local, degree[new], rigidity)
             })?;
             if !known[e.from] && !known[e.to] {
                 return None;
@@ -199,50 +329,199 @@ impl Graph {
     }
 }
 
+type Score = (u32, u32, u32, u32, u32, u32);
+
+fn score_of(
+    rank: RankMode,
+    devices: usize,
+    timing: Timing,
+    area: i32,
+    non_direct: u32,
+    blocks: usize,
+) -> Score {
+    let (d, w, t, a, nd, b) = (
+        devices as u32,
+        u32::from(timing.worst),
+        timing.total,
+        area as u32,
+        non_direct,
+        blocks as u32,
+    );
+    match rank {
+        RankMode::Latency => (d, w, t, a, nd, b),
+        RankMode::Compact => (d, a, w, t, nd, b),
+        RankMode::Fast => (w, t, d, a, nd, b),
+    }
+}
+
+fn non_direct_diodes(layout: &Layout) -> u32 {
+    layout
+        .0
+        .iter()
+        .filter(|&&(p, b)| {
+            let dir = match b {
+                Comparator(d, _) | Repeater(d) => d,
+                _ => return false,
+            };
+            !matches!(
+                layout.at(p.step(dir.opposite())),
+                Some(Comparator(..) | Repeater(_))
+            )
+        })
+        .count() as u32
+}
+
 pub struct Placer<'a> {
-    targets: &'a [Spec],
+    targets: &'a [Vec<u8>],
     size: Pos,
+    max_area: i32,
     pub best: Option<Design>,
     pub interior: Option<usize>,
-    cost: (i32, usize, usize),
+    pub input_mode: InputMode,
+    pub flow: bool,
+    pub perimeter_inputs: bool,
+    pub barrel_c: bool,
+    pub rank: RankMode,
+    pub fuel_per_offer: usize,
+    best_score: Score,
 }
 
 impl<'a> Placer<'a> {
-    pub fn new(targets: &'a [Spec], size: Option<Pos>) -> Self {
+    pub fn new(
+        targets: &'a [Vec<u8>],
+        size: Option<Pos>,
+        input_mode: InputMode,
+        flow: bool,
+        rank: RankMode,
+    ) -> Self {
+        let three_in = targets.iter().any(|t| t.len() == 512);
+        let default_area = if three_in { AREA_3IN } else { AREA_2D };
+        let max_area = size.map_or(default_area, |Pos(w, h)| {
+            (w * h).min(default_area.max(w * h))
+        });
         Self {
             targets,
-            size: size.unwrap_or(Pos(AREA, AREA)),
+            size: size.unwrap_or(Pos(max_area, max_area)),
+            max_area,
             best: None,
             interior: None,
-            cost: (AREA, usize::MAX, usize::MAX),
+            input_mode,
+            flow,
+            perimeter_inputs: input_mode == InputMode::Wire,
+            barrel_c: false,
+            rank,
+            fuel_per_offer: if three_in { 600_000 } else { usize::MAX },
+            best_score: (u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX),
         }
+    }
+
+    pub fn best_score(&self) -> Score {
+        self.best_score
     }
 
     fn fits(&self, w: i32, h: i32) -> bool {
         w <= self.size.0 && h <= self.size.1
     }
 
-    pub fn offer(&mut self, cells: &[Cell], pads: &[Output], depth: usize) {
-        let Some(graph) = Graph::build(cells, pads) else {
+    fn can_improve(
+        &self,
+        devices: usize,
+        timing: Timing,
+        min_area: i32,
+        min_blocks: usize,
+    ) -> bool {
+        min_area <= self.max_area
+            && score_of(self.rank, devices, timing, min_area, 0, min_blocks) < self.best_score
+    }
+
+    pub fn offer(&mut self, cells: &[Cell], pads: &[Output], depth: usize, timing: Timing) {
+        let three_in = self.targets.iter().any(|t| t.len() == 512);
+        let total_fuel = self.fuel_per_offer;
+        if three_in || total_fuel != usize::MAX {
+            let per_pass = (total_fuel / 6).max(6_000);
+            for long_turns in [0u8, 1, 2] {
+                for fork_fanout in [false, true] {
+                    let mut sub_fuel = per_pass;
+                    self.offer_mode(
+                        cells,
+                        pads,
+                        depth,
+                        timing,
+                        fork_fanout,
+                        long_turns,
+                        &mut sub_fuel,
+                    );
+                    if self.best.is_some() {
+                        return;
+                    }
+                }
+            }
+        } else {
+            let mut sub_fuel = total_fuel;
+            self.offer_mode(cells, pads, depth, timing, false, u8::MAX, &mut sub_fuel);
+            if self.best.is_none() && sub_fuel > 0 {
+                self.offer_mode(cells, pads, depth, timing, true, 2, &mut sub_fuel);
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn offer_mode(
+        &mut self,
+        cells: &[Cell],
+        pads: &[Output],
+        depth: usize,
+        timing: Timing,
+        fork_fanout: bool,
+        long_turns: u8,
+        fuel: &mut usize,
+    ) {
+        let devices = cells.iter().filter(|c| c.is_device()).count();
+        let Some(graph) = Graph::build(cells, pads, self.input_mode, self.barrel_c, fork_fanout)
+        else {
             return;
         };
-        if graph.nodes.len() as i32 > self.cost.0.min(self.size.0 * self.size.1) {
+        let min_area = graph.nodes.len() as i32;
+        if min_area > self.size.0 * self.size.1
+            || !self.can_improve(devices, timing, min_area, graph.nodes.len())
+        {
             return;
         }
         let root = graph.root;
         let mut poses = vec![None; graph.nodes.len()];
         // The entire design may be rotated without changing its cost.
         poses[root] = Some((Pos(0, 0), West));
-        let board = Layout(vec![(Pos(0, 0), graph.nodes[root].block(West))]);
+        let root_block = graph.nodes[root].block(West);
+        let board = Layout(vec![(Pos(0, 0), root_block)]);
+        let mut grid = [None; GRID * GRID];
+        grid[grid_idx(Pos(0, 0)).unwrap()] = Some(root_block);
         Routing {
             graph,
             poses,
             board,
+            grid,
             cells,
             pads,
             depth,
+            devices,
+            timing,
+            fuel,
         }
-        .walk(0, self);
+        .walk(0, [0, 0, 0, 0], long_turns, self);
+    }
+}
+
+const GRID: usize = 32;
+const GRID_OFF: i32 = 16;
+
+#[inline]
+fn grid_idx(Pos(x, z): Pos) -> Option<usize> {
+    let gx = x + GRID_OFF;
+    let gz = z + GRID_OFF;
+    if (0..GRID as i32).contains(&gx) && (0..GRID as i32).contains(&gz) {
+        Some((gz as usize) * GRID + (gx as usize))
+    } else {
+        None
     }
 }
 
@@ -250,22 +529,128 @@ struct Routing<'a> {
     graph: Graph,
     poses: Vec<Option<(Pos, Dir)>>,
     board: Layout,
+    grid: [Option<Block>; GRID * GRID],
     cells: &'a [Cell],
     pads: &'a [Output],
     depth: usize,
+    devices: usize,
+    timing: Timing,
+    fuel: &'a mut usize,
 }
 
 impl Routing<'_> {
-    fn put(&mut self, p: Pos, b: Block, node: Option<usize>) -> bool {
-        if let Some(old) = self.board.at(p) {
-            return b == Solid && old == Solid;
+    #[inline]
+    fn at(&self, p: Pos) -> Option<Block> {
+        if let Some(idx) = grid_idx(p) {
+            self.grid[idx]
+        } else {
+            self.board.at(p)
+        }
+    }
+
+    #[inline]
+    fn push_block(&mut self, p: Pos, b: Block) {
+        self.board.0.push((p, b));
+        if let Some(idx) = grid_idx(p) {
+            self.grid[idx] = Some(b);
+        }
+    }
+
+    #[inline]
+    fn truncate(&mut self, mark: usize) {
+        while self.board.0.len() > mark {
+            let (p, _) = self.board.0.pop().unwrap();
+            if let Some(idx) = grid_idx(p) {
+                self.grid[idx] = None;
+            }
+        }
+    }
+
+    fn put(&mut self, p: Pos, b: Block, node: Option<usize>, shared_owner: Option<Pos>) -> bool {
+        if let Some(old) = self.at(p) {
+            if b == Solid && old == Solid {
+                return true;
+            }
+            if shared_owner.is_some() && b == Wire && old == Wire {
+                // Only share a wire driven solely by `shared_owner` (if known), with no other drivers.
+                return DIRS.iter().all(|&d| {
+                    let r = p.step(d);
+                    Some(r) == shared_owner
+                        || !self.at(r).is_some_and(|u| {
+                            driver(u, d)
+                                || wire(u)
+                                || matches!(u, Solid | Conductor(_) | InputWire(_))
+                        })
+                });
+            }
+            return false;
+        }
+        // Never allow a device to output into a strongly powered perimeter input block
+        // or into a dedicated Wire driven by one.
+        if let Comparator(d, _) | Repeater(d) = b {
+            let out = p.step(d.opposite());
+            if matches!(self.at(out), Some(InputWire(_)))
+                || (self.at(out).is_some_and(wire)
+                    && DIRS
+                        .iter()
+                        .any(|&d2| matches!(self.at(out.step(d2)), Some(InputWire(_)))))
+            {
+                return false;
+            }
+        }
+        if matches!(b, Conductor(_))
+            && DIRS.iter().any(|&d| {
+                let q = p.step(d);
+                self.at(q).is_some_and(wire)
+                    && DIRS
+                        .iter()
+                        .any(|&d2| matches!(self.at(q.step(d2)), Some(InputWire(_))))
+            })
+        {
+            return false;
+        }
+        if matches!(b, InputWire(_))
+            && DIRS.iter().any(|&d| {
+                let q = p.step(d);
+                self.at(q).is_some_and(|v| {
+                    driver(v, d)
+                        || v == Pad
+                        || (wire(v)
+                            && DIRS.iter().any(|&d2| {
+                                let r = q.step(d2);
+                                r != p
+                                    && self.at(r).is_some_and(|u| {
+                                        driver(u, d2)
+                                            || wire(u)
+                                            || matches!(u, Conductor(_) | InputWire(_))
+                                    })
+                            }))
+                })
+            })
+        {
+            return false;
         }
         if (wire(b) || b == Solid)
             && DIRS.iter().any(|&d| {
                 let q = p.step(d);
-                let Some(v) = self.board.at(q) else {
+                let Some(v) = self.at(q) else {
                     return false;
                 };
+                if matches!(v, InputWire(_)) {
+                    if b == Solid || b == Pad {
+                        return true;
+                    }
+                    // A Wire adjacent to InputWire may not also be driven by anything else.
+                    return DIRS.iter().any(|&d2| {
+                        let r = p.step(d2);
+                        r != q
+                            && self.at(r).is_some_and(|u| {
+                                driver(u, d2)
+                                    || wire(u)
+                                    || matches!(u, Solid | Conductor(_) | InputWire(_))
+                            })
+                    });
+                }
                 if wire(v) && wire(b) {
                     return !self.graph.links.iter().any(|&(a, c)| {
                         (node == Some(a) && self.poses[c].is_some_and(|(x, _)| x == q))
@@ -277,29 +662,84 @@ impl Routing<'_> {
         {
             return false;
         }
-        self.board.0.push((p, b));
+        self.push_block(p, b);
         true
     }
 
-    fn walk(&mut self, i: usize, best: &mut Placer) {
-        let (Pos(x, z), Pos(w, h)) = self.board.bounds();
-        let cost = (w * h, self.depth, self.board.0.len());
-        if cost >= best.cost || !(best.fits(w, h) || best.fits(h, w)) {
+    fn flow_dir(&self, pads: Option<&[Pos]>, x: i32, z: i32, w: i32, h: i32) -> Option<Dir> {
+        // Return a flow direction `d` (inputs on upstream edge, outputs on downstream edge).
+        let check_dir = |d: Dir| -> bool {
+            let on_edge = |p: Pos, is_in: bool| match (d, is_in) {
+                (East, true) | (West, false) => p.0 == x,
+                (East, false) | (West, true) => p.0 == x + w - 1,
+                (South, true) | (North, false) => p.1 == z,
+                (South, false) | (North, true) => p.1 == z + h - 1,
+            };
+            if pads.is_some()
+                && ((matches!(d, East | West) && w < 2) || (matches!(d, North | South) && h < 2))
+            {
+                return false;
+            }
+            if !self
+                .graph
+                .input_nodes
+                .iter()
+                .all(|&n| self.poses[n].is_none_or(|(p, _)| on_edge(p, true)))
+            {
+                return false;
+            }
+            if let Some(final_pads) = pads {
+                final_pads.iter().all(|&p| on_edge(p, false))
+            } else {
+                self.graph.outputs.iter().enumerate().all(|(idx, &out)| {
+                    self.pads[idx].loss > 0
+                        || self.poses[out].is_none_or(|(p, _)| on_edge(p, false))
+                })
+            }
+        };
+        DIRS.into_iter().find(|&d| check_dir(d))
+    }
+
+    fn walk(&mut self, i: usize, bounds: [i32; 4], long_turns: u8, best: &mut Placer) {
+        if *self.fuel == 0 {
             return;
         }
-        // A pad already inside the partial rectangle can never become
-        // exposed as new blocks are added.
+        *self.fuel -= 1;
+        let [x, x1, z, z1] = bounds;
+        let (w, h) = (x1 - x + 1, z1 - z + 1);
+        if !best.can_improve(self.devices, self.timing, w * h, self.board.0.len())
+            || !(best.fits(w, h) || best.fits(h, w))
+        {
+            return;
+        }
+        // A pad or perimeter input wire already strictly inside the partial
+        // rectangle can never become exposed as new blocks are added.
         for (index, &out) in self.graph.outputs.iter().enumerate() {
             if best.interior != Some(index)
                 && self.pads[index].loss == 0
                 && let Some((Pos(a, b), _)) = self.poses[out]
                 && a != x
-                && a != x + w - 1
+                && a != x1
                 && b != z
-                && b != z + h - 1
+                && b != z1
             {
                 return;
             }
+        }
+        if best.perimeter_inputs {
+            for &inp in &self.graph.input_nodes {
+                if let Some((Pos(a, b), _)) = self.poses[inp]
+                    && a != x
+                    && a != x1
+                    && b != z
+                    && b != z1
+                {
+                    return;
+                }
+            }
+        }
+        if best.flow && self.flow_dir(None, x, z, w, h).is_none() {
+            return;
         }
         let Some(&e) = self.graph.edges.get(i) else {
             let mut pads: Vec<_> = self
@@ -322,17 +762,31 @@ impl Routing<'_> {
             (e.to, e.from, e.port, head)
         };
         let (p, facing) = self.poses[start].unwrap();
+        let ext =
+            |b: [i32; 4], q: Pos| [b[0].min(q.0), b[1].max(q.0), b[2].min(q.1), b[3].max(q.1)];
+        let need_wire_for_side = matches!(
+            self.graph.nodes[e.from],
+            Node::Passive(InputWire(_)) | Node::Fork(_)
+        ) && matches!(e.port, Port::Side);
         for d in src.options(facing) {
             let q = p.step(d);
-            self.connect(i, end, q, d.opposite(), dst, best);
+            if !need_wire_for_side {
+                self.connect(i, end, q, d.opposite(), dst, bounds, long_turns, best);
+            }
             // Optional routing block. Solid is a straight through-block
             // read. A wire or strongly powered stone also allows a turn.
             let via = match (self.graph.nodes[e.from], self.graph.nodes[e.to]) {
                 (Node::Passive(Source(_)), _) => Solid,
+                (Node::Passive(InputWire(_)) | Node::Fork(_), Node::Device(_)) => Wire,
                 (Node::Device(_), Node::Device(_)) => Wire,
                 (Node::Device(_), Node::Passive(_)) => Conductor(d.opposite()),
                 _ => continue,
             };
+            let is_stone_via = matches!(
+                self.graph.nodes[e.from],
+                Node::Passive(InputWire(_)) | Node::Fork(_)
+            );
+            let bq = ext(bounds, q);
             for f in [d, d.sides()[0], d.sides()[1]] {
                 if via == Solid && f != d {
                     continue;
@@ -343,49 +797,82 @@ impl Routing<'_> {
                     via
                 };
                 let mark = self.board.0.len();
-                if self.put(q, block, None) {
-                    self.connect(i, end, q.step(f), f.opposite(), dst, best);
-                    self.board.0.truncate(mark);
+                let shared_owner = if is_stone_via && block == Wire {
+                    self.poses[e.from].map(|(pos, _)| pos).or(Some(q.step(f)))
+                } else {
+                    None
+                };
+                if self.put(q, block, None, shared_owner) {
+                    self.connect(i, end, q.step(f), f.opposite(), dst, bq, long_turns, best);
+                    self.truncate(mark);
                 }
-                if via == Wire && matches!(e.port, Port::Rear) {
+                if !is_stone_via && via == Wire && matches!(e.port, Port::Rear) {
                     let c = if !forward {
                         Conductor(f)
                     } else {
                         Conductor(d.opposite())
                     };
-                    if self.put(q, c, None) {
-                        self.connect(i, end, q.step(f), f.opposite(), dst, best);
-                        self.board.0.truncate(mark);
+                    if self.put(q, c, None, None) {
+                        self.connect(i, end, q.step(f), f.opposite(), dst, bq, long_turns, best);
+                        self.truncate(mark);
                     }
                 }
-                if via == Wire {
+                if !is_stone_via && via == Wire && long_turns > 0 {
+                    let qf = q.step(f);
+                    let bqf = ext(bq, qf);
                     for g in [f, f.sides()[0], f.sides()[1]] {
                         let (a, b) = if forward {
                             (Conductor(d.opposite()), Wire)
                         } else {
                             (Wire, Conductor(g))
                         };
-                        if self.put(q, a, None) && self.put(q.step(f), b, None) {
-                            self.connect(i, end, q.step(f).step(g), g.opposite(), dst, best);
+                        if self.put(q, a, None, None) && self.put(qf, b, None, None) {
+                            self.connect(
+                                i,
+                                end,
+                                qf.step(g),
+                                g.opposite(),
+                                dst,
+                                bqf,
+                                long_turns - 1,
+                                best,
+                            );
                         }
-                        self.board.0.truncate(mark);
+                        self.truncate(mark);
                     }
                 }
             }
         }
     }
 
-    fn connect(&mut self, i: usize, end: usize, p: Pos, dir: Dir, port: Port, best: &mut Placer) {
+    #[allow(clippy::too_many_arguments)]
+    fn connect(
+        &mut self,
+        i: usize,
+        end: usize,
+        p: Pos,
+        dir: Dir,
+        port: Port,
+        bounds: [i32; 4],
+        long_turns: u8,
+        best: &mut Placer,
+    ) {
         if let Some((q, facing)) = self.poses[end] {
             if p == q && port.options(facing).any(|d| d == dir) {
-                self.walk(i + 1, best);
+                self.walk(i + 1, bounds, long_turns, best);
             }
             return;
         }
+        let next_bounds = [
+            bounds[0].min(p.0),
+            bounds[1].max(p.0),
+            bounds[2].min(p.1),
+            bounds[3].max(p.1),
+        ];
         let node = self.graph.nodes[end];
         for f in port.options(dir) {
             let mark = self.board.0.len();
-            if self.put(p, node.block(f), Some(end)) {
+            if self.put(p, node.block(f), Some(end), None) {
                 self.poses[end] = Some((p, f));
                 // Keep attenuation runs straight. Otherwise every extra
                 // unit of requested loss could triple the route count.
@@ -399,10 +886,10 @@ impl Routing<'_> {
                     };
                     u.0 + w.0 == 2 * v.0 && u.1 + w.1 == 2 * v.1
                 }) {
-                    self.walk(i + 1, best);
+                    self.walk(i + 1, next_bounds, long_turns, best);
                 }
                 self.poses[end] = None;
-                self.board.0.truncate(mark);
+                self.truncate(mark);
             }
             if !matches!(node, Node::Device(_)) {
                 break;
@@ -412,15 +899,14 @@ impl Routing<'_> {
 
     fn isolated(&self) -> bool {
         for (i, cell) in self.cells.iter().enumerate() {
+            if !cell.is_device() {
+                continue;
+            }
             let (p, dir) = self.poses[i].unwrap();
             let taps = dir
                 .sides()
                 .into_iter()
-                .filter(|&d| {
-                    self.board
-                        .at(p.step(d))
-                        .is_some_and(|b| wire(b) || driver(b, d))
-                })
+                .filter(|&d| self.at(p.step(d)).is_some_and(|b| wire(b) || driver(b, d)))
                 .count();
             let expected = match cell {
                 Cell::Dual(..) => 2,
@@ -435,23 +921,18 @@ impl Routing<'_> {
             if b == Solid {
                 return DIRS
                     .into_iter()
-                    .all(|d| !self.board.at(p.step(d)).is_some_and(|b| driver(b, d)));
+                    .all(|d| !self.at(p.step(d)).is_some_and(|b| driver(b, d)));
             }
             if !matches!(b, Conductor(_)) {
                 return true;
             }
-            // A powered stone can fan out to dust. The independent
-            // settled check must still agree after all such connections.
-            // For a direct rear turn, exclude dust power and accidental
-            // reads of containers through the same stone.
-            let dust = DIRS
-                .iter()
-                .any(|&d| self.board.at(p.step(d)).is_some_and(wire));
+            // A powered stone can fan out to dust and rear ports simultaneously,
+            // as long as no container sits behind it and no dust touching it is
+            // externally driven (checked by settled.rs).
             DIRS.into_iter().all(|d| {
                 let rear = d.opposite();
-                !self.board.at(p.step(d)).is_some_and(|b| driver(b, rear))
-                    || (!dust
-                        && !matches!(self.board.at(p.step(rear)), Some(Source(_) | FullBarrel)))
+                !self.at(p.step(d)).is_some_and(|b| driver(b, rear))
+                    || !matches!(self.at(p.step(rear)), Some(Source(_) | FullBarrel))
             })
         })
     }
@@ -473,44 +954,63 @@ impl Routing<'_> {
             let mut p = start;
             for n in 1..=output.loss {
                 let q = p.step(d);
-                if self.board.at(q).is_some()
+                if self.at(q).is_some()
                     || DIRS.iter().any(|&f| {
                         let r = q.step(f);
                         r != p
-                            && self
-                                .board
-                                .at(r)
-                                .is_some_and(|b| wire(b) || matches!(b, Solid | Conductor(_)))
+                            && self.at(r).is_some_and(|b| {
+                                wire(b) || matches!(b, Solid | Conductor(_) | InputWire(_))
+                            })
                     })
                 {
                     break;
                 }
                 p = q;
                 if n == output.loss {
-                    self.board.0.push((p, Pad));
+                    self.push_block(p, Pad);
                     pads[index] = p;
                     self.route_outputs(index + 1, pads, best);
                     pads[index] = start;
                 } else {
-                    self.board.0.push((p, Wire));
+                    self.push_block(p, Wire);
                 }
             }
-            self.board.0.truncate(mark);
+            self.truncate(mark);
         }
     }
 
     fn finish(&self, pads: &[Pos], best: &mut Placer) {
         let (Pos(x, z), Pos(w, h)) = self.board.bounds();
-        let cost = (w * h, self.depth, self.board.0.len());
-        if cost >= best.cost
+        let sc = score_of(
+            best.rank,
+            self.devices,
+            self.timing,
+            w * h,
+            0,
+            self.board.0.len(),
+        );
+        if sc >= best.best_score
             || !(best.fits(w, h) || best.fits(h, w))
             || pads.iter().enumerate().any(|(i, &Pos(a, b))| {
                 best.interior != Some(i) && a != x && a != x + w - 1 && b != z && b != z + h - 1
             })
+            || (best.perimeter_inputs
+                && self.graph.input_nodes.iter().any(|&inp| {
+                    let Pos(a, b) = self.poses[inp].unwrap().0;
+                    a != x && a != x + w - 1 && b != z && b != z + h - 1
+                }))
             || !self.isolated()
         {
             return;
         }
+        let flow_dir = if best.flow {
+            let Some(d) = self.flow_dir(Some(pads), x, z, w, h) else {
+                return;
+            };
+            Some(d)
+        } else {
+            None
+        };
         let mut layout = self.board.clone();
         for node in &self.graph.nodes {
             if let Node::Fork(source) = *node {
@@ -520,22 +1020,59 @@ impl Routing<'_> {
             }
         }
         let mut first = pads[0];
-        if !best.fits(w, h) {
-            layout.rotate();
-            first = Pos(-first.1, first.0);
+        if let Some(d) = flow_dir {
+            // Rotate so inputs sit on the West edge and outputs sit on the East edge.
+            let turns = match d {
+                East => 0,
+                South => 3,
+                West => 2,
+                North => 1,
+            };
+            for _ in 0..turns {
+                layout.rotate();
+                first = Pos(-first.1, first.0);
+            }
+            let (_, Pos(fw, fh)) = layout.bounds();
+            if !best.fits(fw, fh) {
+                return;
+            }
+            if layout.pads()[0] != first {
+                layout.flip_z();
+            }
+        } else {
+            if !best.fits(w, h) {
+                layout.rotate();
+                first = Pos(-first.1, first.0);
+            }
+            // A half turn reverses pad order in the structure's row-major scan.
+            if layout.pads()[0] != first {
+                layout.rotate();
+                layout.rotate();
+            }
         }
-        // A half turn reverses pad order in the structure's row-major scan.
-        if layout.pads()[0] != first {
-            layout.rotate();
-            layout.rotate();
-        }
-        if check(&layout, best.targets) != Ok(self.depth) {
+        let Ok((depth, phys_timing)) = check_and_time(&layout, best.targets) else {
+            return;
+        };
+        if depth != self.depth {
             return;
         }
-        best.cost = cost;
+        let real_score = score_of(
+            best.rank,
+            self.devices,
+            phys_timing,
+            w * h,
+            non_direct_diodes(&layout),
+            layout.0.len(),
+        );
+        if real_score >= best.best_score {
+            return;
+        }
+        best.best_score = real_score;
         best.best = Some(Design {
             layout,
             depth: self.depth,
+            timing: phys_timing,
+            devices: self.devices,
             cells: self.cells.to_vec(),
             pads: self.pads.to_vec(),
         });

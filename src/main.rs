@@ -1,4 +1,5 @@
 mod circuit;
+mod compose;
 mod design;
 mod fabric;
 mod layout;
@@ -9,6 +10,7 @@ mod settled;
 mod specs;
 mod stages;
 
+use design::{Constraints, InputMode, RankMode};
 use search::{LIMIT, synthesize};
 use std::{env, fs, process::ExitCode};
 
@@ -16,28 +18,33 @@ const HELP: &str = "Hexwire | Java Edition 1.21.1 analog logic
 
   hexwire solve <target> [--max N] [--nbt PATH]
   hexwire solve --table <file> [--max N] [--nbt PATH]
-  hexwire design <target> [<target>] [--max N] [--depth N] [--size WxL] [--internal-flag]
+  hexwire design <target> [<target>] [--max N] [--depth N] [--size WxL]
+                 [--inputs barrel|wire] [--flow] [--fast|--compact] [--internal-flag]
                  [--svg PATH] [--nbt PATH]
   hexwire adder [--nbt PATH]
   hexwire split-add [--nbt PATH]
 
-adder returns the low hex digit and a carry of 0 or 15.
-split-add returns the sum capped at 15 and the remaining amount.
+Targets (2-input A, B): sub, cmp, min, max, abs, sat-add, excess, carry, wrap,
+                        complement, wrap-sub, borrow
+Targets (3-input A, B, binary C): full-sum, full-carry, full-diff, full-borrow
+Tables contain 256 (A, B) or 512 (C=0 then C=15) hex digits. Whitespace is ignored.
+--inputs wire uses perimeter redstone wires instead of input barrels.
+--flow puts all inputs on the west edge and all outputs on the east edge.
+--fast optimizes simulated game ticks across device counts up to --max.
+--compact prioritizes floor area ahead of simulated ticks at minimum devices.
+--max limits devices (1..24, default 24). --depth limits device chain (1..24).
+--internal-flag allows an interior flag pad in staged designs.";
 
-Targets: sub, cmp, min, max, abs, sat-add, excess, carry, wrap, complement,
-         wrap-sub, borrow
-Tables contain 256 hex digits, row A, column B. Whitespace is ignored.
-solve minimizes logical comparators (default 4, range 0..6).
-design searches up to 6 devices, then tries staged designs with a binary output.
---max limits total devices (1..11, default 11). Floor area is at most 36.
---depth limits the longest chain of devices including readers (1..11).
---internal-flag allows an interior flag pad in staged designs.
-Either design target may be --table <file>. Pads follow argument order.";
-
-fn read_table(args: &mut impl Iterator<Item = String>) -> Result<search::Spec, String> {
+fn read_table2(args: &mut impl Iterator<Item = String>) -> Result<search::Spec, String> {
     let path = args.next().ok_or("missing table path")?;
     let text = fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
     specs::parse_table(&text)
+}
+
+fn read_design_table(args: &mut impl Iterator<Item = String>) -> Result<Vec<u8>, String> {
+    let path = args.next().ok_or("missing table path")?;
+    let text = fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
+    specs::parse_design_table(&text)
 }
 
 fn parse_size(s: &str) -> Option<layout::Pos> {
@@ -51,7 +58,7 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let mut targets = Vec::new();
     let mut names = Vec::new();
     let mut svg = None;
-    let mut limits = design::Constraints::default();
+    let mut limits = Constraints::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--max" | "--depth" => {
@@ -59,7 +66,7 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
                     .next()
                     .and_then(|v| v.parse().ok())
                     .filter(|n| (1..=stages::MAX_DEVICES).contains(n))
-                    .ok_or_else(|| format!("expected {arg} 1..11"))?;
+                    .ok_or_else(|| format!("expected {arg} 1..{}", stages::MAX_DEVICES))?;
                 if arg == "--max" {
                     limits.budget = n;
                 } else {
@@ -67,6 +74,26 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
                 }
             }
             "--internal-flag" => limits.internal_flag = true,
+            "--flow" => limits.flow = true,
+            "--fast" => {
+                if limits.rank == RankMode::Compact {
+                    return Err("cannot combine --fast and --compact".into());
+                }
+                limits.rank = RankMode::Fast;
+            }
+            "--compact" => {
+                if limits.rank == RankMode::Fast {
+                    return Err("cannot combine --fast and --compact".into());
+                }
+                limits.rank = RankMode::Compact;
+            }
+            "--inputs" => {
+                limits.inputs = match args.next().as_deref() {
+                    Some("barrel") => InputMode::Barrel,
+                    Some("wire") => InputMode::Wire,
+                    _ => return Err("expected --inputs barrel|wire".into()),
+                }
+            }
             "--size" => {
                 limits.size = Some(
                     args.next()
@@ -78,11 +105,11 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
             "--svg" if svg.is_none() => svg = Some(args.next().ok_or("missing SVG path")?),
             "--nbt" if path.is_none() => path = Some(args.next().ok_or("missing NBT path")?),
             "--table" => {
-                targets.push(read_table(&mut args)?);
+                targets.push(read_design_table(&mut args)?);
                 names.push("table".to_owned());
             }
             name => {
-                targets.push(specs::builtin(name)?);
+                targets.push(specs::design_builtin(name)?);
                 names.push(arg);
             }
         }
@@ -93,6 +120,7 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     if path.is_some() && path == svg {
         return Err("use different files for SVG and NBT".into());
     }
+    specs::align_tables(&mut targets);
     if limits.internal_flag
         && (targets.len() != 2
             || !targets
@@ -102,18 +130,19 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
         return Err("--internal-flag needs two targets including a binary output (0 or 15)".into());
     }
     let d = design::search(&targets, limits)?;
-    println!("{d}\nVerified all 256 input pairs on the placed layout.");
+    let rows = targets[0].len();
+    println!("{d}\nVerified all {rows} input states on the placed layout.");
     if let Some(file) = svg {
         fs::write(&file, plan::svg(&d, &names)).map_err(|e| format!("{file}: {e}"))?;
         println!("Saved {file}.");
     }
     if let Some(path) = path {
-        save(path, d.layout)?;
+        save(path, d.layout, limits.inputs)?;
     }
     Ok(())
 }
 
-fn save(path: String, layout: layout::Layout) -> Result<(), String> {
+fn save(path: String, layout: layout::Layout, inputs: InputMode) -> Result<(), String> {
     let structure = nbt::structure(&[layout])?;
     let [w, h, l] = structure.size;
     fs::write(&path, structure.data).map_err(|e| format!("{path}: {e}"))?;
@@ -121,7 +150,14 @@ fn save(path: String, layout: layout::Layout) -> Result<(), String> {
         "Saved {path} ({w} x {h} x {l}, {} comparators, {} repeaters).",
         structure.comparators, structure.repeaters
     );
-    println!("Set all A barrels (blue) alike and all B barrels (orange) alike.");
+    match inputs {
+        InputMode::Barrel => {
+            println!("Set A (blue), B (orange), and optional C (lime, 0 or 15) barrels.");
+        }
+        InputMode::Wire => {
+            println!("Drive perimeter input wires on blue (A), orange (B), and lime (C).");
+        }
+    }
     Ok(())
 }
 
@@ -166,7 +202,7 @@ fn run() -> Result<(), String> {
         }
         Some("solve") => {
             let target = match args.next().as_deref() {
-                Some("--table") => read_table(&mut args)?,
+                Some("--table") => read_table2(&mut args)?,
                 Some(name) => specs::builtin(name)?,
                 None => return Err(HELP.into()),
             };
@@ -198,9 +234,19 @@ fn run() -> Result<(), String> {
     specs::verify(&circuit, &targets)?;
     println!("{circuit}\nVerified all 256 input pairs.");
     if let Some(path) = path {
+        let vecs: Vec<Vec<u8>> = targets.iter().map(|t| t.to_vec()).collect();
         let layout = match command.as_deref() {
-            Some("split-add") => design::design(&targets, LIMIT, None)?.layout,
-            Some("adder") => design::design(&targets, stages::MAX_DEVICES, None)?.layout,
+            Some("split-add") => {
+                design::search(
+                    &vecs,
+                    Constraints {
+                        budget: LIMIT,
+                        ..Default::default()
+                    },
+                )?
+                .layout
+            }
+            Some("adder") => design::search(&vecs, Constraints::default())?.layout,
             _ => {
                 let board = layout::Layout::place(&circuit, circuit.outputs[0])?;
                 board.check(&targets[0])?;
@@ -210,7 +256,7 @@ fn run() -> Result<(), String> {
         if targets.len() == 2 {
             println!("Verified a separate dust-based layout with one barrel per input.");
         }
-        save(path, layout)?;
+        save(path, layout, InputMode::Barrel)?;
     }
     Ok(())
 }

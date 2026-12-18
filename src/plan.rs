@@ -1,7 +1,7 @@
 //! Top-layer plans use the same positions and pad order as the NBT export.
 //! Symbols describe blocks, not inferred dust shapes or instantaneous power.
 use crate::{
-    circuit::{A, B, Mode, ONE},
+    circuit::{A, B, C, Mode, ONE},
     design::Design,
     layout::{
         Block::{self, *},
@@ -35,13 +35,17 @@ impl Symbol {
             Repeater(d) => ("R", "#d9c6fd", Some(d), "Repeater, min delay"),
             Source(A) => ("A", "#72b7ff", None, "Barrel on blue"),
             Source(B) => ("B", "#ffae6c", None, "Barrel on orange"),
+            Source(C) => ("Ci", "#9ce08b", None, "Barrel on lime"),
+            InputWire(A) => ("A", "#72b7ff", None, "Input stone on blue"),
+            InputWire(B) => ("B", "#ffae6c", None, "Input stone on orange"),
+            InputWire(C) => ("Ci", "#9ce08b", None, "Input stone on lime"),
             Source(ONE) => ("1", "#ebd0ad", None, "Composter, level 1"),
             FullBarrel => ("15", "#ebd0ad", None, "Full barrel"),
             Solid | Conductor(_) => ("##", "#c5ceda", None, "Smooth stone"),
             Wire => ("..", "#ffb6b0", None, "Redstone dust"),
             Pad if first => ("O1", "#fbd463", None, "Output 1"),
             Pad => ("O2", "#fbd463", None, "Output 2"),
-            Source(_) => unreachable!("unsupported design source"),
+            Source(_) | InputWire(_) => unreachable!("unsupported design source"),
         };
         let description = if b == Pad && !names.is_empty() {
             format!("Dust on gold · {}", names[usize::from(!first)])
@@ -117,16 +121,18 @@ pub fn svg(design: &Design, names: &[String]) -> String {
     }
 
     key.sort_by_key(|s| {
-        ["A", "B", "O1", "O2", "C", "S", "R", "..", "##", "15", "1"]
-            .iter()
-            .position(|&k| k == s.label)
+        [
+            "A", "B", "Ci", "O1", "O2", "C", "S", "R", "..", "##", "15", "1",
+        ]
+        .iter()
+        .position(|&k| k == s.label)
     });
     let grid = (64 * w).max(240);
     let width = grid + 330;
     let body = (64 * l).max(42 * key.len() as i32);
     let height = body + 170;
     let depth = design.depth;
-    let count = design.cells.len();
+    let count = design.devices;
     let mut svg = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
 <title>Hexwire floor plan, {w} by {l} blocks</title>
