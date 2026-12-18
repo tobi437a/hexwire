@@ -28,7 +28,7 @@ public class Probe {
         var packs = ServerPacksSource.createPackRepository(storage);
         MinecraftServer.spin(thread -> {
             var server = GameTestServer.create(thread, storage, packs, Optional.of("hexwire:clock"), false, 1);
-            Probe probe = new Probe();
+            Probe probe = new Probe(Arrays.asList(args).contains("--stress"));
             server.addTickable(() -> probe.tick(server));
             return server;
         });
@@ -48,7 +48,8 @@ public class Probe {
                 BlockState state = world.getBlockState(pos);
                 if (state.is(Blocks.COMPARATOR)) count++;
                 if (state.is(Blocks.REPEATER)) repeaters++;
-                if (state.is(Blocks.REDSTONE_WIRE)) pads.add(pos);
+                if (state.is(Blocks.REDSTONE_WIRE) && world.getBlockState(pos.below()).is(Blocks.GOLD_BLOCK))
+                    pads.add(pos);
                 if (state.is(Blocks.BARREL)) {
                     BlockState floor = world.getBlockState(pos.below());
                     if (floor.is(Blocks.CONCRETE.blue())) a.add(pos);
@@ -62,6 +63,8 @@ public class Probe {
             }
             if (a.isEmpty() || b.isEmpty() || pads.size() != (name.endsWith("adder") ? 2 : 1))
                 throw new AssertionError("Missing I/O for " + name);
+            if (name.equals("adder") && (a.size()!=1 || b.size()!=1))
+                throw new AssertionError("Expected one shared barrel per input");
             System.out.printf("HEXWIRE %s %dx%d comparators=%d repeaters=%d inputs=%d/%d full barrels=%d pads=%s%n",
                     name,w,l,count,repeaters,a.size(),b.size(),constants,pads);
         }
@@ -77,6 +80,8 @@ public class Probe {
         void drive(ServerLevel world, List<BlockPos> inputs, int value) {
             for (var pos : inputs) {
                 var barrel = (BarrelBlockEntity)world.getBlockEntity(pos);
+                // Changing an unrelated input must not wake a stale circuit.
+                if (AbstractContainerMenu.getRedstoneSignalFromContainer(barrel) == value) continue;
                 int items = value == 0 ? 0 : (value-1)*1728/14 + 1;
                 if (value == 15) items = 1728;
                 for (int i=0; i<27; i++) {
@@ -130,8 +135,65 @@ public class Probe {
             world.setBlockAndUpdate(origin.offset(x,1,2),sub.setValue(ComparatorBlock.FACING,Direction.WEST));
         }
         world.setBlockAndUpdate(origin.offset(3,1,2),sub);
+        world.setBlockAndUpdate(origin.offset(3,0,3),Blocks.GOLD_BLOCK.defaultBlockState());
         world.setBlockAndUpdate(origin.offset(3,1,3),Blocks.REDSTONE_WIRE.defaultBlockState());
         build.scan(world,origin,4,4);
+        return build;
+    }
+
+    // Independent reconstruction of the two-branch method in r/redstone
+    // rvzxjy and 1ubth9x. The published descriptions give the arithmetic,
+    // not these coordinates. Keep the two dust paths electrically isolated.
+    static Build splitAdder(ServerLevel world, BlockPos origin) {
+        Build build = new Build("split_adder");
+        class Board {
+            void put(int x, int z, BlockState state) {
+                var p = origin.offset(x+4,0,z+3);
+                world.setBlockAndUpdate(p,Blocks.SMOOTH_STONE.defaultBlockState());
+                world.setBlockAndUpdate(p.above(),state);
+            }
+            void input(int x, int z, boolean a) {
+                put(x,z,Blocks.BARREL.defaultBlockState());
+                world.setBlockAndUpdate(origin.offset(x+4,0,z+3),
+                    (a ? Blocks.CONCRETE.blue() : Blocks.CONCRETE.orange()).defaultBlockState());
+            }
+            void output(int x, int z) {
+                put(x,z,Blocks.REDSTONE_WIRE.defaultBlockState());
+                world.setBlockAndUpdate(origin.offset(x+4,0,z+3),Blocks.GOLD_BLOCK.defaultBlockState());
+            }
+        }
+        Board b = new Board();
+        var full=Blocks.END_PORTAL_FRAME.defaultBlockState().setValue(EndPortalFrameBlock.HAS_EYE,true);
+        var read=Blocks.COMPARATOR.defaultBlockState();
+        var sub=read.setValue(ComparatorBlock.MODE,ComparatorMode.SUBTRACT);
+        // 15 - max(15-A-B, carry)
+        b.put(-1,-3,full);
+        for (int z=-2; z<=-1; z++) {
+            b.input(-3,z,z==-2);
+            b.put(-2,z,read.setValue(ComparatorBlock.FACING,Direction.WEST));
+            b.put(-1,z,sub.setValue(ComparatorBlock.FACING,Direction.NORTH));
+        }
+        b.put(-2,0,full);
+        b.put(-1,0,sub.setValue(ComparatorBlock.FACING,Direction.WEST));
+        b.output(0,0);
+        // Carry from B - (15-A), also connected to the second side of the final inverter.
+        b.output(-1,1);
+        b.put(-1,2,Blocks.REPEATER.defaultBlockState().setValue(RepeaterBlock.FACING,Direction.SOUTH));
+        b.put(-1,3,sub.setValue(ComparatorBlock.FACING,Direction.SOUTH));
+        b.input(-1,4,false);
+        b.put(-2,3,sub.setValue(ComparatorBlock.FACING,Direction.WEST));
+        b.put(-3,3,full);
+        b.put(-2,4,read.setValue(ComparatorBlock.FACING,Direction.SOUTH));
+        b.input(-2,5,true);
+        // Excess reaches the output through two dust pieces, losing one strength.
+        b.put(1,0,Blocks.REDSTONE_WIRE.defaultBlockState());
+        b.put(2,0,sub.setValue(ComparatorBlock.FACING,Direction.EAST));
+        b.input(3,0,false);
+        b.put(2,-1,sub.setValue(ComparatorBlock.FACING,Direction.NORTH));
+        b.put(2,-2,full);
+        b.put(3,-1,read.setValue(ComparatorBlock.FACING,Direction.EAST));
+        b.input(4,-1,true);
+        build.scan(world,origin.offset(1,0,0),8,9);
         return build;
     }
 
@@ -139,6 +201,30 @@ public class Probe {
     final List<Build> builds = new ArrayList<>();
     final List<Integer> order = new ArrayList<>();
     int time=-60;
+
+    Probe(boolean stress) {
+        for (int i=0;i<256;i++) order.add(i);
+        Collections.shuffle(order,new Random(437));
+        List<Integer> second=new ArrayList<>(order);
+        Collections.shuffle(second,new Random(438));
+        order.addAll(second);
+        if (stress) {
+            // Every transition from a sum of 15 to 16 and back.
+            for (int a=0; a<16; a++) {
+                int below=16*a + (15-a);
+                order.add(below);
+                for (int b=1; b<16; b++) {
+                    order.add(16*b + (16-b));
+                    order.add(below);
+                }
+            }
+            // Sweep one barrel while the other stays constant.
+            for (int fixed=0; fixed<16; fixed++) {
+                for (int x=0; x<16; x++) order.add(16*fixed+x);
+                for (int x=15; x>=0; x--) order.add(16*x+fixed);
+            }
+        }
+    }
 
     void compare(int baseline, int candidate) {
         Build old = builds.get(baseline), current = builds.get(candidate);
@@ -155,12 +241,7 @@ public class Probe {
     void tick(GameTestServer server) {
         var world=server.overworld();
         if (time==-60) {
-            for (int cx=4;cx<=8;cx++) world.setChunkForced(cx,4,true);
-            for (int i=0;i<256;i++) order.add(i);
-            Collections.shuffle(order,new Random(437));
-            List<Integer> second=new ArrayList<>(order);
-            Collections.shuffle(second,new Random(438));
-            order.addAll(second);
+            for (int cx=4;cx<=10;cx++) world.setChunkForced(cx,4,true);
         }
         if (time==-40) {
             builds.add(reference(world,new BlockPos(65,64,65)));
@@ -169,6 +250,10 @@ public class Probe {
                 build.load(world,new BlockPos(64+builds.size()*16,64,64));
                 builds.add(build);
             }
+            builds.add(splitAdder(world,new BlockPos(144,64,64)));
+            Build previous=new Build("v2_adder");
+            previous.load(world,new BlockPos(160,64,64));
+            builds.add(previous);
         }
         if (time>=0) {
             int row=time/WINDOW, elapsed=time%WINDOW;
@@ -194,7 +279,9 @@ public class Probe {
                 compare(0,2);
                 compare(1,2);
                 compare(3,4);
-                try {Files.writeString(Path.of("verified.txt"),"Verified 256 input pairs in two orders per build.");}
+                compare(5,4);
+                compare(6,4);
+                try {Files.writeString(Path.of("verified.txt"),"Verified " + order.size() + " trials per build.");}
                 catch (Exception e) {throw new RuntimeException(e);}
             }
             server.halt(false);

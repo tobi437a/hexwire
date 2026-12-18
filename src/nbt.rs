@@ -94,7 +94,8 @@ fn blocks(block: Block) -> [State; 2] {
             State("barrel", vec![("facing", "up"), ("open", "false")])
         }
         Block::Source(_) => unreachable!("zero wires are eliminated by synthesis"),
-        Block::Pad => State(
+        Block::Solid | Block::Conductor(_) => State("smooth_stone", vec![]),
+        Block::Pad | Block::Wire => State(
             "redstone_wire",
             vec![
                 ("east", "side"),

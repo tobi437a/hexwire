@@ -10,6 +10,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "26.4.1"
 parser = argparse.ArgumentParser()
+parser.add_argument("--stress", action="store_true", help="Also test carry transitions and single-input sweeps")
 parser.add_argument("--minecraft", type=Path, default=Path(os.environ.get("APPDATA", Path.home())) / ".minecraft")
 parser.add_argument("--jdk", type=Path, default=Path(shutil.which("javac") or "javac").resolve().parents[1])
 args = parser.parse_args()
@@ -29,20 +30,22 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
     for name in ("adder", "sat_add"):
         shutil.copyfile(ROOT / "examples" / (name + ".nbt"), data / "structure" / (name + ".nbt"))
         shutil.copyfile(ROOT / "verification/before" / (name + ".nbt"), data / "structure" / ("old_" + name + ".nbt"))
+    shutil.copyfile(ROOT / "verification/before/v2_adder.nbt", data / "structure/v2_adder.nbt")
     (pack / "pack.mcmeta").write_text(json.dumps({"pack": {
         "description": "Hexwire test fixtures", "min_format": 129, "max_format": 129
     }}))
     # Keep the vanilla tick loop running. Only the probe's own assertions determine success.
     (data / "test_instance/clock.json").write_text(json.dumps({
         "type": "minecraft:function", "environment": "minecraft:default", "function": "minecraft:always_pass",
-        "max_ticks": 1, "setup_ticks": 25000, "structure": "minecraft:empty"
+        "max_ticks": 1, "setup_ticks": 75000, "structure": "minecraft:empty"
     }))
     (work / "classpath.args").write_text('-cp "' + ('.' + os.pathsep + cp).replace("\\", "/") + '"')
     subprocess.run([str(bin_dir / "javac"), "-proc:none", "@classpath.args", "-d", ".",
                     str(ROOT / "verification/Probe.java")], cwd=work, check=True)
     with (target / "gametest.log").open("w") as log:
         proc = subprocess.run([str(bin_dir / "java"), "-Xmx1G", "-XX:ActiveProcessorCount=2",
-                               "-Djava.awt.headless=true", "@classpath.args", "Probe"],
+                               "-Djava.awt.headless=true", "@classpath.args", "Probe",
+                               *(["--stress"] if args.stress else [])],
                               cwd=work, stdout=log, stderr=subprocess.STDOUT, timeout=240)
     lines = (target / "gametest.log").read_text(errors="replace").splitlines()
     for line in lines:

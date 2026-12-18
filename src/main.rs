@@ -1,4 +1,5 @@
 mod circuit;
+mod joint;
 mod layout;
 mod nbt;
 mod search;
@@ -37,7 +38,7 @@ fn run() -> Result<(), String> {
             if args.next().is_some() {
                 return Err(HELP.into());
             }
-            println!("Staged adder (sum, carry at strength 15)");
+            println!("Comparator-only adder model (sum, carry at strength 15)");
             (
                 specs::adder(),
                 vec![specs::builtin("wrap")?, specs::builtin("carry")?],
@@ -82,10 +83,16 @@ fn run() -> Result<(), String> {
     println!("{circuit}\nVerified all 256 input pairs.");
     if let Some(path) = path {
         let mut layouts = Vec::new();
-        for (&output, target) in circuit.outputs.iter().zip(&targets) {
-            let layout = layout::Layout::place(&circuit, output)?;
-            layout.check(target)?;
+        if circuit.outputs.len() == 2 {
+            let layout = joint::place(&targets)?;
             layouts.push(layout);
+            println!("Verified a separate dust-based layout with one barrel per input.");
+        } else {
+            for (&output, target) in circuit.outputs.iter().zip(&targets) {
+                let layout = layout::Layout::place(&circuit, output)?;
+                layout.check(target)?;
+                layouts.push(layout);
+            }
         }
         let structure = nbt::structure(&layouts)?;
         let [w, h, l] = structure.size;

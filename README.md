@@ -48,13 +48,34 @@ The default budget is four gates. Use `--max N` for 0 through 6. A budget miss r
 
 For example, 9 + 7 produces sum 0 and carry 15. With 15 + 15 the sum is 14 and carry is 15. Carry uses full signal strength for true.
 
-This is a hexadecimal half adder. It has no carry input. Each of A and B still needs four matching barrels because the router duplicates shared branches. A practical next goal is one physical port per input.
+This is a hexadecimal half adder. It has no carry input. The exported [6 × 6 build](examples/adder.nbt) needs **one barrel for A and one for B**. The printed comparator network is a logic model. For export, a separate [layout search](src/joint.rs) targets the same two truth tables with dust and repeaters available.
+
+The top layer looks like this with north at the top. Arrows point toward the output of each device.
+
+```text
+--  ..  S>  ##  ..  --
+..  S^  C^  15  S>  SUM
+C^  15  ##  --  R^  C^
+##  --  B   S>  ..  ..
+A   ##  C>  S^  Rv  --
+--  --  --  15  OUT --
+```
+
+`S` means subtract, `C` compare, `R` one-tick repeater, `15` full barrel, `##` smooth stone, `..` dust and `--` air. SUM and OUT are dust on gold blocks for the wrapped sum and carry respectively. A is on blue concrete and B on orange. Use smooth stone under the remaining components.
+
+The search starts with a hand-designed output stage. One branch computes how far the total falls short of 15, the other how far it exceeds 15. When the total is 16 or more, the carry suppresses the first branch and a two-piece dust path reduces the excess by one. The solver tries different input orders, turns, buffers and through-block barrel reads. It pairs branches by matching barrel coordinates, rejects interference and checks all 256 inputs. It minimizes comparator plus repeater count, then footprint, then occupied cells within this family of candidates.
 
 ## Headless Minecraft results
 
 The examples use the Java 1.21.1 structure format (DataVersion 3955). The game tested here was **Java Edition 26.4.1**, which loaded those files directly through its template manager. Compatibility with the 1.21.1 game itself remains untested.
 
-I reconstructed the [three-subtractor method published by ReddinX](https://www.minecraftforum.net/forums/minecraft-java-edition/redstone-discussion-and/redstone-creations/2577457-3x3-4-bit-analog-adder) with two barrel readers and one dust output to match the capped adder's interface. Footprints include those connections. The reconstruction uses filled end portal frames for constant signals. The dimensions below describe the measured reconstruction, not the original author's advertised core.
+### Player designs and comparison limits
+
+- **Capped addition** uses [ReddinX's three-subtractor method](https://www.minecraftforum.net/forums/minecraft-java-edition/redstone-discussion-and/redstone-creations/2577457-3x3-4-bit-analog-adder). The test adds two barrel readers and a dust output.
+- **Sum and carry** uses a reconstruction based on [mrcgamer and Cferliga's two branches](https://www.reddit.com/r/redstone/comments/rvzxjy/) and the [compact half adder's dust subtraction and carry masking](https://www.reddit.com/r/redstone/comments/1ubth9x/very_small_hex_half_adder/). I used the corrected formula in mrcgamer's comment. The reference computes excess separately for carry and sum, gives both outputs dust pads and uses three copies of each input. Hexwire shares that calculation and the inputs. The reconstruction uses a comparator side input for masking in place of the described target block.
+- **Outside the benchmark** are [a stackable adder with carry-in](https://www.reddit.com/r/redstone/comments/1ll9jpi/) and the [Logical Redstone Archive's 16-digit carry-cancel adder](https://mattbatwings.github.io/lra/archives/ADD012-Hexadecimal-Carry-Cancel-Adder-hex-cca-16nibbles/). They solve larger problems.
+
+The two references implement published ideas in our own test layouts. All measurements include the input and output connections. The reference layouts use end portal frames with eyes as constant sources. Hexwire uses full barrels or redstone blocks. The numbers describe these specific implementations, so they cannot establish a record against the authors' original builds.
 
 | Build | Footprint | Comparators | Repeaters | Mean game ticks | Longest observed | Errors |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -62,13 +83,17 @@ I reconstructed the [three-subtractor method published by ReddinX](https://www.m
 | Capped, original Hexwire | 4 × 5 | 6 | 0 | 5.941 | 10 | 0/512 |
 | Capped, current Hexwire | 4 × 4 | 5 | 0 | 4.535 | 8 | 0/512 |
 | Sum and carry, original Hexwire | 9 × 16 | 28 | 0 | 14.180 | 18 | 0/512 |
-| Sum and carry, current Hexwire | 7 × 14 | 18 | 2 | 10.297 | 12 | 0/512 |
+| Sum and carry, previous Hexwire | 7 × 14 | 18 | 2 | 10.297 | 12 | 0/512 |
+| Sum and carry, reconstructed reference | 8 × 9 | 11 | 1 | 7.172 | 10 | 0/512 |
+| Sum and carry, current Hexwire | 6 × 6 | 9 | 2 | 8.215 | 10 | 0/512 |
 
-The capped adder tied the reconstruction on all 512 trials. The sum-and-carry build settled sooner than [its original version](verification/before) on 502 trials and tied on 10. There is no human baseline here for sum and carry.
+The capped adder tied the reconstruction in all 512 trials. For sum and carry, Hexwire used half the reference footprint and settled about one game tick later on average. It finished sooner on 70 trials, tied on 141 and took longer on 301. Compared with [the previous 7 × 14 build](verification/before/v2_adder.nbt) it finished sooner on 357, tied on 143 and took longer on 12.
 
 To reproduce, install vanilla Java Edition 26.4.1 through the launcher, JDK 25 and Python 3.11+. Run `python verification/run.py` from the repository. Use `--minecraft PATH` and `--jdk PATH` for custom installation roots. The script runs the installed game code locally in a temporary world under `target`. The console log is written to `target/gametest.log`. No Minecraft binaries are distributed.
 
-The [probe](verification/Probe.java) places all five builds in the same GameTest world, allows 40 ticks to settle and applies the same input pair to all builds within each tick, reversing build order on alternate trials. It verifies barrel levels and reads actual dust power every game tick. Delay is the first tick from which all outputs stay correct for the remainder of a 36-tick window. An unchanged correct output can score zero. The test visits every input pair in two shuffled orders. This samples transitions and does not guarantee glitch-free operation, a worst-case bound across every transition or a sustainable clock rate.
+The [probe](verification/Probe.java) places all seven builds in the same GameTest world, allows 40 ticks to settle and applies the same input pair to all builds within each tick, reversing build order on alternate trials. It verifies barrel levels and reads actual output dust power every game tick. Delay is the first tick from which all outputs stay correct for the remainder of a 36-tick window. An unchanged correct output can score zero. The test visits every input pair in two shuffled orders. This samples transitions and does not guarantee glitch-free operation, a worst-case bound across every transition or a sustainable clock rate.
+
+Run `python verification/run.py --stress` to include transitions between every pair of states summing to 15 and 16 in both directions, plus sweeps that change one input at a time. All seven builds passed all 1,520 trials each. These include the standard 512 trials.
 
 ## Load a structure
 
@@ -77,15 +102,15 @@ The repository includes two gzip-compressed [Java structure files](https://minec
 | File | Size (X × Y × Z) | Outputs |
 | --- | --- | --- |
 | [sat_add.nbt](examples/sat_add.nbt) | 4 × 2 × 4 | saturated sum |
-| [adder.nbt](examples/adder.nbt) | 7 × 2 × 14 | wrapped sum, carry |
+| [adder.nbt](examples/adder.nbt) | 6 × 2 × 6 | wrapped sum, carry |
 
 1. In a Java 26.4.1 test world, put the file under `generated/hexwire/structure/` in the world folder. Java 1.21.1 uses `generated/hexwire/structures/`. Load `hexwire:adder` or `hexwire:sat_add` with a [structure block](https://minecraft.wiki/w/Structure_Block) in Load mode. Use an empty area with clearance on every side. Unoccupied cells in the template leave existing blocks in place.
-2. Set each barrel named **A** on blue concrete to the same fill level. Do the same for **B** on orange concrete. Empty barrels give 0 and full barrels give 15. Leave the barrel named **15** full and the composter at level 1.
+2. Set **A** on blue concrete and **B** on orange concrete. Empty barrels give 0 and full barrels give 15. Leave all barrels named **15** full.
 3. After the circuit settles, inspect the power of the dust on gold blocks. With no rotation the northern output is sum and the southern one is carry. As a smoke test, fill every A and B barrel completely and expect 14 and 15 on the two-output adder.
 
 The exporter substitutes a full barrel where a redstone block would power an adjacent comparator by accident. It also recognizes a three-comparator chain that converts any positive power to 15 and replaces it with a single repeater when fed by another gate.
 
-The planar router works backward from each output. It tries either side port and inserts straight buffers to resolve collisions. It copies shared branches, including input barrels, to avoid analog signal loss. That accounts for the higher physical comparator count. The router can fail within its search budget and requires a comparator at the output. It does not yet route shared inputs, model dust attenuation or optimize 3D placement.
+The general single-output router works backward from its output. It tries either side port and inserts straight buffers to resolve collisions. It can copy shared branches, including input barrels, to avoid signal loss. The router can fail within its search budget and requires a logical comparator at the output. Shared inputs and deliberate dust attenuation are currently specific to the half adder.
 
 ## Implementation and checks
 
@@ -99,4 +124,4 @@ cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-Next steps are shared wiring with explicit signal-loss budgets and distance-aware 3D placement. For performance experiments on a busy machine, build both variants first, warm up, interleave paired runs in alternating AB/BA order on identical inputs and report paired ratios with dispersion. Recheck outputs and search counts before interpreting timing differences.
+Next steps are latency-aware layout scoring, generalizing shared wiring beyond the half adder and exploring 3D placement. For performance experiments on a busy machine, build both variants first, warm up, interleave paired runs in alternating AB/BA order on identical inputs and report paired ratios with dispersion. Recheck outputs and search counts before interpreting timing differences.

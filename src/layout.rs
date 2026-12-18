@@ -1,10 +1,10 @@
 use crate::circuit::{A, B, Circuit, FULL, INPUTS, Id, Mode, ONE, ZERO};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Pos(pub i32, pub i32);
 
 impl Pos {
-    fn step(self, dir: Dir) -> Pos {
+    pub fn step(self, dir: Dir) -> Pos {
         let Pos(x, z) = self;
         match dir {
             Dir::West => Pos(x - 1, z),
@@ -29,7 +29,7 @@ pub enum Dir {
 }
 
 impl Dir {
-    fn sides(self) -> [Dir; 2] {
+    pub fn sides(self) -> [Dir; 2] {
         match self {
             Self::West | Self::East => [Self::North, Self::South],
             Self::North | Self::South => [Self::West, Self::East],
@@ -43,6 +43,9 @@ pub enum Block {
     Repeater(Dir),
     Source(Id),
     FullBarrel,
+    Solid,
+    Conductor(Dir),
+    Wire,
     Pad,
 }
 
@@ -54,7 +57,7 @@ struct Task {
     side: bool,
 }
 
-#[derive(Default, Debug)]
+#[derive(Default, Debug, Clone)]
 pub struct Layout(pub Vec<(Pos, Block)>);
 
 impl Layout {
