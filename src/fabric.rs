@@ -184,6 +184,7 @@ impl Graph {
             }
         }
 
+        let mut fork_for = vec![None; cells.len()];
         // First wire up internal Cell::Merge nodes.
         for (i, &c) in cells.iter().enumerate() {
             if let Cell::Merge(a, b) = c {
@@ -199,12 +200,17 @@ impl Graph {
                         .filter(|p| p.driver == drv || p.merge == Some(drv))
                         .count();
                     if other_uses + pad_uses > 0 {
-                        let fork = graph.nodes.len();
-                        graph.nodes.push(Node::Fork(di));
-                        graph.join(di, fork);
+                        let fork = *fork_for[di].get_or_insert_with(|| {
+                            let f = graph.nodes.len();
+                            graph.nodes.push(Node::Fork(di));
+                            graph.join(di, f);
+                            f
+                        });
                         graph.join(fork, i);
-                        taps[di] = graph.add(Wire);
-                        graph.join(fork, taps[di]);
+                        if other_uses > 0 && taps[di] == di {
+                            taps[di] = graph.add(Wire);
+                            graph.join(fork, taps[di]);
+                        }
                     } else {
                         graph.join(di, i);
                     }
@@ -224,15 +230,25 @@ impl Graph {
                     return None;
                 }
                 let i = driver_id - INPUTS;
-                if pad.merge.is_some() && uses[i] > 0 && taps[i] == i {
+                let other_pad = pads.iter().enumerate().any(|(pj, p)| {
+                    pj != pi && (p.driver == driver_id || p.merge == Some(driver_id))
+                });
+                if let Some(fork) = fork_for[i] {
+                    graph.join(fork, out);
+                    continue;
+                }
+                if pad.merge.is_some() && (uses[i] > 0 || other_pad) && taps[i] == i {
                     // Power two independent dust cells from one strong
                     // block. Only one of them receives the other driver.
                     let fork = graph.nodes.len();
                     graph.nodes.push(Node::Fork(i));
                     graph.join(i, fork);
                     graph.join(fork, out);
-                    taps[i] = graph.add(Wire);
-                    graph.join(fork, taps[i]);
+                    fork_for[i] = Some(fork);
+                    if uses[i] > 0 {
+                        taps[i] = graph.add(Wire);
+                        graph.join(fork, taps[i]);
+                    }
                     continue;
                 }
                 graph.join(i, out);
@@ -382,6 +398,10 @@ pub struct Placer<'a> {
     pub interior: Option<usize>,
     pub input_mode: InputMode,
     pub flow: bool,
+    pub flow_a_only: bool,
+    pub seam_free_a: bool,
+    pub same_edge_inputs: bool,
+    pub same_edge_outputs: bool,
     pub perimeter_inputs: bool,
     pub barrel_c: bool,
     pub rank: RankMode,
@@ -399,6 +419,8 @@ impl<'a> Placer<'a> {
             limits.flow,
             limits.rank,
         );
+        placer.same_edge_inputs = limits.same_edge_inputs;
+        placer.same_edge_outputs = limits.same_edge_outputs;
         if let Some(height) = limits.height {
             placer.spatial = Some(spatial::Search::new(height, targets));
             placer.size = limits.size.unwrap_or(Footprint(48, 48));
@@ -426,6 +448,10 @@ impl<'a> Placer<'a> {
             interior: None,
             input_mode,
             flow,
+            flow_a_only: false,
+            seam_free_a: false,
+            same_edge_inputs: false,
+            same_edge_outputs: false,
             perimeter_inputs: input_mode == InputMode::Wire,
             barrel_c: false,
             rank,
@@ -728,6 +754,47 @@ impl Routing<'_> {
         DIRS.into_iter().find(|&d| check_dir(d))
     }
 
+    fn same_edge_ok(
+        &self,
+        check_inputs: bool,
+        check_outputs: bool,
+        pads: Option<&[Pos]>,
+        bounds: [i32; 4],
+    ) -> bool {
+        let [x, x1, z, z1] = bounds;
+        let on_edge = |p: Pos, edge: Dir| match edge {
+            West => p.0 == x,
+            East => p.0 == x1,
+            North => p.2 == z,
+            South => p.2 == z1,
+        };
+        if check_inputs
+            && !DIRS.into_iter().any(|edge| {
+                self.graph
+                    .input_nodes
+                    .iter()
+                    .all(|&n| self.poses[n].is_none_or(|(p, _)| on_edge(p, edge)))
+            })
+        {
+            return false;
+        }
+        if check_outputs
+            && !DIRS.into_iter().any(|edge| {
+                if let Some(final_pads) = pads {
+                    final_pads.iter().all(|&p| on_edge(p, edge))
+                } else {
+                    self.graph.outputs.iter().enumerate().all(|(idx, &out)| {
+                        self.pads[idx].loss > 0
+                            || self.poses[out].is_none_or(|(p, _)| on_edge(p, edge))
+                    })
+                }
+            })
+        {
+            return false;
+        }
+        true
+    }
+
     fn walk(&mut self, i: usize, bounds: [i32; 4], long_turns: u8, best: &mut Placer) {
         if *self.fuel == 0 {
             return;
@@ -767,6 +834,12 @@ impl Routing<'_> {
             }
         }
         if best.flow && self.flow_dir(None, x, z, w, h).is_none() {
+            return;
+        }
+        if !best.flow
+            && (best.same_edge_inputs || best.same_edge_outputs)
+            && !self.same_edge_ok(best.same_edge_inputs, best.same_edge_outputs, None, bounds)
+        {
             return;
         }
         let Some(&e) = self.graph.edges.get(i) else {
@@ -1028,6 +1101,17 @@ impl Routing<'_> {
                     a != x && a != x + w - 1 && b != z && b != z + h - 1
                 }))
             || !self.isolated()
+        {
+            return;
+        }
+        if !best.flow
+            && (best.same_edge_inputs || best.same_edge_outputs)
+            && !self.same_edge_ok(
+                best.same_edge_inputs,
+                best.same_edge_outputs,
+                Some(pads),
+                [x, x + w - 1, z, z + h - 1],
+            )
         {
             return;
         }

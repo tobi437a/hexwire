@@ -27,8 +27,8 @@ cargo run --release -- design full-carry --3d --inputs wire --max 7 --nbt wire_f
 cargo run --release -- design wrap carry --fast --svg fast_adder.svg --nbt fast_adder.nbt
 cargo run --release -- design wrap-sub borrow --compact --svg subtractor.svg --nbt subtractor.nbt
 cargo run --release -- design sat-add --inputs wire --flow --svg wire_sat_add.svg --nbt wire_sat_add.nbt
-cargo run --release -- design full-sum full-carry --svg full_adder.svg --nbt full_adder.nbt
-cargo run --release -- design full-diff full-borrow --svg full_subtractor.svg --nbt full_subtractor.nbt
+cargo run --release -- design full-sum full-carry --3d --inputs wire --flow --svg flow_full_adder.svg --nbt flow_full_adder.nbt
+cargo run --release -- design full-diff full-borrow --3d --svg stack_full_subtractor.svg --nbt stack_full_subtractor.nbt
 cargo run --release -- design --table examples/borrow.hex --table examples/tolerance.hex --max 6 --depth 3 --size 4x7
 ```
 
@@ -62,7 +62,7 @@ cargo run --release -- design --table examples/borrow.hex --table examples/toler
 ## How synthesis and verification work
 
 1. **Bit-parallel search ([`search.rs`](../src/search.rs), [`design.rs`](../src/design.rs)):** Packs 256 rows (4 words) or 512 rows (8 words) into four bit planes. Evaluates subtraction, comparison, repeaters, dual-side masking, internal straight-dust attenuation, and dust merges in parallel.
-2. **Staged & two-stage synthesis ([`stages.rs`](../src/stages.rs), [`compose.rs`](../src/compose.rs)):** Two-output problems with a binary `0/15` flag split into flag-off/flag-on branches (up to 4 devices each) with common-subexpression sharing. Single-output 3-input flags (`full-carry`, `full-borrow`) synthesize disjoint half-masks merged onto one pad. Carry/borrow-in arithmetic (`full-sum full-carry`, `full-diff full-borrow`) decomposes into a 2-input half stage coupled into a 5 × 5 decrement stage (complementing `15 − S1` for addition) with a perimeter one-way flag OR bridge.
+2. **Staged & two-stage synthesis ([`stages.rs`](../src/stages.rs), [`compose.rs`](../src/compose.rs)):** Two-output problems with a binary `0/15` flag split into flag-off/flag-on branches (up to 4 devices each) with common-subexpression sharing. Single-output 3-input flags (`full-carry`, `full-borrow`) synthesize disjoint half-masks merged onto one pad. Carry/borrow-in arithmetic (`full-sum full-carry`, `full-diff full-borrow`) decomposes into a 2-input half stage coupled into a decrement stage (in 3D, Stage 1 synthesizes `15 − S1` directly for addition to skip the intermediate inverter) plus a 2D or 3D one-way flag OR bridge, optional wire `C` bus, and `--flow` West→East port routing.
 3. **Planar routing & tick simulation ([`fabric.rs`](../src/fabric.rs), [`settled.rs`](../src/settled.rs)):** Places shared inputs, strongly powered stone forks (preventing merge backfeed), and turns on an `O(1)` grid. Independently verifies all 256/512 settled states, rejects feedback loops and multi-driver conflicts, and runs a bit-parallel 512-transition tick simulator modeling same-tick diode cascades.
 
 ### 3D layouts
@@ -84,8 +84,8 @@ Run `cargo run --locked -- probes-3d target/probes` to export the ten fixed stru
 
 ### Limits
 
-- Spatial placement uses a bounded set of routes and up to five million move attempts per placer, divided into smaller passes per graph. A failed search does not prove impossibility. The two-stage carry/borrow composer still builds planar circuits when they fit. There is no global optimality proof.
-- Wire input stones and external output pads must sit on the horizontal perimeter. Stacking enables wire `abs`, `full-carry` and `full-borrow`. For a [six-device wire half subtractor](../examples/wire_subtractor.svg) try `design wrap-sub borrow --3d --inputs wire --internal-flag --max 6`. The physical verifier covers feed-forward circuits and rejects active feedback and repeater locking.
+- Spatial placement uses a bounded set of routes and up to five million move attempts per placer, divided into smaller passes per graph. A failed search does not prove impossibility; there is no global optimality proof. Wire-input 3-input full adders/subtractors require `--3d` because the wire-driven Stage 2 decrement graph is non-planar.
+- Wire input stones and external output pads must sit on the horizontal perimeter. Stacking enables wire `abs`, `full-carry`, `full-borrow`, and 3D wire/flow full adders and subtractors (e.g. [flow full adder](../examples/flow_full_adder.svg), [wire half subtractor](../examples/wire_subtractor.svg)). The physical verifier covers feed-forward circuits and rejects active feedback and repeater locking.
 - The tick simulator approximates vanilla `LevelTicks` closely but does not model every block-update tie-break; always verify timing in Minecraft.
 
 ## Tests

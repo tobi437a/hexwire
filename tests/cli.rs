@@ -165,6 +165,49 @@ fn exported_structures_match_examples() {
             ][..],
             "wire_subtractor",
         ),
+        (
+            &["design", "full-sum", "full-carry", "--3d"][..],
+            "stack_full_adder",
+        ),
+        (
+            &[
+                "design",
+                "full-sum",
+                "full-carry",
+                "--3d",
+                "--inputs",
+                "wire",
+            ][..],
+            "wire_full_adder",
+        ),
+        (
+            &[
+                "design",
+                "full-sum",
+                "full-carry",
+                "--3d",
+                "--inputs",
+                "wire",
+                "--flow",
+            ][..],
+            "flow_full_adder",
+        ),
+        (
+            &["design", "full-diff", "full-borrow", "--3d"][..],
+            "stack_full_subtractor",
+        ),
+        (
+            &[
+                "design",
+                "full-diff",
+                "full-borrow",
+                "--3d",
+                "--inputs",
+                "wire",
+                "--flow",
+            ][..],
+            "wire_full_subtractor",
+        ),
     ] {
         let path = std::env::temp_dir().join(format!("hexwire-{name}-{}.nbt", std::process::id()));
         let mut command = cli();
@@ -188,6 +231,11 @@ fn exported_structures_match_examples() {
                     | "wire_full_carry"
                     | "spatial_adder"
                     | "wire_subtractor"
+                    | "stack_full_adder"
+                    | "wire_full_adder"
+                    | "flow_full_adder"
+                    | "stack_full_subtractor"
+                    | "wire_full_subtractor"
             );
         if with_svg {
             command.arg("--svg").arg(&svg);

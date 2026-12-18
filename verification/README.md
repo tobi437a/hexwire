@@ -10,7 +10,7 @@ The runner uses JDK 25 and Python 3.11+ with a temporary world under `target/` a
 - **Half adder reference (`8 × 9`, 11 cmp, 1 rep, 7.172/10):** Reconstruction of [mrcgamer and Cferliga's two-branch method](https://www.reddit.com/r/redstone/comments/rvzxjy/) and [dust-subtracted masking](https://www.reddit.com/r/redstone/comments/1ubth9x/very_small_hex_half_adder/), using three barrels per input and end portal frames for strength 15.
 - **Outside benchmark:** [Stackable carry-in adders](https://www.reddit.com/r/redstone/comments/1ll9jpi/) and the [LRA 16-digit carry-cancel adder](https://mattbatwings.github.io/lra/archives/ADD012-Hexadecimal-Carry-Cancel-Adder-hex-cca-16nibbles/) target multi-digit 3D/tiled buses.
 
-Original player builds may differ from our reconstructions. All 52 benchmark configurations passed both **512 standard** and **2,016 stress** trials (`0` errors each).
+Original player builds may differ from our reconstructions. All 57 benchmark configurations passed both **512 standard** and **2,016 stress** trials (`0` errors each).
 
 ## Standard results (512 trials, game ticks)
 
@@ -54,47 +54,30 @@ Original player builds may differ from our reconstructions. All 52 benchmark con
 | [wire_full_carry](../examples/wire_full_carry.svg) | 5 × 4 × 4 | 5 / 2 | 3.391 / 8 | 3.450 | 90 / 0 vs barrel full_carry |
 | [wire_subtractor](../examples/wire_subtractor.svg) (internal borrow) | 4 × 3 × 6 | 5 / 1 | 5.293 / 6 | 5.223 | 84 / 114 vs barrel compact_subtractor |
 | [spatial_adder](../examples/spatial_adder.svg) | 6 × 2 × 7 | 7 / 2 | 6.945 / 10 | 7.305 | 253 / 130 vs adder |
+| [stack_full_adder](../examples/stack_full_adder.svg) | 11 × 3 × 9 | 14 / 6 | 14.320 / 20 | 14.047 | 211 / 13 vs full_adder |
+| [wire_full_adder](../examples/wire_full_adder.svg) | 10 × 3 × 10 | 14 / 5 | 13.504 / 20 | 13.438 | 382 / 73 vs full_adder |
+| [flow_full_adder](../examples/flow_full_adder.svg) (`--flow`) | 10 × 4 × 12 | 14 / 7 | 13.211 / 18 | 13.269 | 407 / 77 vs full_adder |
+| [stack_full_subtractor](../examples/stack_full_subtractor.svg) | 11 × 3 × 8 | 12 / 6 | 9.453 / 16 | 9.401 | 406 / 0 vs full_subtractor |
+| [wire_full_subtractor](../examples/wire_full_subtractor.svg) (`--flow`) | 8 × 4 × 11 | 12 / 7 | 12.102 / 16 | 12.047 | 64 / 180 vs full_subtractor |
 
-All seven standard means and peaks matched Rust. Stacked barrel max and abs tied their baselines on every stress trial. The wire comparisons change the input interface. The half adder stayed flat and took six extra floor cells, winning 998 and losing 698 stress trials. [CLI tests](../tests/cli.rs) reproduce all seven exports.
+All seven single-stage spatial means/peaks matched Rust; composed 3D builds differed by 0.16–0.46 mean ticks from Rust estimates due to same-priority update order, while all peak ticks matched. `flow_full_adder` also beat `wire_full_adder` on 114/512 trials (40 slower; 425/238 in stress) and cut peak delay from 20 to 18; `wire_full_subtractor` trades +1.06 mean ticks for West→East wire-bus I/O in 15% less floor. [CLI tests](../tests/cli.rs) reproduce all exports.
 
 ## Key paired A/B comparisons
 
-- **`min` vs `v1_min` (`4 × 4` vs `4 × 3`, both 4 cmp):** Tick-aware ranking cuts mean delay from 4.688 to 3.777 (faster on 328/512 vs 153 slower; stress 1,235 faster vs 430 slower), trading 4 extra floor cells. Also beats 3-comparator duplicated-barrel `old_min` (4.402) on 321/512.
-- **`fast_adder` vs `adder` and `reference_adder`:** Adding 1 comparator in the same 6 × 6 footprint cuts mean delay from 7.781 to 7.457 (faster on 253/512 vs 207 slower; stress 910 vs 752). Versus 8 × 9 `reference_adder` (7.172, 3 barrels/input), `fast_adder` is faster on 141/512 and slower on 202/512 while using half the floor area.
-- **`fast_carry` vs `carry` (both `4 × 3`):** Adding 1 comparator lowers standard mean from 3.680 to 3.336 (140 faster, 133 slower), though stress mean is slightly higher (3.297 vs 3.260).
-- Direct diode priority now puts the B reader next to the half subtractor. At the same 7 × 4 and 8 devices it cuts mean delay from 5.621 to 5.113. It beats [the previous layout](before/v1_shallow_subtractor.nbt) on 114/512 trials, loses none and ties the compact variant on all 512.
-- The 13 × 8 full subtractor uses this stage and improves from 11.422 to 11.039 ticks with the same 19 devices. Against [its predecessor](before/v1_full_subtractor.nbt) it wins 116 trials and loses 33 (424 wins and 116 losses in stress). Rust estimated 10.977 ticks for this planar build. Later same-priority update order remains approximate.
-- Wire carry uses 4 × 4 and ties the [3 × 6 layout](before/v2_wire_carry.nbt) on all 512 standard trials. Compared with [the first 4 × 4 layout](before/v1_wire_carry.nbt), separating the second comparator from the repeater cuts mean delay from 3.008 to 2.320 ticks (102 wins, no losses).
-- **Wire vs barrel builds:** `wire_sat_add` beats `sat_add` on 360/512 (0 slower); `wire_split_add` beats `split_add` on 493/512 (0 slower); `wire_min` beats `min` on 21/512 (0 slower) and cuts peak from 6 to 4 ticks; `wire_sort` beats `sort` on 157/512 vs 74 slower.
-- **Earlier baselines:** `sort` beats `v1_sort` (4/512, 0 slower); `abs` cuts 1 comparator vs `v1_abs` (5 × 5 vs 4 × 4, exact tie on all 512/2,016 trials); `sat_add` ties `reference` in stress (3.188) and edges it in standard (4.531 vs 4.535, 60 faster vs 59 slower) in 1 fewer cell.
+- **`min`, `fast_adder`, `fast_carry`:** Tick-aware `min` (`4 × 4`) cuts mean delay vs `v1_min` (`4 × 3`) from 4.688 to 3.777 (328/153; beats `old_min` 4.402 on 321/512). `fast_adder` (`6 × 6`, 12 dev) cuts `adder` 7.781→7.457 (253/207) and vs `reference_adder` (7.172, `8 × 9`) wins 141/512 vs 202 slower in half the area. `fast_carry` lowers standard mean 3.680→3.336 (140/133; stress 3.297 vs 3.260).
+- **Subtractors & wire carry:** Direct diode priority cuts `shallow_subtractor` 5.621→5.113 (114/0 vs `v1_shallow_subtractor`, ties `compact_subtractor`) and `full_subtractor` 11.422→11.039 (116/33 vs `v1_full_subtractor`). `wire_carry` (`4 × 4`) ties `v2_wire_carry` (`3 × 6`) and cuts `v1_wire_carry` 3.008→2.320 (102/0).
+- **2D wire vs barrel & earlier baselines:** `wire_sat_add` beats `sat_add` 360/0; `wire_split_add` beats `split_add` 493/0; `wire_min` beats `min` 21/0 (peak 6→4); `wire_sort` beats `sort` 157/74; `sort` beats `v1_sort` 4/0; `abs` cuts 1 cmp vs `v1_abs` (exact tie); `sat_add` ties `reference` in stress (3.188) and edges it in standard (4.531 vs 4.535, 60/59).
 
 ## Reproduce
 
 ```sh
-python verification/run.py
-python verification/run.py --stress
-python verification/run.py --3d
-python verification/run.py --3d --stress
+python verification/run.py            # 57 builds, 512 standard trials (add --stress for 2,016)
+python verification/run.py --3d       # 10 mechanics trace probes (add --stress for 4,644,864 readings)
 python verification/run.py --check target/custom.nbt examples/borrow.hex examples/tolerance.hex
 ```
 
-The probe drives all 52 builds in the same ticks (reversing update order on alternating trials) over 36-tick windows. Two-input builds run 512 standard (2 shuffled passes of 256) and 2,016 stress trials (carry/borrow boundary flips and single-input sweeps). Three-input builds run all 512 `(A, B, C)` states in standard and 2,016 trials in stress (2 full passes plus `C` toggles at carry/borrow boundaries). `--check` accepts 256- or 512-digit `.hex` tables.
+The probe drives all 57 builds in the same ticks (alternating drive order) over 36-tick windows: 2-input builds run 512 standard (2 shuffled passes) and 2,016 stress trials; 3-input builds run all 512 `(A, B, C)` states in standard and 2,016 in stress (including `C` toggles at carry/borrow boundaries).
 
 ## 3D signal traces
 
-The separate `--3d` runs also require Rust. They export the layouts from [probes.rs](../src/probes.rs) into a temporary datapack and run them side by side in vanilla Java 26.4.1.
-
-| Fixtures | What they exercise |
-| --- | --- |
-| stairs, glass_step | Two driven ends, attenuation and one-way ascent |
-| cut_step, glass_ceiling | Conductive and transparent blocks above the lower dust |
-| strong_fork | One powered block feeding dust above and below, then a repeater |
-| weak_tap | Dust on stone feeding a subtractor while lower dust stays off |
-| side_turn | Dust turns toward a comparator side and stops powering stone straight ahead |
-| wire_subtractor | Same-tick input order through dust and weak stone, including two external reader ticks |
-| read_through | Barrel override through stone, including a change to strength 15 from above |
-| crossover | Independent crossing buses with two blocks of vertical separation and binary C |
-
-Rust checks independent pad formulas on all 256 or 512 input states. The server scans every layer and records positions, dust arms and all 64 dust, comparator and repeater strengths. Rust replays the actual transitions in batches of 512, carrying the previous row across batches. It checks every game tick, including odd ticks and the remainder of each 36-tick window after settling. Missing signals, wrong shapes, truncated traces or any differing sample fail the run.
-
-All ten passed with **0 discrepancies** across 1,179,648 standard readings and 4,644,864 stress readings. Stress includes the standard trials. This result covers the tested structures, drive order and transitions. Other update orders and arbitrary layouts still need in-game checks.
+`--3d` exports [probes.rs](../src/probes.rs) into a temporary datapack, records all 64 dust/diode strengths and dust arms every tick in vanilla Java 26.4.1, and replays them in Rust. Fixtures: `stairs`, `glass_step`, `cut_step`, `glass_ceiling`, `strong_fork`, `weak_tap`, `side_turn`, `wire_subtractor`, `read_through`, `crossover`. All ten passed with **0 discrepancies** across 1,179,648 standard and 4,644,864 stress readings; other update orders and arbitrary layouts still need in-game checks.

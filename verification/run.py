@@ -57,14 +57,17 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
                      "full_carry.nbt", "full_borrow.nbt", "wire_sat_add.nbt", "wire_split_add.nbt",
                      "wire_sort.nbt", "wire_min.nbt", "wire_carry.nbt",
                      "stack_max.nbt", "stack_abs.nbt", "wire_abs.nbt",
-                     "wire_full_borrow.nbt", "wire_full_carry.nbt", "spatial_adder.nbt", "wire_subtractor.nbt"):
+                     "wire_full_borrow.nbt", "wire_full_carry.nbt", "spatial_adder.nbt", "wire_subtractor.nbt",
+                     "stack_full_adder.nbt", "wire_full_adder.nbt", "flow_full_adder.nbt",
+                     "stack_full_subtractor.nbt", "wire_full_subtractor.nbt"):
             shutil.copyfile(ROOT / "examples" / name, data / "structure" / name)
         if tables:
             shutil.copyfile(args.check[0], data / "structure/custom.nbt")
             (work / "custom.hex").write_text("\n".join(tables), encoding="ascii")
         for name in ("v2_adder.nbt", "v3_adder.nbt", "v4_adder.nbt", "v2_sat_add.nbt", "v1_split_add.nbt",
                      "v1_abs.nbt", "v1_sort.nbt", "v1_min.nbt",
-                     "v1_shallow_subtractor.nbt", "v1_full_subtractor.nbt", "v1_wire_carry.nbt", "v2_wire_carry.nbt"):
+                     "v1_shallow_subtractor.nbt", "v1_full_subtractor.nbt",
+                     "v1_wire_carry.nbt", "v2_wire_carry.nbt"):
             shutil.copyfile(ROOT / "verification/before" / name, data / "structure" / name)
     (pack / "pack.mcmeta").write_text(json.dumps({"pack": {
         "description": "Hexwire test fixtures", "min_format": 129, "max_format": 129

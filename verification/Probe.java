@@ -204,8 +204,10 @@ public class Probe {
                     first == Math.floorMod(x-y,16) && read(world,1) == (x<y?15:0);
                 case "full_carry", "wire_full_carry" -> first == (sum>=16?15:0);
                 case "full_borrow", "wire_full_borrow" -> first == (x < y + cin ? 15 : 0);
-                case "full_adder" -> first == sum%16 && read(world,1) == (sum>=16?15:0);
-                case "full_subtractor", "v1_full_subtractor" -> first == Math.floorMod(x-y-cin,16) && read(world,1) == (x < y + cin ? 15 : 0);
+                case "full_adder", "stack_full_adder", "wire_full_adder", "flow_full_adder" ->
+                    first == sum%16 && read(world,1) == (sum>=16?15:0);
+                case "full_subtractor", "v1_full_subtractor", "stack_full_subtractor", "wire_full_subtractor" ->
+                    first == Math.floorMod(x-y-cin,16) && read(world,1) == (x < y + cin ? 15 : 0);
                 case "custom" -> {
                     int row = tables.get(0).length() == 512 ? idx : 16*x + y;
                     yield first == Character.digit(tables.get(0).charAt(row),16)
@@ -407,6 +409,7 @@ public class Probe {
                 world.setChunkForced(cx,12,true);
                 world.setChunkForced(cx,13,true);
                 if (cx<=11) world.setChunkForced(cx,15,true);
+                if (cx<=13) { world.setChunkForced(cx,17,true); world.setChunkForced(cx,18,true); }
                 if (cx>=8) world.setChunkForced(cx,8,true);
             }
             if (Files.exists(Path.of("custom.hex")))
@@ -463,14 +466,17 @@ public class Probe {
             int[][] extraPos = {
                 {64,160}, {96,160}, {128,160}, {144,160}, {160,160}, {176,160}, {192,160},
                 {68,196}, {88,196}, {108,196}, {128,196}, {148,196}, {168,196}, {188,196}, {212,196},
-                {68,244}, {84,244}, {100,244}, {116,244}, {132,244}, {148,244}, {164,244}, {180,244}
+                {68,244}, {84,244}, {100,244}, {116,244}, {132,244}, {148,244}, {164,244}, {180,244},
+                {68,276}, {92,276}, {116,276}, {140,276}, {164,276}
             };
             String[] extraIds = {
                 "full_adder", "full_subtractor", "full_carry", "full_borrow",
                 "fast_adder", "v1_min", "fast_carry",
                 "wire_sat_add", "wire_split_add", "wire_sort", "wire_min", "wire_carry",
                 "v1_shallow_subtractor", "v1_full_subtractor", "v1_wire_carry",
-                "stack_max", "stack_abs", "wire_abs", "wire_full_borrow", "wire_full_carry", "spatial_adder", "wire_subtractor", "v2_wire_carry"
+                "stack_max", "stack_abs", "wire_abs", "wire_full_borrow", "wire_full_carry", "spatial_adder", "wire_subtractor", "v2_wire_carry",
+                "stack_full_adder", "wire_full_adder", "flow_full_adder",
+                "stack_full_subtractor", "wire_full_subtractor"
             };
             for (int idx = 0; idx < extraIds.length; idx++) {
                 String id = extraIds[idx];
@@ -523,7 +529,13 @@ public class Probe {
                 compare("subtractor","shallow_subtractor");
                 compare("compact_subtractor","shallow_subtractor");
                 compare("v1_shallow_subtractor","shallow_subtractor");
+                compare("full_adder","stack_full_adder");
+                compare("full_adder","wire_full_adder");
+                compare("full_adder","flow_full_adder");
+                compare("wire_full_adder","flow_full_adder");
                 compare("v1_full_subtractor","full_subtractor");
+                compare("full_subtractor","stack_full_subtractor");
+                compare("full_subtractor","wire_full_subtractor");
                 compare("v1_wire_carry","wire_carry");
                 compare("v2_wire_carry","wire_carry");
                 compare("max","stack_max");

@@ -143,6 +143,8 @@ pub struct Constraints {
     pub internal_flag: bool,
     pub inputs: InputMode,
     pub flow: bool,
+    pub(crate) same_edge_inputs: bool,
+    pub(crate) same_edge_outputs: bool,
     pub rank: RankMode,
 }
 
@@ -156,6 +158,8 @@ impl Default for Constraints {
             internal_flag: false,
             inputs: InputMode::Barrel,
             flow: false,
+            same_edge_inputs: false,
+            same_edge_outputs: false,
             rank: RankMode::Latency,
         }
     }
@@ -465,7 +469,6 @@ fn search_width<const W: usize>(
         let branch_cap = if inputs == InputMode::Wire { 3 } else { 4 };
         for flag in 0..2 {
             if W == 8
-                && !constraints.flow
                 && let Some(winner) =
                     crate::compose::compose_carry_stage(targets, flag, constraints)
             {
@@ -535,7 +538,8 @@ impl std::fmt::Display for Design {
             grid.as_ref().map_or(self.layout.0.len(), |g| g.cells.len())
         )?;
         if self.cells.is_empty() {
-            writeln!(f, "  (composed two-stage 2D layout)")?;
+            let kind = if grid.is_some() { "3D" } else { "2D" };
+            writeln!(f, "  (composed two-stage {kind} layout)")?;
         }
         for (i, &cell) in self.cells.iter().enumerate() {
             write!(f, "  {} = ", name(INPUTS + i))?;

@@ -44,6 +44,8 @@ pub(crate) struct Search {
     best: Score,
     floor: Timing,
     remaining: usize,
+    last_devs: usize,
+    pub(crate) pass_scale: usize,
 }
 
 impl Search {
@@ -64,11 +66,17 @@ impl Search {
             best: [u32::MAX; 6],
             floor,
             remaining: 5_000_000,
+            last_devs: 0,
+            pass_scale: 1,
         }
     }
 
     pub fn offer(&mut self, placer: &mut Placer, cells: &[Cell], pads: &[Output], depth: usize) {
         let devices = cells.iter().filter(|c| c.is_device()).count();
+        if placer.best.is_none() && devices > self.last_devs {
+            self.remaining = 5_000_000 * self.pass_scale;
+            self.last_devs = devices;
+        }
         if self.remaining == 0
             || score(placer.rank, devices, self.floor, 1, 2, devices) >= self.best
         {
@@ -117,12 +125,13 @@ impl Search {
             // Iterative deepening keeps a failed planar prefix from spending
             // the entire budget on one vertical detour. Count layer changes,
             // not layers: a bridge needs both an ascent and a descent.
+            let scale = router.space.pass_scale;
             for (changes, allowance) in [
-                (0, 12_000),
-                (1, 24_000),
-                (2, 60_000),
-                (3, 60_000),
-                (4, 60_000),
+                (0, 12_000 * scale),
+                (1, 24_000 * scale),
+                (2, 60_000 * scale),
+                (3, 60_000 * scale),
+                (4, 60_000 * scale),
             ] {
                 if router.space.remaining == 0 || (changes > 0 && router.space.height == 2) {
                     break;
@@ -462,19 +471,79 @@ impl Router<'_, '_> {
         {
             return false;
         }
+        let on = |i: usize, edge| {
+            self.poses[i].is_none_or(|(p, _)| match edge {
+                West => p.0 == bounds.lo.0,
+                East => p.0 == bounds.hi.0,
+                North => p.2 == bounds.lo.2,
+                South => p.2 == bounds.hi.2,
+            })
+        };
         if self.placer.flow {
             return DIRS.into_iter().any(|d| {
-                let on = |i: usize, edge| {
-                    self.poses[i].is_none_or(|(p, _)| match edge {
-                        West => p.0 == bounds.lo.0,
-                        East => p.0 == bounds.hi.0,
-                        North => p.2 == bounds.lo.2,
-                        South => p.2 == bounds.hi.2,
+                let inputs_ok = if self.placer.flow_a_only {
+                    self.graph.input_nodes.iter().all(|&i| {
+                        !matches!(
+                            self.graph.nodes[i],
+                            Node::Passive(InputWire(crate::circuit::A))
+                        ) || on(i, d)
                     })
+                } else {
+                    self.graph.input_nodes.iter().all(|&i| on(i, d))
                 };
-                self.graph.input_nodes.iter().all(|&i| on(i, d))
-                    && self.graph.outputs.iter().all(|&i| on(i, d.opposite()))
+                let outputs_ok = if self.placer.flow_a_only {
+                    on(self.graph.outputs[0], d.opposite())
+                } else {
+                    self.graph.outputs.iter().all(|&i| on(i, d.opposite()))
+                };
+                inputs_ok && outputs_ok
             });
+        }
+        if self.placer.seam_free_a {
+            // Require InputWire(A) on some edge where O1 does not share that edge
+            // exclusively, so Stage 1's seam never buries Stage 2's value output.
+            let a_pose = self.graph.input_nodes.iter().find_map(|&i| {
+                matches!(
+                    self.graph.nodes[i],
+                    Node::Passive(InputWire(crate::circuit::A))
+                )
+                .then(|| self.poses[i])
+                .flatten()
+            });
+            if let Some((a, _)) = a_pose {
+                let o1 = self.graph.outputs[0];
+                let ok = DIRS.into_iter().any(|d| {
+                    let a_on = match d {
+                        West => a.0 == bounds.lo.0,
+                        East => a.0 == bounds.hi.0,
+                        North => a.2 == bounds.lo.2,
+                        South => a.2 == bounds.hi.2,
+                    };
+                    a_on && self.poses[o1].is_none_or(|(p, _)| match d {
+                        West => p.0 > a.0 || p.2 == bounds.lo.2 || p.2 == bounds.hi.2,
+                        East => p.0 < a.0 || p.2 == bounds.lo.2 || p.2 == bounds.hi.2,
+                        North => p.2 > a.2 || p.0 == bounds.lo.0 || p.0 == bounds.hi.0,
+                        South => p.2 < a.2 || p.0 == bounds.lo.0 || p.0 == bounds.hi.0,
+                    })
+                });
+                if !ok {
+                    return false;
+                }
+            }
+        }
+        if self.placer.same_edge_inputs
+            && !DIRS
+                .into_iter()
+                .any(|d| self.graph.input_nodes.iter().all(|&i| on(i, d)))
+        {
+            return false;
+        }
+        if self.placer.same_edge_outputs
+            && !DIRS
+                .into_iter()
+                .any(|d| self.graph.outputs.iter().all(|&i| on(i, d)))
+        {
+            return false;
         }
         true
     }
@@ -542,8 +611,23 @@ impl Router<'_, '_> {
             .graph
             .input_nodes
             .iter()
+            .filter(|&&i| {
+                !self.placer.flow_a_only
+                    || matches!(
+                        self.graph.nodes[i],
+                        Node::Passive(InputWire(crate::circuit::A))
+                    )
+            })
             .map(|&i| self.poses[i].unwrap().0)
             .collect();
+        let a_pos = self.graph.input_nodes.iter().find_map(|&i| {
+            matches!(
+                self.graph.nodes[i],
+                Node::Passive(InputWire(crate::circuit::A))
+            )
+            .then(|| self.poses[i].unwrap().0)
+        });
+        let mut a_pos = a_pos;
         // Restore the orientation required by footprint, flow and row-major
         // pad order only at the leaf. The root was fixed facing west.
         let mut lo = bounds.lo;
@@ -554,7 +638,19 @@ impl Router<'_, '_> {
                 && (!self.placer.flow
                     || (hi.0 > lo.0
                         && inputs.iter().all(|p| p.0 == lo.0)
-                        && pads.iter().all(|p| p.0 == hi.0)))
+                        && if self.placer.flow_a_only {
+                            pads[0].0 == hi.0
+                        } else {
+                            pads.iter().all(|p| p.0 == hi.0)
+                        }))
+                && (!self.placer.seam_free_a
+                    || a_pos.is_some_and(|a| {
+                        a.0 == lo.0 && (pads[0].0 > lo.0 || pads[0].2 == lo.2 || pads[0].2 == hi.2)
+                    }))
+                && (!self.placer.same_edge_inputs || inputs.iter().all(|p| p.0 == lo.0))
+                && (!self.placer.same_edge_outputs
+                    || self.placer.flow
+                    || pads.iter().all(|p| p.0 == hi.0))
             {
                 let ordered = |flip: bool| {
                     pads.windows(2).all(|pair| {
@@ -582,6 +678,9 @@ impl Router<'_, '_> {
             (lo, hi) = (Pos(-hi.2, lo.1, lo.0), Pos(-lo.2, hi.1, hi.0));
             for p in inputs.iter_mut().chain(&mut pads) {
                 *p = p.rotate();
+            }
+            if let Some(a) = &mut a_pos {
+                *a = a.rotate();
             }
         };
         let mut layout = self.board.layout.clone();

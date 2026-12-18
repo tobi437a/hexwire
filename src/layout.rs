@@ -17,8 +17,8 @@ impl Pos {
         }
     }
 
-    pub fn offset(self, dx: i32, dz: i32) -> Self {
-        Self(self.0 + dx, self.1, self.2 + dz)
+    pub fn offset(self, dx: i32, dy: i32, dz: i32) -> Self {
+        Self(self.0 + dx, self.1 + dy, self.2 + dz)
     }
 
     pub fn above(self) -> Self {

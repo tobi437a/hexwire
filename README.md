@@ -6,7 +6,7 @@ Hexwire synthesizes planar and 3D analog redstone circuits for Minecraft Java Ed
 cargo run --release -- design max --3d --compact --max 2 --svg stack_max.svg --nbt stack_max.nbt
 cargo run --release -- design abs --3d --inputs wire --max 4 --svg wire_abs.svg --nbt wire_abs.nbt
 cargo run --release -- design sat-add --inputs wire --flow --svg wire_sat_add.svg --nbt wire_sat_add.nbt
-cargo run --release -- design full-sum full-carry --svg full_adder.svg --nbt full_adder.nbt
+cargo run --release -- design full-sum full-carry --3d --inputs wire --flow --svg flow_full_adder.svg --nbt flow_full_adder.nbt
 ```
 
 ![Four layers of the 3 × 4 × 1 maximum circuit, including supports](examples/stack_max.svg)
@@ -37,12 +37,17 @@ Outputs sit on the perimeter unless `--internal-flag` is enabled. Barrel builds 
 | [Hex full borrow-out](examples/full_borrow.nbt) | 3-in barrel | 4 × 5 | 7 | 2.590 | 8 |
 | [Hex full carry-out](examples/full_carry.nbt) | 3-in barrel | 5 × 5 | 8 | 3.801 | 12 |
 | [Hex full subtractor](examples/full_subtractor.nbt) | 3-in barrel | 13 × 8 | 19 | 11.039 | 16 |
+| [Stacked full subtractor (`--3d`)](examples/stack_full_subtractor.nbt) | 3-in barrel | 11 × 8 | 18 | 9.453 | 16 |
+| [Wire full subtractor (`--3d --flow`)](examples/wire_full_subtractor.nbt) | 3-in wire W→E | 8 × 11 | 19 | 12.102 | 16 |
 | [Hex full adder](examples/full_adder.nbt) | 3-in barrel | 13 × 11 | 23 | 15.609 | 20 |
+| [Stacked full adder (`--3d`)](examples/stack_full_adder.nbt) | 3-in barrel | 11 × 9 | 20 | 14.320 | 20 |
+| [Wire full adder (`--3d`)](examples/wire_full_adder.nbt) | 3-in wire | 10 × 10 | 19 | 13.504 | 20 |
+| [Flow full adder (`--3d --flow`)](examples/flow_full_adder.nbt) | 3-in wire W→E | 10 × 12 | 21 | 13.211 | 18 |
 | [Capped sum (`--flow`)](examples/wire_sat_add.nbt) | Wire W→E | 4 × 5 | 3 | 3.125 | 6 |
 | [Capped sum & excess](examples/wire_split_add.nbt) | Wire | 5 × 4 | 4 | 3.691 | 6 |
 | [Carry (`--flow`)](examples/wire_carry.nbt) | Wire W→E | 4 × 4 | 3 | 2.320 | 6 |
 | [Smaller input (`--flow`)](examples/wire_min.nbt) | Wire W→E | 4 × 3 | 3 | 3.695 | 4 |
 
-The 3D placer can also find flat circuits. Its [nine-device half adder](examples/spatial_adder.svg) saves two devices and 0.836 mean game ticks over the default half adder at the cost of six more floor cells.
+The 3D placer also handles flat wins and two-stage carry/borrow composition: [spatial half adder](examples/spatial_adder.svg) cuts 2 devices and 0.836 ticks in 6 extra floor cells, while [wire/flow full adders](examples/flow_full_adder.svg) remove the interior `C` barrel, synthesize `15 − S1` directly in Stage 1, and cut full-adder peak delay from 20 to 18 game ticks.
 
 [Usage and CLI flags](docs/guide.md) · [Benchmarks and verification](verification/README.md)
