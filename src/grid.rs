@@ -22,6 +22,16 @@ impl Block {
         self.conductive() || matches!(self, Glass | Source(FULL))
     }
 
+    pub fn needs_floor(self) -> bool {
+        !matches!(self, Solid | Conductor(_) | Glass | Source(FULL))
+    }
+
+    pub fn can_rest_on(self, floor: Block) -> bool {
+        !self.needs_floor()
+            || matches!(floor, Solid | Conductor(_))
+            || (floor.supports() && !self.marked())
+    }
+
     pub fn dust(self) -> bool {
         matches!(self, Wire | Pad)
     }
@@ -55,8 +65,7 @@ impl Grid {
         let planar = size.1 == 1;
         // Flat designs keep their original, complete footprint of floor tiles.
         // In a stack, structural stone and glass can be suspended over air.
-        let needs_floor =
-            |b: Block| planar || !matches!(b, Solid | Conductor(_) | Glass | Source(FULL));
+        let needs_floor = |b: Block| planar || b.needs_floor();
         if board.0.iter().any(|&(p, b)| p.1 == min.1 && needs_floor(b)) {
             min = min.below();
             size.1 += 1;
@@ -89,8 +98,7 @@ impl Grid {
             }
             match grid.at(p.below()) {
                 None => grid.insert(p.below(), Solid)?,
-                Some(Solid | Conductor(_)) => (),
-                Some(s) if s.supports() && !b.marked() => (),
+                Some(s) if b.can_rest_on(s) => (),
                 Some(_) => return Err(format!("invalid support or marker below {p:?}")),
             }
         }
@@ -138,8 +146,10 @@ impl Grid {
                 && self.at(q.above()).is_some_and(Block::dust)
             {
                 Arm::Up
-            } else if matches!(b, Some(Wire | Pad | Source(FULL)))
-                || matches!(b, Some(Comparator(f, _) | Repeater(f)) if f == d || f == d.opposite())
+            } else if matches!(b, Some(Wire | Pad | Source(FULL) | Comparator(..)))
+                // Repeaters only connect along their axis. Comparator sides
+                // also turn dust, which can remove weak power straight ahead.
+                || matches!(b, Some(Repeater(f)) if f == d || f == d.opposite())
                 || (!self.solid(q) && self.at(q.below()).is_some_and(Block::dust))
             {
                 Arm::Side

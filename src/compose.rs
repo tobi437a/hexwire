@@ -539,6 +539,7 @@ pub fn compose_carry_stage(
         budget: 11,
         depth: 11,
         size: None,
+        height: None,
         internal_flag: false,
         inputs: limits.inputs,
         flow: false,
@@ -722,7 +723,10 @@ pub fn compose_carry_stage(
                                 first = first.flip_z();
                             }
                             for _ in 0..4 {
-                                if final_layout.pads()[0] == first {
+                                let (_, Pos(w, _, l)) = final_layout.bounds();
+                                if final_layout.pads()[0] == first
+                                    && limits.size.is_none_or(|limit| w <= limit.0 && l <= limit.1)
+                                {
                                     oriented = true;
                                     break;
                                 }
@@ -737,12 +741,6 @@ pub fn compose_carry_stage(
                             continue;
                         }
                         let (Pos(fx, _, fz), Pos(fw, _, fh)) = final_layout.bounds();
-                        if let Some(limit) = limits.size
-                            && !((fw <= limit.0 && fh <= limit.1)
-                                || (fh <= limit.0 && fw <= limit.1))
-                        {
-                            continue;
-                        }
                         // Ensure both final output pads sit on the perimeter.
                         if final_layout.pads().iter().any(|&Pos(a, _, b)| {
                             a != fx && a != fx + fw - 1 && b != fz && b != fz + fh - 1

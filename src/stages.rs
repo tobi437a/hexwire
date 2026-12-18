@@ -105,13 +105,7 @@ impl<const W: usize> Branches<W> {
     }
 
     pub fn place_single_flag(self, targets: &[Vec<u8>], limits: Constraints) -> Option<Design> {
-        let mut placer = Placer::new(
-            targets,
-            limits.size,
-            limits.inputs,
-            limits.flow,
-            limits.rank,
-        );
+        let mut placer = Placer::for_limits(targets, limits);
         let target_sigs = [Signal::<W>::pack(&targets[0])];
         let mut cands: Vec<Candidate<1>> = Vec::new();
         let parts = &self.flag_parts;
@@ -145,36 +139,8 @@ impl<const W: usize> Branches<W> {
                 }
             }
         }
-        cands.sort_by_key(|(_, _, d, devs, t)| match limits.rank {
-            RankMode::Latency | RankMode::Compact => {
-                (*devs as u32, u32::from(t.worst), t.total, *d as u32)
-            }
-            RankMode::Fast => (u32::from(t.worst), t.total, *devs as u32, *d as u32),
-        });
-        cands.dedup_by(|a, b| {
-            a.0 == b.0 && a.1[0].driver == b.1[0].driver && a.1[0].merge == b.1[0].merge
-        });
         placer.fuel_per_offer = 240_000;
-        for (cells, pads, d, devs, timing) in &cands {
-            if placer.best.is_some() {
-                let best = placer.best_score();
-                let can_beat = match limits.rank {
-                    RankMode::Latency => {
-                        (*devs as u32, u32::from(timing.worst), timing.total)
-                            <= (best.0, best.1, best.2)
-                    }
-                    RankMode::Compact => (*devs as u32) <= best.0,
-                    RankMode::Fast => {
-                        (u32::from(timing.worst), timing.total, *devs as u32)
-                            <= (best.0, best.1, best.2)
-                    }
-                };
-                if !can_beat {
-                    break;
-                }
-            }
-            placer.offer(cells, pads, *d, *timing);
-        }
+        offer_sorted(&mut placer, cands, limits.rank);
         placer.best
     }
 
@@ -323,13 +289,7 @@ impl<const W: usize> Branches<W> {
         flag_index: usize,
         limits: Constraints,
     ) -> Option<Design> {
-        let mut placer = Placer::new(
-            targets,
-            limits.size,
-            limits.inputs,
-            limits.flow,
-            limits.rank,
-        );
+        let mut placer = Placer::for_limits(targets, limits);
         placer.interior = limits.internal_flag.then_some(flag_index);
         let target_sigs: Vec<Signal<W>> = targets.iter().map(|t| Signal::pack(t)).collect();
 
@@ -371,7 +331,7 @@ impl<const W: usize> Branches<W> {
             };
             placer.fuel_per_offer = cap;
             offer_sorted(&mut placer, candidates.clone(), limits.rank);
-            if placer.best.is_none() && cap != usize::MAX {
+            if placer.spatial.is_none() && placer.best.is_none() && cap != usize::MAX {
                 placer.fuel_per_offer = 150_000;
                 offer_sorted(&mut placer, candidates, limits.rank);
             }
@@ -385,7 +345,7 @@ impl<const W: usize> Branches<W> {
             let merged = self.build_merged_candidates(flag_index, &target_sigs, limits);
             placer.fuel_per_offer = 25_000;
             offer_sorted(&mut placer, merged.clone(), limits.rank);
-            if placer.best.is_none() {
+            if placer.spatial.is_none() && placer.best.is_none() {
                 placer.fuel_per_offer = 150_000;
                 offer_sorted(&mut placer, merged, limits.rank);
             }
@@ -508,21 +468,27 @@ impl<const W: usize> Branches<W> {
     }
 }
 
-fn offer_sorted(placer: &mut Placer, mut candidates: Vec<Candidate<2>>, rank: RankMode) {
+fn offer_sorted<const N: usize>(
+    placer: &mut Placer,
+    mut candidates: Vec<Candidate<N>>,
+    rank: RankMode,
+) {
     candidates.sort_by_key(|(_, _, d, devs, t)| match rank {
-        RankMode::Latency => (*devs as u32, u32::from(t.worst), t.total, *d as u32),
-        RankMode::Compact => (*devs as u32, u32::from(t.worst), t.total, *d as u32),
+        RankMode::Latency | RankMode::Compact => {
+            (*devs as u32, u32::from(t.worst), t.total, *d as u32)
+        }
         RankMode::Fast => (u32::from(t.worst), t.total, *devs as u32, *d as u32),
     });
-    candidates.dedup_by(|a, b| {
-        a.0 == b.0
-            && a.1[0].driver == b.1[0].driver
-            && a.1[0].merge == b.1[0].merge
-            && a.1[1].driver == b.1[1].driver
-    });
+    candidates.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
     for (cells, pads, d, devs, timing) in candidates {
         // Early stop once no remaining candidate can beat the best found score.
-        if placer.best.is_some() {
+        if placer.spatial.is_some() {
+            // Logical timing orders the candidates. Only device count is a
+            // safe early stop here, since physical diode priority can differ.
+            if rank != RankMode::Fast && placer.best.as_ref().is_some_and(|b| devs > b.devices) {
+                break;
+            }
+        } else if placer.best.is_some() {
             let best = placer.best_score();
             let can_beat = match rank {
                 RankMode::Latency => {

@@ -90,6 +90,22 @@ fn fixtures() -> Vec<Probe> {
             targets: vec![vec![0; 256], table(u8::saturating_sub).to_vec()],
         },
         Probe {
+            name: "side_turn",
+            board: Layout(vec![
+                (Pos(0, 1, -2), Source(A)),
+                (Pos(0, 1, -1), Comparator(North, Compare)),
+                (Pos(0, 1, 0), Wire),
+                (Pos(0, 1, 1), Solid),
+                (Pos(0, 1, 2), Comparator(North, Compare)),
+                (Pos(0, 1, 3), Pad),
+                (Pos(1, 1, -1), Source(B)),
+                (Pos(1, 1, 0), Comparator(North, Sub)),
+                (Pos(1, 1, 1), Solid),
+                (Pos(1, 2, 1), Pad),
+            ]),
+            targets: vec![vec![0; 256], table(|a, b| b.saturating_sub(a)).to_vec()],
+        },
+        Probe {
             name: "read_through",
             board: Layout(vec![
                 (Pos(-1, 0, 0), Source(A)),
@@ -101,6 +117,38 @@ fn fixtures() -> Vec<Probe> {
                 (Pos(2, 0, 0), Pad),
             ]),
             targets: vec![table(|a, b| if b == 15 { 15 } else { a }).to_vec()],
+        },
+        // A routed half subtractor with an internal borrow pad. Both
+        // inputs drive dust and weak stone before reaching a comparator.
+        Probe {
+            name: "wire_subtractor",
+            board: Layout(vec![
+                (Pos(0, 1, 3), InputWire(A)),
+                (Pos(0, 2, 5), InputWire(B)),
+                (Pos(1, 1, 3), Wire),
+                (Pos(1, 1, 2), Solid),
+                (Pos(1, 1, 1), Comparator(South, Sub)),
+                (Pos(1, 1, 0), Solid),
+                (Pos(0, 2, 4), Wire),
+                (Pos(0, 2, 3), Solid),
+                (Pos(0, 2, 2), Comparator(South, Compare)),
+                (Pos(0, 2, 1), Solid),
+                (Pos(0, 1, 1), Wire),
+                (Pos(1, 1, 4), Comparator(West, Sub)),
+                (Pos(2, 1, 4), Wire),
+                (Pos(3, 1, 4), Wire),
+                (Pos(3, 1, 3), Comparator(South, Compare)),
+                (Pos(3, 1, 2), Solid),
+                (Pos(3, 1, 1), Wire),
+                (Pos(2, 1, 3), Repeater(South)),
+                (Pos(2, 1, 2), Pad),
+                (Pos(2, 1, 1), Comparator(South, Sub)),
+                (Pos(2, 1, 0), Pad),
+            ]),
+            targets: vec![
+                table(|a, b| a.wrapping_sub(b) & 15).to_vec(),
+                table(|a, b| if a < b { 15 } else { 0 }).to_vec(),
+            ],
         },
         Probe {
             name: "crossover",
@@ -196,6 +244,9 @@ impl Probe {
 
         let inputs = inputs_for::<W>();
         let settled = compiled.settled(&inputs);
+        // For perimeter input stones, GameTest inserts an external
+        // barrel reader. The first two game ticks still show the old row.
+        let wire_driven = grid.cells.iter().any(|&(_, b)| matches!(b, InputWire(_)));
         let mut errors = 0;
         for (batch, chunk) in rows.chunks(512).enumerate() {
             let start = batch * 512;
@@ -210,6 +261,7 @@ impl Probe {
             let mut frames: Vec<Vec<Signal<8>>> = vec![];
             compiled.simulate(&settled, &prev, &current, |values| {
                 frames.push(probes.iter().map(|&(_, i, _)| values[i]).collect());
+                true
             });
             for (lane, &row) in chunk.iter().enumerate() {
                 let trial = start + lane;
@@ -218,7 +270,12 @@ impl Probe {
                         return Err(format!("{}: simulator did not settle at {p:?}", self.name));
                     }
                     for tick in 0..WINDOW {
-                        let expected = frames[(tick / 2).min(frames.len() - 1)][j].at(lane);
+                        let expected = if wire_driven && tick < 2 {
+                            settled[i].at(prev[lane])
+                        } else {
+                            let frame = tick / 2 - usize::from(wire_driven);
+                            frames[frame.min(frames.len() - 1)][j].at(lane)
+                        };
                         let actual = observations[trial][tick * probes.len() + j] as char;
                         if actual.to_digit(16) != Some(u32::from(expected)) {
                             if errors < 4 {
@@ -292,17 +349,39 @@ mod tests {
     fn verify_stacks_in_all_horizontal_orientations() {
         for mut probe in fixtures() {
             let original = probe.board.0.clone();
+            // The wire subtractor has two pads on the same layer. Track
+            // their identities when a transform reverses row-major order.
+            let mut first = probe.board.pads()[0];
             for _ in 0..2 {
                 for _ in 0..4 {
+                    let swapped = probe.board.pads()[0] != first;
+                    if swapped {
+                        probe.targets.swap(0, 1);
+                    }
                     probe.validate().unwrap();
+                    if swapped {
+                        probe.targets.swap(0, 1);
+                    }
                     let nbt = nbt::structure(std::slice::from_ref(&probe.board)).unwrap();
                     assert!(nbt.size[1] >= 3);
                     probe.board.rotate();
+                    first = first.rotate();
                 }
                 probe.board.flip_z();
+                first = first.flip_z();
             }
             assert_eq!(probe.board.0, original);
         }
+    }
+
+    #[test]
+    fn wire_priority_through_weak_power_matches_vanilla() {
+        let p = fixtures()
+            .into_iter()
+            .find(|f| f.name == "wire_subtractor")
+            .unwrap();
+        let (_, t) = check_and_time(&p.board, &p.targets).unwrap();
+        assert_eq!((t.trials, t.total, t.worst), (512, 2710, 6));
     }
 
     #[test]
@@ -319,7 +398,8 @@ mod tests {
         let current = inputs.map(|v| v.permute(&[63; 512]));
         let mut frames = vec![];
         c.simulate(&settled, &[26; 512], &current, |vals| {
-            frames.push(vals[c.pads[0]].at(0))
+            frames.push(vals[c.pads[0]].at(0));
+            true
         });
         assert_eq!(frames, [1, 3, 15]);
     }

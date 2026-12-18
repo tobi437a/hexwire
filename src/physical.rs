@@ -324,6 +324,24 @@ impl Compiled {
         // Comparator ticks feeding another diode get HIGH priority.
         // Ties initially follow the testbench's barrel updates (A, B, C).
         // Use topological order as a deterministic tie break for later cascades.
+        // Preserve the external drive order through passive dust paths,
+        // including dust that weakly powers the rear through stone.
+        let mut input_order: Vec<_> = grid
+            .cells
+            .iter()
+            .map(|&(_, b)| match b {
+                Source(k @ (A | B | C)) | InputWire(k) => k,
+                _ => INPUTS,
+            })
+            .collect();
+        for w in &dust {
+            input_order[w.id] = w
+                .paths
+                .iter()
+                .map(|&(i, _)| input_order[i])
+                .min()
+                .unwrap_or(INPUTS);
+        }
         let mut events = Vec::new();
         for (level, group) in levels.iter().enumerate() {
             for &j in group {
@@ -334,14 +352,7 @@ impl Compiled {
                 };
                 let out = d.opposite();
                 let direct = matches!(grid.at(p.step(out)), Some(Comparator(f, _) | Repeater(f)) if f != out);
-                let input = dev
-                    .inputs()
-                    .filter_map(|i| match grid.cells[i].1 {
-                        Source(k @ (A | B | C)) | InputWire(k) => Some(k),
-                        _ => None,
-                    })
-                    .min()
-                    .unwrap_or(INPUTS);
+                let input = dev.inputs().map(|i| input_order[i]).min().unwrap_or(INPUTS);
                 let mut push = |priority| {
                     events.push(Event {
                         device: j,
@@ -403,13 +414,14 @@ impl Compiled {
 
     /// Simulate 512 independent transitions from previously settled states.
     /// The callback sees tick zero and each subsequent two-game-tick update.
+    /// Return false to abandon a timing run that cannot improve the incumbent.
     pub fn simulate<const W: usize>(
         &self,
         settled: &[Signal<W>],
         prev: &[usize; 512],
         inputs: &[Signal<8>; INPUTS],
-        mut sample: impl FnMut(&[Signal<8>]),
-    ) {
+        mut sample: impl FnMut(&[Signal<8>]) -> bool,
+    ) -> bool {
         let mut vals = self.init(inputs);
         for d in &self.devices {
             vals[d.id] = settled[d.id].permute(prev);
@@ -417,7 +429,9 @@ impl Compiled {
         for w in &self.dust {
             w.update(&mut vals);
         }
-        sample(&vals);
+        if !sample(&vals) {
+            return false;
+        }
         let mut scheduled = vec![[0u64; 8]; self.devices.len()];
         for _ in 0..self.levels.len() {
             let mut active = false;
@@ -457,7 +471,10 @@ impl Compiled {
                     self.dust[w].update(&mut vals);
                 }
             }
-            sample(&vals);
+            if !sample(&vals) {
+                return false;
+            }
         }
+        true
     }
 }

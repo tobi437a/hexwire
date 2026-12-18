@@ -114,6 +114,57 @@ fn exported_structures_match_examples() {
             &["design", "carry", "--inputs", "wire", "--flow"][..],
             "wire_carry",
         ),
+        (
+            &["design", "max", "--3d", "--compact", "--max", "2"][..],
+            "stack_max",
+        ),
+        (&["design", "abs", "--3d", "--max", "5"][..], "stack_abs"),
+        (
+            &["design", "abs", "--3d", "--inputs", "wire", "--max", "4"][..],
+            "wire_abs",
+        ),
+        (
+            &[
+                "design",
+                "full-borrow",
+                "--3d",
+                "--inputs",
+                "wire",
+                "--max",
+                "6",
+            ][..],
+            "wire_full_borrow",
+        ),
+        (
+            &[
+                "design",
+                "full-carry",
+                "--3d",
+                "--inputs",
+                "wire",
+                "--max",
+                "7",
+            ][..],
+            "wire_full_carry",
+        ),
+        (
+            &["design", "wrap", "carry", "--3d", "--max", "9"][..],
+            "spatial_adder",
+        ),
+        (
+            &[
+                "design",
+                "wrap-sub",
+                "borrow",
+                "--3d",
+                "--inputs",
+                "wire",
+                "--internal-flag",
+                "--max",
+                "6",
+            ][..],
+            "wire_subtractor",
+        ),
     ] {
         let path = std::env::temp_dir().join(format!("hexwire-{name}-{}.nbt", std::process::id()));
         let mut command = cli();
@@ -130,6 +181,13 @@ fn exported_structures_match_examples() {
                     | "full_adder"
                     | "full_subtractor"
                     | "wire_sat_add"
+                    | "stack_max"
+                    | "stack_abs"
+                    | "wire_abs"
+                    | "wire_full_borrow"
+                    | "wire_full_carry"
+                    | "spatial_adder"
+                    | "wire_subtractor"
             );
         if with_svg {
             command.arg("--svg").arg(&svg);
@@ -143,7 +201,7 @@ fn exported_structures_match_examples() {
         let data = fs::read(&path).unwrap();
         fs::remove_file(path).unwrap();
         let example = fs::read(format!("examples/{name}.nbt")).unwrap();
-        assert_eq!(unpack(&data), unpack(&example));
+        assert_eq!(unpack(&data), unpack(&example), "{name}");
         if with_svg {
             let plan = fs::read_to_string(&svg).unwrap();
             fs::remove_file(svg).unwrap();
@@ -194,6 +252,12 @@ fn design_rejects_bad_constraints_and_impossible_floors() {
         &["design", "min", "max", "--internal-flag"],
         &["design", "carry", "--internal-flag"],
         &["design", "min", "--depth", "1"],
+        &["design", "max", "--height", "1"],
+        &["design", "max", "--height", "49"],
+        &["design", "max", "--height", "NaN"],
+        &[
+            "design", "max", "--height", "3", "--3d", "--size", "3x1", "--max", "2",
+        ],
         &["design", "max", "--size", "3"],
         &["design", "max", "--size", "0x1"],
         &["design", "max", "--size", "2x2", "--max", "2"],
@@ -255,5 +319,28 @@ fn design_prints_the_placed_network() {
         "Verified all 256",
     ] {
         assert!(text.contains(part), "{text}");
+    }
+}
+
+#[test]
+fn spatial_floor_limits_allow_rotation_and_count_supports() {
+    for (size, flow, dims) in [("3x1", true, "3 x 4 x 1"), ("1x3", false, "1 x 4 x 3")] {
+        let mut cmd = cli();
+        cmd.args([
+            "design", "max", "--height", "4", "--size", size, "--max", "2",
+        ]);
+        if flow {
+            cmd.arg("--flow");
+        }
+        let output = cmd.output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.contains(&format!("{dims} including supports, volume 12")));
+        assert!(text.contains("Y=0") && text.contains("Y=3"));
+        assert!(text.contains("Verified all 256 input states"));
     }
 }

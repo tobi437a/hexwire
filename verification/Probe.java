@@ -195,15 +195,15 @@ public class Probe {
             int idx = (cin > 0 ? 256 : 0) + 16*x + y;
             boolean ok = switch (name) {
                 case "min", "old_min", "v1_min", "wire_min" -> first == Math.min(x,y);
-                case "max", "old_max" -> first == Math.max(x,y);
-                case "abs", "old_abs", "v1_abs" -> first == Math.abs(x-y);
-                case "carry", "old_carry", "fast_carry", "wire_carry", "v1_wire_carry" -> first == (x+y>=16?15:0);
+                case "max", "old_max", "stack_max" -> first == Math.max(x,y);
+                case "abs", "old_abs", "v1_abs", "stack_abs", "wire_abs" -> first == Math.abs(x-y);
+                case "carry", "old_carry", "fast_carry", "wire_carry", "v1_wire_carry", "v2_wire_carry" -> first == (x+y>=16?15:0);
                 case "sort", "v1_sort", "wire_sort" -> first == Math.min(x,y) && read(world,1) == Math.max(x,y);
                 case "overflow" -> first == (x+y>=16?15:0) && read(world,1) == Math.max(0,x+y-16);
-                case "subtractor", "compact_subtractor", "shallow_subtractor", "v1_shallow_subtractor" ->
+                case "subtractor", "wire_subtractor", "compact_subtractor", "shallow_subtractor", "v1_shallow_subtractor" ->
                     first == Math.floorMod(x-y,16) && read(world,1) == (x<y?15:0);
-                case "full_carry" -> first == (sum>=16?15:0);
-                case "full_borrow" -> first == (x < y + cin ? 15 : 0);
+                case "full_carry", "wire_full_carry" -> first == (sum>=16?15:0);
+                case "full_borrow", "wire_full_borrow" -> first == (x < y + cin ? 15 : 0);
                 case "full_adder" -> first == sum%16 && read(world,1) == (sum>=16?15:0);
                 case "full_subtractor", "v1_full_subtractor" -> first == Math.floorMod(x-y-cin,16) && read(world,1) == (x < y + cin ? 15 : 0);
                 case "custom" -> {
@@ -406,6 +406,7 @@ public class Probe {
                 world.setChunkForced(cx,11,true);
                 world.setChunkForced(cx,12,true);
                 world.setChunkForced(cx,13,true);
+                if (cx<=11) world.setChunkForced(cx,15,true);
                 if (cx>=8) world.setChunkForced(cx,8,true);
             }
             if (Files.exists(Path.of("custom.hex")))
@@ -461,13 +462,15 @@ public class Probe {
             var mgr = world.getServer().getStructureTemplateManager();
             int[][] extraPos = {
                 {64,160}, {96,160}, {128,160}, {144,160}, {160,160}, {176,160}, {192,160},
-                {68,196}, {88,196}, {108,196}, {128,196}, {148,196}, {168,196}, {188,196}, {212,196}
+                {68,196}, {88,196}, {108,196}, {128,196}, {148,196}, {168,196}, {188,196}, {212,196},
+                {68,244}, {84,244}, {100,244}, {116,244}, {132,244}, {148,244}, {164,244}, {180,244}
             };
             String[] extraIds = {
                 "full_adder", "full_subtractor", "full_carry", "full_borrow",
                 "fast_adder", "v1_min", "fast_carry",
                 "wire_sat_add", "wire_split_add", "wire_sort", "wire_min", "wire_carry",
-                "v1_shallow_subtractor", "v1_full_subtractor", "v1_wire_carry"
+                "v1_shallow_subtractor", "v1_full_subtractor", "v1_wire_carry",
+                "stack_max", "stack_abs", "wire_abs", "wire_full_borrow", "wire_full_carry", "spatial_adder", "wire_subtractor", "v2_wire_carry"
             };
             for (int idx = 0; idx < extraIds.length; idx++) {
                 String id = extraIds[idx];
@@ -522,6 +525,14 @@ public class Probe {
                 compare("v1_shallow_subtractor","shallow_subtractor");
                 compare("v1_full_subtractor","full_subtractor");
                 compare("v1_wire_carry","wire_carry");
+                compare("v2_wire_carry","wire_carry");
+                compare("max","stack_max");
+                compare("abs","stack_abs");
+                compare("abs","wire_abs");
+                compare("full_borrow","wire_full_borrow");
+                compare("full_carry","wire_full_carry");
+                compare("adder","spatial_adder");
+                compare("compact_subtractor","wire_subtractor");
                 compare("v1_abs","abs");
                 compare("v1_sort","sort");
                 compare("v1_split_add","split_add");

@@ -1,8 +1,9 @@
-//! Top-layer plans use the same positions and pad order as the NBT export.
+//! Floor and multilayer plans use the same positions and pad order as the NBT export.
 //! Symbols describe blocks, not inferred dust shapes or instantaneous power.
 use crate::{
     circuit::{A, B, C, Mode, ONE},
     design::Design,
+    grid::Grid,
     layout::{
         Block::{self, *},
         Dir::{self, *},
@@ -95,32 +96,66 @@ pub fn ascii(block: Block, first: bool) -> String {
 // Never interpolate user paths or file contents into XML.
 pub fn svg(design: &Design, names: &[String]) -> String {
     let layout = &design.layout;
-    let (Pos(x0, _, z0), Pos(w, _, l)) = layout.bounds();
+    let (Pos(x0, y0, z0), Pos(w, layers, l)) = layout.bounds();
+    let stack = (layers > 1).then(|| Grid::new(layout).expect("verified layout"));
+    let h = stack.as_ref().map_or(1, |g| g.size.1);
+    let columns = h.min(2);
+    let rows = (h + columns - 1) / columns;
+    let gap = if stack.is_some() { 40 } else { 0 };
+    let board_width = 64 * w * columns + gap * (columns - 1);
+    let board_height = (64 * l + gap) * rows;
     let first = layout.pads()[0];
     let mut key = Vec::<Symbol>::new();
     let mut board = String::new();
-    for row in 0..l {
-        for col in 0..w {
-            let p = Pos(x0 + col, 0, z0 + row);
-            let (x, y) = (col * 64 + 32, row * 64 + 32);
-            if let Some(b) = layout.at(p) {
-                let s = Symbol::new(b, p == first, names);
-                writeln!(board, "{}", s.draw(x, y, 56)).unwrap();
-                if !key.iter().any(|k| k.label == s.label) {
-                    key.push(s);
+    for layer in 0..h {
+        let left = layer % columns * (64 * w + gap);
+        let top = layer / columns * (64 * l + gap);
+        let y_level = stack.as_ref().map_or(y0, |g| g.min.1 + layer);
+        if stack.is_some() {
+            writeln!(
+                board,
+                r#"<text x="{}" y="{}" font-weight="bold">Y = {layer}</text>"#,
+                left + 4,
+                top + 26
+            )
+            .unwrap();
+        }
+        for row in 0..l {
+            for col in 0..w {
+                let p = Pos(x0 + col, y_level, z0 + row);
+                let (x, y) = (left + col * 64 + 32, top + gap + row * 64 + 32);
+                if let Some(b) = stack.as_ref().map_or_else(|| layout.at(p), |g| g.at(p)) {
+                    let mut s = Symbol::new(b, p == first, names);
+                    if matches!(b, Solid | Conductor(_))
+                        && let Some(g) = &stack
+                    {
+                        let mut tile = Symbol::new(b, false, names);
+                        tile.description = "Stone or colored support".into();
+                        if !key.iter().any(|k| k.label == tile.label) {
+                            key.push(tile);
+                        }
+                        if let Some(above @ (Pad | Source(A | B | C) | InputWire(_))) =
+                            g.at(p.above())
+                        {
+                            s.color = Symbol::new(above, true, &[]).color;
+                        }
+                    }
+                    writeln!(board, "{}", s.draw(x, y, 56)).unwrap();
+                    if !key.iter().any(|k| k.label == s.label) {
+                        key.push(s);
+                    }
+                } else {
+                    writeln!(
+                        board,
+                        r##"<rect x="{}" y="{}" width="56" height="56" rx="8" fill="#e7edf3"/>"##,
+                        x - 28,
+                        y - 28
+                    )
+                    .unwrap();
                 }
-            } else {
-                writeln!(
-                    board,
-                    r##"<rect x="{}" y="{}" width="56" height="56" rx="8" fill="#e7edf3"/>"##,
-                    x - 28,
-                    y - 28
-                )
-                .unwrap();
             }
         }
     }
-
     key.sort_by_key(|s| {
         [
             "A", "B", "Ci", "O1", "O2", "C", "S", "R", "..", "##", "15", "1",
@@ -128,19 +163,34 @@ pub fn svg(design: &Design, names: &[String]) -> String {
         .iter()
         .position(|&k| k == s.label)
     });
-    let grid = (64 * w).max(240);
+    let grid = board_width.max(if stack.is_some() { 400 } else { 240 });
     let width = grid + 330;
-    let body = (64 * l).max(42 * key.len() as i32);
+    let body = board_height.max(42 * key.len() as i32);
     let height = body + 170;
     let depth = design.depth;
     let count = design.devices;
+    let dimensions = if stack.is_some() {
+        format!("{w} × {h} × {l}")
+    } else {
+        format!("{w} × {l}")
+    };
+    let title = if stack.is_some() {
+        format!("Hexwire layers, {w} by {h} by {l} blocks")
+    } else {
+        format!("Hexwire floor plan, {w} by {l} blocks")
+    };
+    let note = if stack.is_some() {
+        "North is up. Arrows point out. Use concrete under inputs and gold under outputs."
+    } else {
+        "North is up. Arrows point out. Use smooth stone under unmarked parts."
+    };
     let mut svg = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
-<title>Hexwire floor plan, {w} by {l} blocks</title>
+<title>{title}</title>
 <rect width="100%" height="100%" fill="#f7fafc"/>
 <g font-family="Arial, sans-serif" fill="#163045" font-size="16">
 <text x="32" y="45" font-weight="bold" font-size="24">Hexwire</text>
-<text x="{}" y="44" text-anchor="end">{w} × {l} blocks    ·    {count} devices    ·    depth {depth}</text>
+<text x="{}" y="44" text-anchor="end">{dimensions} blocks    ·    {count} devices    ·    depth {depth}</text>
 <path d="M32 64 H{}" stroke="#cedae4"/>
 <g transform="translate({} {})">
 {board}</g>
@@ -148,8 +198,8 @@ pub fn svg(design: &Design, names: &[String]) -> String {
 "##,
         width - 32,
         width - 32,
-        32 + (grid - w * 64) / 2,
-        88 + (body - l * 64) / 2,
+        32 + (grid - board_width) / 2,
+        88 + (body - board_height) / 2,
         grid + 96,
         88 + (body - 42 * key.len() as i32) / 2
     );
@@ -165,9 +215,16 @@ pub fn svg(design: &Design, names: &[String]) -> String {
         )
         .unwrap();
     }
-    writeln!(svg, r##"</g>
+    writeln!(
+        svg,
+        r##"</g>
 <path d="M32 {} H{}" stroke="#cedae4"/>
-<text x="32" y="{}" font-size="15">North is up. Arrows point out. Use smooth stone under unmarked parts.</text>
-</g></svg>"##,height-56,width-32,height-23).unwrap();
+<text x="32" y="{}" font-size="15">{note}</text>
+</g></svg>"##,
+        height - 56,
+        width - 32,
+        height - 23
+    )
+    .unwrap();
     svg
 }

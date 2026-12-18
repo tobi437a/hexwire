@@ -23,7 +23,7 @@ const HELP: &str = "Hexwire | Java Edition 1.21.1 analog logic
   hexwire solve --table <file> [--max N] [--nbt PATH]
   hexwire design <target> [<target>] [--max N] [--depth N] [--size WxL]
                  [--inputs barrel|wire] [--flow] [--fast|--compact] [--internal-flag]
-                 [--svg PATH] [--nbt PATH]
+                 [--3d] [--height H] [--svg PATH] [--nbt PATH]
   hexwire adder [--nbt PATH]
   hexwire split-add [--nbt PATH]
   hexwire probes-3d DIR [--check|--stress]
@@ -32,7 +32,9 @@ Targets (2-input A, B): sub, cmp, min, max, abs, sat-add, excess, carry, wrap,
                         complement, wrap-sub, borrow
 Targets (3-input A, B, binary C): full-sum, full-carry, full-diff, full-borrow
 Tables contain 256 (A, B) or 512 (C=0 then C=15) hex digits. Whitespace is ignored.
---inputs wire uses perimeter redstone wires instead of input barrels.
+--3d enables spatial placement with up to 4 blocks of height including supports.
+--height H enables spatial placement and sets the height limit (2..48).
+--inputs wire uses perimeter input stones instead of input barrels.
 --flow puts all inputs on the west edge and all outputs on the east edge.
 --fast optimizes simulated game ticks across device counts up to --max.
 --compact prioritizes floor area ahead of simulated ticks at minimum devices.
@@ -76,6 +78,17 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
                 } else {
                     limits.depth = n;
                 }
+            }
+            "--3d" => {
+                limits.height.get_or_insert(4);
+            }
+            "--height" => {
+                let h = args
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .filter(|n| (2..=48).contains(n))
+                    .ok_or("expected --height 2..48 including supports")?;
+                limits.height = Some(h);
             }
             "--internal-flag" => limits.internal_flag = true,
             "--flow" => limits.flow = true,
@@ -159,7 +172,9 @@ fn save(path: String, layout: layout::Layout, inputs: InputMode) -> Result<(), S
             println!("Set A (blue), B (orange), and optional C (lime, 0 or 15) barrels.");
         }
         InputMode::Wire => {
-            println!("Drive perimeter input wires on blue (A), orange (B), and lime (C).");
+            println!(
+                "Strongly power perimeter input stones on blue (A), orange (B), and lime (C)."
+            );
         }
     }
     Ok(())

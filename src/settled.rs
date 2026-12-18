@@ -273,7 +273,11 @@ pub(crate) fn time_network<const W: usize>(
 }
 
 impl Compiled {
-    fn eval_and_time<const W: usize>(&self, targets: &[Signal<W>]) -> Result<Timing, String> {
+    fn eval_and_time<const W: usize>(
+        &self,
+        targets: &[Signal<W>],
+        competitive: impl Fn(Timing) -> bool,
+    ) -> Result<Timing, String> {
         let settled = self.settled(&inputs_for::<W>());
         if self
             .pads
@@ -286,7 +290,7 @@ impl Compiled {
         let p = plan(W == 8);
         let target8: Vec<Signal<8>> = targets.iter().map(|t| t.permute(&p.curr)).collect();
         let mut wrong = Vec::with_capacity(self.levels.len() + 1);
-        self.simulate(&settled, &p.prev, &p.inputs, |vals| {
+        let complete = self.simulate(&settled, &p.prev, &p.inputs, |vals| {
             let mut mask = [0; 8];
             for (&pad, tgt) in self.pads.iter().zip(&target8) {
                 for (m, diff) in mask.iter_mut().zip(vals[pad].diff_mask(tgt)) {
@@ -294,27 +298,42 @@ impl Compiled {
                 }
             }
             wrong.push(mask);
+            // Each lane's last incorrect tick can only move later. This
+            // bounds both peak and total even when outputs glitch.
+            competitive(summarize_wrong(&wrong))
         });
+        if !complete {
+            return Err("timing bound exceeded".into());
+        }
         if wrong.last() != Some(&[0; 8]) {
             return Err("physical layout did not settle within the depth bound".into());
         }
         Ok(summarize_wrong(&wrong))
     }
+
+    pub fn check_bounded(
+        &self,
+        targets: &[Vec<u8>],
+        competitive: impl Fn(Timing) -> bool,
+    ) -> Result<Timing, String> {
+        if targets.iter().all(|t| t.len() == 256) {
+            let sigs: Vec<Signal<4>> = targets.iter().map(|t| Signal::pack(t)).collect();
+            self.eval_and_time(&sigs, competitive)
+        } else if targets.iter().all(|t| t.len() == 512) {
+            let sigs: Vec<Signal<8>> = targets.iter().map(|t| Signal::pack(t)).collect();
+            self.eval_and_time(&sigs, competitive)
+        } else {
+            Err("mismatched target lengths".into())
+        }
+    }
 }
 
 pub fn check_and_time(board: &Layout, targets: &[Vec<u8>]) -> Result<(usize, Timing), String> {
     let compiled = Compiled::build(board, targets.len())?;
-    let depth = compiled.levels.len();
-    let timing = if targets.iter().all(|t| t.len() == 256) {
-        let sigs: Vec<Signal<4>> = targets.iter().map(|t| Signal::pack(t)).collect();
-        compiled.eval_and_time(&sigs)?
-    } else if targets.iter().all(|t| t.len() == 512) {
-        let sigs: Vec<Signal<8>> = targets.iter().map(|t| Signal::pack(t)).collect();
-        compiled.eval_and_time(&sigs)?
-    } else {
-        return Err("mismatched target lengths".into());
-    };
-    Ok((depth, timing))
+    Ok((
+        compiled.levels.len(),
+        compiled.check_bounded(targets, |_| true)?,
+    ))
 }
 
 #[cfg(test)]
@@ -363,6 +382,27 @@ mod tests {
         assert_eq!(timing.worst, 2);
         assert_eq!(timing.total, 942); // exact match to Probe.java: 942 / 512 = 1.840 ticks!
         assert!(check(&b, &[crate::search::table(|a, _| a)]).is_err());
+    }
+
+    #[test]
+    fn physical_timing_bound_stops_on_first_uncompetitive_frame() {
+        let layout = Layout(vec![
+            (Pos(0, 0, 0), Source(A)),
+            (Pos(1, 0, 0), Comparator(West, Compare)),
+            (Pos(2, 0, 0), Wire),
+            (Pos(3, 0, 0), Comparator(West, Compare)),
+            (Pos(4, 0, 0), Pad),
+        ]);
+        let targets = [table(|a, _| a).to_vec()];
+        let c = Compiled::build(&layout, 1).unwrap();
+        let samples = std::cell::RefCell::new(Vec::new());
+        let result = c.check_bounded(&targets, |t| {
+            samples.borrow_mut().push(t.worst);
+            t.worst < 4
+        });
+        assert_eq!(result, Err("timing bound exceeded".into()));
+        assert_eq!(samples.into_inner(), [2, 4]);
+        assert_eq!(c.check_bounded(&targets, |_| true).unwrap().worst, 4);
     }
 
     #[test]

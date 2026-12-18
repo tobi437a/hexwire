@@ -21,6 +21,9 @@ Hexwire exports gzip Java structure files (DataVersion 3955, tested in Java **26
 
 ```sh
 cargo run --release -- design min max --svg sort.svg --nbt sort.nbt
+cargo run --release -- design max --3d --compact --max 2 --svg stack_max.svg --nbt stack_max.nbt
+cargo run --release -- design abs --height 3 --inputs wire --max 4 --flow --size 4x3
+cargo run --release -- design full-carry --3d --inputs wire --max 7 --nbt wire_full_carry.nbt
 cargo run --release -- design wrap carry --fast --svg fast_adder.svg --nbt fast_adder.nbt
 cargo run --release -- design wrap-sub borrow --compact --svg subtractor.svg --nbt subtractor.nbt
 cargo run --release -- design sat-add --inputs wire --flow --svg wire_sat_add.svg --nbt wire_sat_add.nbt
@@ -34,12 +37,13 @@ cargo run --release -- design --table examples/borrow.hex --table examples/toler
 - `--max N` (1–24): Cap total comparators and repeaters. Flat search runs up to 6 devices (fewer for wire/3-input); staged and two-stage search scale up to `--max`.
 - `--depth N` (1–24): Cap longest device chain (including readers).
 - `--size WxL`: Constrain floor bounding box (rotations tried; up to 48 × 48).
+- `--3d` enables the spatial placer. Its default height limit is four blocks. `--height H` enables it with a limit of 2–48 blocks including supports. Both accept flat winners.
 - **Ranking modes:** Default minimizes devices, then simulated game ticks (peak → mean), then area. `--compact` prioritizes smallest floor area after devices. `--fast` prioritizes lowest game ticks even if it adds a device (cannot combine with `--compact`).
 - `--inputs barrel|wire`: `barrel` uses one shared barrel per input; `wire` exposes strongly powered perimeter input stones for bus-driven circuits.
 - `--flow`: Pin all inputs to the West edge and all outputs to the East edge.
 - `--internal-flag`: Allow a staged binary flag pad inside the rectangle to save a repeater and floor cells.
 - `--table FILE`: Supply a custom 256-digit (2-input, `A` then `B`) or 512-digit (3-input, `C=0` block then `C=15` block) hex truth table. Whitespace is ignored.
-- `--svg PATH` / `--nbt PATH`: Write a top-down floor plan or Minecraft structure.
+- Use `--svg PATH` for a floor plan and `--nbt PATH` for a Minecraft structure. Stacks have one panel per Y layer starting at the bottom, with hatched supports.
 
 ### Built-in targets
 
@@ -63,18 +67,25 @@ cargo run --release -- design --table examples/borrow.hex --table examples/toler
 
 ### 3D layouts
 
-Run `cargo run --locked -- probes-3d target/probes` to export the eight hand-placed structures in [probes.rs](../src/probes.rs). Load them into empty space. Run the [GameTest comparison](../verification/README.md#3d-signal-traces) after changing a layout or the simulation.
+The [3D placer](../src/fabric3d.rs) takes the same device graphs as the planar placer. Try [barrel absolute difference](../examples/stack_abs.svg) with `design abs --3d --max 5` or [wire absolute difference](../examples/wire_abs.svg) with `design abs --3d --inputs wire --max 4`.
+
+- The search starts with adjacent diodes, then same-layer dust and stone. Separate passes try one to four connections that change height. Strong power can feed dust above or below stone, dust supports can feed lower rear ports, and lossy wires can climb or descend.
+- A fixed root facing and a single choice of the first off-axis direction eliminate horizontal rotations and reflections. At completion the placer selects an orientation for `--size`, `--flow` and pad order. Up and down remain distinct.
+- Default ranking uses devices, peak ticks, total ticks over 512 transitions, volume, footprint, then block count. `--compact` puts footprint and volume just after devices. `--fast` puts the two timing measures first. Dimensions are X × Y × Z, including supports.
+- Each partial layout bounds the final box and the earliest possible delay of changing outputs. Branch-and-bound cuts off a partial build when its best possible score cannot improve the current result. During physical simulation, the last incorrect tick seen for each transition gives a tighter lower bound. This accounts for glitches and same-tick cascades.
+
+Run `cargo run --locked -- probes-3d target/probes` to export the ten fixed structures in [probes.rs](../src/probes.rs). Load them into empty space. Run the [GameTest comparison](../verification/README.md#3d-signal-traces) after changing a layout or the simulation.
 
 - `Pos(x, y, z)` uses positive Y for up. Rotating or reflecting a board preserves height. A comparator or repeater always faces its horizontal rear input.
 - [Grid](../src/grid.rs) materializes missing supports and shares existing supports with the [NBT writer](../src/nbt.rs). Stone and glass may hang over air in a stack. Use stone under marked ports so the exporter can color it. The limit is 48 × 48 × 48 including supports.
 - The [physical verifier](../src/physical.rs) compiles directed paths from each dust position back to its drivers. The shortest path from each driver sets its loss. A diode update refreshes only the dust it can reach. The same paths drive settled checks and tick simulation.
 - Conductive steps pass dust power both ways with one strength lost per hop. Glass supports allow upward transmission. A conducting block over the lower dust cuts a step. See [redstone dust](https://minecraft.wiki/w/Redstone_Dust) and [redstone mechanics](https://minecraft.wiki/w/Redstone_mechanics).
-- Strong power feeds dust above, below and beside a block. Dust weakly powers its support and blocks in the direction of its arms. Weak power feeds rear ports but cannot refresh dust. A [comparator](https://minecraft.wiki/w/Redstone_comparator) can read a container through one conducting block unless rear power reaches 15.
+- Strong power feeds dust above, below and beside a block. Dust weakly powers its support and blocks in the direction of its arms. Weak power feeds rear ports but cannot refresh dust. Dust turns toward comparator sides. Repeaters connect along their axis. A [comparator](https://minecraft.wiki/w/Redstone_comparator) can read a container through one conducting block unless rear power reaches 15.
 
 ### Limits
 
-- Search and SVG plans remain planar. The 3D verifier covers feed-forward circuits using the supported blocks. It rejects active feedback and repeater locking. There is no global optimality proof.
-- With `--inputs wire`, forcing all inputs and outputs onto the outer perimeter is impossible in flat 2D for circuits whose dependency graph contains a `K_{2,3}` across `{A, B, O1}` (such as `abs`, `wrap-sub borrow`, `full-carry`, and `full-borrow`). Planar bus circuits (`max`, `min`, `sat-add`, `carry`, `min max`, `sat-add excess`) route cleanly.
+- Spatial placement uses a bounded set of routes and up to five million move attempts per placer, divided into smaller passes per graph. A failed search does not prove impossibility. The two-stage carry/borrow composer still builds planar circuits when they fit. There is no global optimality proof.
+- Wire input stones and external output pads must sit on the horizontal perimeter. Stacking enables wire `abs`, `full-carry` and `full-borrow`. For a [six-device wire half subtractor](../examples/wire_subtractor.svg) try `design wrap-sub borrow --3d --inputs wire --internal-flag --max 6`. The physical verifier covers feed-forward circuits and rejects active feedback and repeater locking.
 - The tick simulator approximates vanilla `LevelTicks` closely but does not model every block-update tie-break; always verify timing in Minecraft.
 
 ## Tests

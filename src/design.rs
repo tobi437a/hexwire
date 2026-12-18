@@ -54,7 +54,7 @@ impl Cell {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Output {
     pub driver: Id,
     pub merge: Option<Id>,
@@ -139,6 +139,7 @@ pub struct Constraints {
     pub budget: usize,
     pub depth: usize,
     pub size: Option<Footprint>,
+    pub height: Option<i32>,
     pub internal_flag: bool,
     pub inputs: InputMode,
     pub flow: bool,
@@ -151,6 +152,7 @@ impl Default for Constraints {
             budget: crate::stages::MAX_DEVICES,
             depth: crate::stages::MAX_DEVICES,
             size: None,
+            height: None,
             internal_flag: false,
             inputs: InputMode::Barrel,
             flow: false,
@@ -182,19 +184,26 @@ impl<const W: usize> Search<'_, W> {
             return;
         }
         let depth = *self.depth[INPUTS..INPUTS + count].iter().max().unwrap();
+        let spatial = self.placer.spatial.is_some();
+        let timing = |pads: &[Output]| {
+            if spatial {
+                // Placement can change same-tick priority, so no logical latency cutoff.
+                Timing::default()
+            } else {
+                time_network::<W>(cells, pads, &self.target_sigs, depth)
+            }
+        };
         for &first in &self.goals[0].pads {
             let open = sinks & !first.drivers();
             if self.goals.len() == 1 {
                 if open == 0 {
-                    let timing = time_network::<W>(cells, &[first], &self.target_sigs, depth);
-                    self.placer.offer(cells, &[first], depth, timing);
+                    self.placer.offer(cells, &[first], depth, timing(&[first]));
                 }
             } else {
                 for &second in &self.goals[1].pads {
                     if open & !second.drivers() == 0 && first.drivers() & second.drivers() == 0 {
                         let pads = [first, second];
-                        let timing = time_network::<W>(cells, &pads, &self.target_sigs, depth);
-                        self.placer.offer(cells, &pads, depth, timing);
+                        self.placer.offer(cells, &pads, depth, timing(&pads));
                     }
                 }
             }
@@ -347,7 +356,22 @@ pub fn search(targets: &[Vec<u8>], constraints: Constraints) -> Result<Design, S
     }
 }
 
-fn better_fast(a: &Design, b: &Design) -> bool {
+fn better_fast(a: &Design, b: &Design, spatial: bool) -> bool {
+    if spatial {
+        let key = |d: &Design| {
+            let g = crate::grid::Grid::new(&d.layout).expect("verified layout");
+            let Pos(w, h, l) = g.size;
+            crate::fabric::spatial::score(
+                RankMode::Fast,
+                d.devices,
+                d.timing,
+                w * l,
+                h,
+                g.cells.len(),
+            )
+        };
+        return key(a) < key(b);
+    }
     let key = |d: &Design| {
         let (_, Pos(w, _, h)) = d.layout.bounds();
         (
@@ -367,10 +391,8 @@ fn search_width<const W: usize>(
 ) -> Result<Design, String> {
     let Constraints {
         budget,
-        size,
         depth,
         inputs,
-        flow,
         rank,
         ..
     } = constraints;
@@ -385,7 +407,7 @@ fn search_width<const W: usize>(
         cells: [Cell::Read(A); LIMIT],
         depth: [0; SLOTS],
         goals: targets.iter().map(|t| Goal::new(t)).collect(),
-        placer: Placer::new(targets, size, inputs, flow, rank),
+        placer: Placer::for_limits(targets, constraints),
         branches: None,
         max_depth: depth,
         input_mode: inputs,
@@ -428,7 +450,10 @@ fn search_width<const W: usize>(
         }
         let branches = search.branches.take().unwrap();
         if let Some(winner) = branches.place_single_flag(targets, constraints) {
-            if best.as_ref().is_none_or(|b| better_fast(&winner, b)) {
+            if best
+                .as_ref()
+                .is_none_or(|b| better_fast(&winner, b, constraints.height.is_some()))
+            {
                 best = Some(winner);
             }
             if rank != RankMode::Fast {
@@ -440,10 +465,14 @@ fn search_width<const W: usize>(
         let branch_cap = if inputs == InputMode::Wire { 3 } else { 4 };
         for flag in 0..2 {
             if W == 8
+                && !constraints.flow
                 && let Some(winner) =
                     crate::compose::compose_carry_stage(targets, flag, constraints)
             {
-                if best.as_ref().is_none_or(|b| better_fast(&winner, b)) {
+                if best
+                    .as_ref()
+                    .is_none_or(|b| better_fast(&winner, b, constraints.height.is_some()))
+                {
                     best = Some(winner);
                 }
                 if rank != RankMode::Fast {
@@ -459,7 +488,10 @@ fn search_width<const W: usize>(
                 }
                 let branches = search.branches.take().unwrap();
                 if let Some(winner) = branches.place(targets, flag, constraints) {
-                    if best.as_ref().is_none_or(|b| better_fast(&winner, b)) {
+                    if best
+                        .as_ref()
+                        .is_none_or(|b| better_fast(&winner, b, constraints.height.is_some()))
+                    {
                         best = Some(winner);
                     }
                     if rank != RankMode::Fast {
@@ -480,7 +512,19 @@ fn search_width<const W: usize>(
 impl std::fmt::Display for Design {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         use crate::circuit::name;
-        let (Pos(x0, _, z0), Pos(w, _, l)) = self.layout.bounds();
+        let (Pos(x0, y0, z0), Pos(w, layers, l)) = self.layout.bounds();
+        let grid = if layers > 1 {
+            let g = crate::grid::Grid::new(&self.layout).map_err(|_| std::fmt::Error)?;
+            writeln!(
+                f,
+                "3D layout, {w} x {} x {l} including supports, volume {}",
+                g.size.1,
+                w * g.size.1 * l
+            )?;
+            Some(g)
+        } else {
+            None
+        };
         writeln!(
             f,
             "{} devices, depth {}, est. {:.3} mean / {} peak game ticks, {w} x {l} floor, {} occupied",
@@ -488,7 +532,7 @@ impl std::fmt::Display for Design {
             self.depth,
             self.timing.mean(),
             self.timing.worst,
-            self.layout.0.len()
+            grid.as_ref().map_or(self.layout.0.len(), |g| g.cells.len())
         )?;
         if self.cells.is_empty() {
             writeln!(f, "  (composed two-stage 2D layout)")?;
@@ -528,17 +572,25 @@ impl std::fmt::Display for Design {
             }
         }
         let pads = self.layout.pads();
-        writeln!(f, "\nTop layer, north at top, arrows point to outputs")?;
-        for z in z0..z0 + l {
-            for x in x0..x0 + w {
-                let p = Pos(x, 0, z);
-                let label = match self.layout.at(p) {
-                    None => "--".to_owned(),
-                    Some(b) => crate::plan::ascii(b, p == pads[0]),
-                };
-                write!(f, " {label:>2}")?;
+        let height = grid.as_ref().map_or(1, |g| g.size.1);
+        for layer in 0..height {
+            if grid.is_some() {
+                writeln!(f, "\nY={layer}, north at top, arrows point to outputs")?;
+            } else {
+                writeln!(f, "\nTop layer, north at top, arrows point to outputs")?;
             }
-            writeln!(f)?;
+            for z in z0..z0 + l {
+                for x in x0..x0 + w {
+                    let p = Pos(x, grid.as_ref().map_or(y0, |g| g.min.1 + layer), z);
+                    let block = grid.as_ref().map_or_else(|| self.layout.at(p), |g| g.at(p));
+                    let label = match block {
+                        None => "--".to_owned(),
+                        Some(b) => crate::plan::ascii(b, p == pads[0]),
+                    };
+                    write!(f, " {label:>2}")?;
+                }
+                writeln!(f)?;
+            }
         }
         write!(
             f,

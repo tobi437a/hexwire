@@ -3,12 +3,15 @@
 //! or perimeter input wire.
 use crate::{
     circuit::{A, B, C, FULL, INPUTS, Mode},
-    design::{Cell, Design, InputMode, Output, RankMode},
+    design::{Cell, Constraints, Design, InputMode, Output, RankMode},
     layout::{Block, Dir, Footprint, Layout, Pos},
     settled::{Timing, check_and_time, driver, wire},
 };
 use Block::*;
 use Dir::*;
+
+#[path = "fabric3d.rs"]
+pub(crate) mod spatial;
 
 const DIRS: [Dir; 4] = [West, East, North, South];
 pub const AREA_2D: i32 = 36;
@@ -384,9 +387,25 @@ pub struct Placer<'a> {
     pub rank: RankMode,
     pub fuel_per_offer: usize,
     best_score: Score,
+    pub spatial: Option<spatial::Search>,
 }
 
 impl<'a> Placer<'a> {
+    pub fn for_limits(targets: &'a [Vec<u8>], limits: Constraints) -> Self {
+        let mut placer = Self::new(
+            targets,
+            limits.size,
+            limits.inputs,
+            limits.flow,
+            limits.rank,
+        );
+        if let Some(height) = limits.height {
+            placer.spatial = Some(spatial::Search::new(height, targets));
+            placer.size = limits.size.unwrap_or(Footprint(48, 48));
+        }
+        placer
+    }
+
     pub fn new(
         targets: &'a [Vec<u8>],
         size: Option<Footprint>,
@@ -411,6 +430,7 @@ impl<'a> Placer<'a> {
             barrel_c: false,
             rank,
             fuel_per_offer: if three_in { 600_000 } else { usize::MAX },
+            spatial: None,
             best_score: (u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX),
         }
     }
@@ -435,6 +455,11 @@ impl<'a> Placer<'a> {
     }
 
     pub fn offer(&mut self, cells: &[Cell], pads: &[Output], depth: usize, timing: Timing) {
+        if let Some(mut space) = self.spatial.take() {
+            space.offer(self, cells, pads, depth);
+            self.spatial = Some(space);
+            return;
+        }
         let three_in = self.targets.iter().any(|t| t.len() == 512);
         let total_fuel = self.fuel_per_offer;
         if three_in || total_fuel != usize::MAX {
