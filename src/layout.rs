@@ -1,0 +1,235 @@
+use crate::circuit::{A, B, Circuit, FULL, INPUTS, Id, Mode, ONE, ZERO};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Pos(pub i32, pub i32);
+
+impl Pos {
+    fn step(self, dir: Dir) -> Pos {
+        let Pos(x, z) = self;
+        match dir {
+            Dir::West => Pos(x - 1, z),
+            Dir::East => Pos(x + 1, z),
+            Dir::North => Pos(x, z - 1),
+            Dir::South => Pos(x, z + 1),
+        }
+    }
+
+    fn adjacent(self, other: Pos) -> bool {
+        self.0.abs_diff(other.0) + self.1.abs_diff(other.1) == 1
+    }
+}
+
+// Java's 'facing' property points back toward the rear input.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Dir {
+    West,
+    East,
+    North,
+    South,
+}
+
+impl Dir {
+    fn sides(self) -> [Dir; 2] {
+        match self {
+            Self::West | Self::East => [Self::North, Self::South],
+            Self::North | Self::South => [Self::West, Self::East],
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Block {
+    Comparator(Dir, Mode),
+    Source(Id),
+    Pad,
+}
+
+#[derive(Clone, Copy)]
+struct Task {
+    id: Id,
+    pos: Pos,
+    facing: Dir,
+    side: bool,
+}
+
+#[derive(Default, Debug)]
+pub struct Layout(pub Vec<(Pos, Block)>);
+
+impl Layout {
+    pub fn bounds(&self) -> (Pos, Pos) {
+        let mut min = Pos(0, 0);
+        let mut max = Pos(0, 0);
+        for &(Pos(x, z), _) in &self.0 {
+            min = Pos(min.0.min(x), min.1.min(z));
+            max = Pos(max.0.max(x), max.1.max(z));
+        }
+        (min, Pos(max.0 - min.0 + 1, max.1 - min.1 + 1))
+    }
+
+    fn insert(&mut self, pos: Pos, block: Block) -> bool {
+        // Keep the output pad clear. Every redstone block may touch just
+        // its intended comparator, since it powers all four directions.
+        if (pos != Pos(0, 0) && pos.adjacent(Pos(1, 0)))
+            || self.0.iter().any(|&(p, b)| {
+                p == pos
+                    || (pos.adjacent(p)
+                        && matches!((block, b), (Block::Comparator(..), Block::Source(FULL))))
+            })
+        {
+            return false;
+        }
+        if block == Block::Source(FULL)
+            && self
+                .0
+                .iter()
+                .filter(|&&(p, b)| pos.adjacent(p) && matches!(b, Block::Comparator(..)))
+                .count()
+                > 1
+        {
+            return false;
+        }
+        self.0.push((pos, block));
+        true
+    }
+
+    // Grow backward from the output. Unfold fan-out into separate copies.
+    // Backtrack on collisions, trying both side ports and straight buffers.
+    fn route(
+        &mut self,
+        c: &Circuit,
+        mut tasks: Vec<Task>,
+        buffers: usize,
+        fuel: &mut usize,
+    ) -> bool {
+        let Some(task) = tasks.pop() else {
+            return true;
+        };
+        if *fuel == 0 {
+            return false;
+        }
+        *fuel -= 1;
+        let Task {
+            id,
+            pos,
+            facing,
+            side,
+        } = task;
+        let mark = self.0.len();
+        let rear = pos.step(facing);
+        if id < INPUTS {
+            let placed = if side && id != FULL {
+                self.insert(pos, Block::Comparator(facing, Mode::Compare))
+                    && self.insert(rear, Block::Source(id))
+            } else {
+                self.insert(pos, Block::Source(id))
+            };
+            if placed && self.route(c, tasks.clone(), buffers, fuel) {
+                return true;
+            }
+        } else {
+            let gate = c.gates[id - INPUTS];
+            if self.insert(pos, Block::Comparator(facing, gate.mode)) {
+                for dir in facing.sides() {
+                    let mut rest = tasks.clone();
+                    rest.push(Task {
+                        id: gate.side,
+                        pos: pos.step(dir),
+                        facing: dir,
+                        side: true,
+                    });
+                    rest.push(Task {
+                        id: gate.rear,
+                        pos: rear,
+                        facing,
+                        side: false,
+                    });
+                    if self.route(c, rest, buffers, fuel) {
+                        return true;
+                    }
+                }
+            }
+        }
+        self.0.truncate(mark);
+        if buffers > 0 && self.insert(pos, Block::Comparator(facing, Mode::Compare)) {
+            tasks.push(Task {
+                id,
+                pos: rear,
+                facing,
+                side: false,
+            });
+            if self.route(c, tasks, buffers - 1, fuel) {
+                return true;
+            }
+        }
+        self.0.truncate(mark);
+        false
+    }
+
+    pub fn place(c: &Circuit, output: Id) -> Result<Self, String> {
+        if output < INPUTS {
+            return Err("export requires a comparator output".into());
+        }
+        let mut layout = Self(vec![(Pos(1, 0), Block::Pad)]);
+        let root = Task {
+            id: output,
+            pos: Pos(0, 0),
+            facing: Dir::West,
+            side: false,
+        };
+        for buffers in 0..=8 {
+            if layout.route(c, vec![root], buffers, &mut 500_000) {
+                let (_, size) = layout.bounds();
+                if size.0 <= 48 && size.1 <= 48 {
+                    return Ok(layout);
+                }
+                break;
+            }
+        }
+        Err("no layout found within planar routing budget".into())
+    }
+
+    // Read only placed blocks and their directions, independently of gate IDs.
+    fn signal(&self, pos: Pos, input: Dir, side: bool, a: u8, b: u8) -> u8 {
+        match self
+            .0
+            .iter()
+            .find(|(p, _)| *p == pos)
+            .map(|&(_, block)| block)
+        {
+            Some(Block::Source(FULL)) => 15,
+            Some(Block::Source(id)) if !side => match id {
+                A => a,
+                B => b,
+                ONE => 1,
+                ZERO => 0,
+                _ => unreachable!(),
+            },
+            Some(Block::Comparator(facing, mode)) if facing == input => {
+                let rear = self.signal(pos.step(facing), facing, false, a, b);
+                let lateral = facing
+                    .sides()
+                    .map(|d| self.signal(pos.step(d), d, true, a, b));
+                let power = lateral[0].max(lateral[1]);
+                match mode {
+                    Mode::Sub => rear.saturating_sub(power),
+                    Mode::Compare if rear >= power => rear,
+                    Mode::Compare => 0,
+                }
+            }
+            _ => 0,
+        }
+    }
+
+    pub fn check(&self, target: &crate::search::Spec) -> Result<(), String> {
+        for a in 0..16 {
+            for b in 0..16 {
+                if self.signal(Pos(0, 0), Dir::West, false, a, b)
+                    != target[usize::from(a) * 16 + usize::from(b)]
+                {
+                    return Err(format!("layout failed at A={a}, B={b}"));
+                }
+            }
+        }
+        Ok(())
+    }
+}

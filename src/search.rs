@@ -1,0 +1,230 @@
+use crate::circuit::{A, B, Circuit, FULL, Gate, INPUTS, Mode, ONE, ZERO};
+
+pub const LIMIT: usize = 6;
+const SLOTS: usize = INPUTS + 2 * LIMIT;
+pub type Spec = [u8; 256];
+
+pub fn table(f: impl Fn(u8, u8) -> u8) -> Spec {
+    std::array::from_fn(|i| f((i / 16) as u8, (i % 16) as u8))
+}
+
+// Four bit planes, each carrying all 256 input pairs.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+struct Signal([[u64; 4]; 4]);
+
+impl Signal {
+    fn pack(spec: &Spec) -> Self {
+        let mut s = Self::default();
+        for (i, &v) in spec.iter().enumerate() {
+            assert!(v < 16);
+            for (bit, plane) in s.0.iter_mut().enumerate() {
+                plane[i / 64] |= u64::from((v >> bit) & 1) << (i % 64);
+            }
+        }
+        s
+    }
+
+    #[inline]
+    fn apply(&self, side: &Self, mode: Mode) -> Self {
+        let mut out = Self::default();
+        for word in 0..4 {
+            let mut borrow = 0;
+            for bit in 0..4 {
+                let a = self.0[bit][word];
+                let b = side.0[bit][word];
+                out.0[bit][word] = match mode {
+                    Mode::Sub => a ^ b ^ borrow,
+                    Mode::Compare => a,
+                };
+                borrow = (!a & b) | (!(a ^ b) & borrow);
+            }
+            // Underflow means rear < side. Both modes return zero there.
+            for plane in &mut out.0 {
+                plane[word] &= !borrow;
+            }
+        }
+        out
+    }
+}
+
+#[derive(Default, Debug)]
+pub struct Stats {
+    pub candidates: u64,
+    pub duplicates: u64,
+}
+
+struct Search {
+    base: usize,
+    target: Signal,
+    signals: [Signal; SLOTS],
+    gates: [Gate; LIMIT],
+    depth: [usize; SLOTS],
+    best: [Gate; LIMIT],
+    best_depth: usize,
+    stats: Stats,
+}
+
+impl Search {
+    // 'sinks' tracks gates not yet used by another gate. In a minimum DAG
+    // every one of them must eventually feed the single output.
+    fn visit(&mut self, n: usize, left: usize, sinks: u32) {
+        let next = self.base + n;
+        for rear in 0..next {
+            if rear == ZERO {
+                continue;
+            }
+            for side in 0..next {
+                if side == rear || side == ZERO {
+                    continue;
+                }
+                let pending = sinks & !(1 << rear | 1 << side);
+                // Each additional gate can reduce the sink count by at most one.
+                if pending.count_ones() as usize >= left {
+                    continue;
+                }
+                let depth = 1 + self.depth[rear].max(self.depth[side]);
+                if depth >= self.best_depth {
+                    continue;
+                }
+                for mode in [Mode::Sub, Mode::Compare] {
+                    let gate = Gate { rear, side, mode };
+                    // The lexicographically first topological order has no
+                    // adjacent independent gates that could be swapped into order.
+                    if n > 0 && rear != next - 1 && side != next - 1 && gate < self.gates[n - 1] {
+                        continue;
+                    }
+                    self.stats.candidates += 1;
+                    let result = self.signals[rear].apply(&self.signals[side], mode);
+                    self.gates[n] = gate;
+                    if left == 1 {
+                        if result == self.target && depth < self.best_depth {
+                            self.best_depth = depth;
+                            self.best = self.gates;
+                        }
+                    } else if self.signals[..next].contains(&result) {
+                        self.stats.duplicates += 1;
+                    } else {
+                        self.signals[next] = result;
+                        self.depth[next] = depth;
+                        self.visit(n + 1, left - 1, pending | 1 << next);
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn synthesize(spec: &Spec, max_gates: usize) -> (Option<Circuit>, Stats) {
+    extend(&Circuit::default(), spec, max_gates)
+}
+
+// Keep previously synthesized gates available as free taps for the next goal.
+pub fn extend(prefix: &Circuit, spec: &Spec, max_gates: usize) -> (Option<Circuit>, Stats) {
+    let base = INPUTS + prefix.gates.len();
+    assert!(max_gates <= LIMIT && base + max_gates <= SLOTS);
+    let mut s = Search {
+        base,
+        target: Signal::pack(spec),
+        signals: [Signal::default(); SLOTS],
+        gates: [Gate::default(); LIMIT],
+        depth: [0; SLOTS],
+        best: [Gate::default(); LIMIT],
+        best_depth: usize::MAX,
+        stats: Stats::default(),
+    };
+    s.signals[A] = Signal::pack(&table(|a, _| a));
+    s.signals[B] = Signal::pack(&table(|_, b| b));
+    s.signals[FULL] = Signal::pack(&[15; 256]);
+    s.signals[ONE] = Signal::pack(&[1; 256]);
+    for (i, g) in prefix.gates.iter().enumerate() {
+        s.signals[INPUTS + i] = s.signals[g.rear].apply(&s.signals[g.side], g.mode);
+        s.depth[INPUTS + i] = 1 + s.depth[g.rear].max(s.depth[g.side]);
+    }
+    if let Some(id) = s.signals[..base].iter().position(|x| *x == s.target) {
+        return (
+            Some(Circuit {
+                gates: prefix.gates.clone(),
+                outputs: vec![id],
+            }),
+            s.stats,
+        );
+    }
+    for count in 1..=max_gates {
+        s.visit(0, count, 0);
+        if s.best_depth != usize::MAX {
+            return (
+                Some(Circuit {
+                    gates: [prefix.gates.as_slice(), &s.best[..count]].concat(),
+                    outputs: vec![base + count - 1],
+                }),
+                s.stats,
+            );
+        }
+    }
+    (None, s.stats)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn agrees_with_unpruned_two_gate_enumeration() {
+        use std::collections::HashMap;
+        let mut wires = vec![
+            table(|a, _| a),
+            table(|_, b| b),
+            [15; 256],
+            [1; 256],
+            [0; 256],
+        ];
+        let mut costs = HashMap::new();
+        fn enumerate(wires: &mut Vec<Spec>, costs: &mut HashMap<Spec, usize>) {
+            let count = wires.len() - INPUTS;
+            for &w in wires.iter() {
+                let best = costs.entry(w).or_insert(count);
+                *best = (*best).min(count);
+            }
+            if count == 2 {
+                return;
+            }
+            for r in 0..wires.len() {
+                for s in 0..wires.len() {
+                    for sub in [true, false] {
+                        let t = std::array::from_fn(|i| {
+                            let (x, y) = (wires[r][i], wires[s][i]);
+                            if sub {
+                                x.saturating_sub(y)
+                            } else if x >= y {
+                                x
+                            } else {
+                                0
+                            }
+                        });
+                        wires.push(t);
+                        enumerate(wires, costs);
+                        wires.pop();
+                    }
+                }
+            }
+        }
+        enumerate(&mut wires, &mut costs);
+        for (spec, cost) in costs {
+            let solution = synthesize(&spec, 2).0.unwrap();
+            assert_eq!(solution.gates.len(), cost);
+            crate::specs::verify(&solution, &[spec]).unwrap();
+        }
+    }
+    #[test]
+    fn bit_planes_match_all_nibble_pairs() {
+        let a = Signal::pack(&table(|x, _| x));
+        let b = Signal::pack(&table(|_, y| y));
+        assert_eq!(
+            a.apply(&b, Mode::Sub),
+            Signal::pack(&table(u8::saturating_sub))
+        );
+        assert_eq!(
+            a.apply(&b, Mode::Compare),
+            Signal::pack(&table(|x, y| if x >= y { x } else { 0 }))
+        );
+    }
+}
