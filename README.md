@@ -3,12 +3,15 @@
 Hexwire synthesizes planar and 3D analog redstone circuits for Minecraft Java Edition. Give it one or two truth tables over signal strengths `A`, `B`, and optional binary carry/borrow-in `C` (`0` or `15`). It searches for the logic, places and routes the blocks, simulates discrete game-tick latency, verifies all 256 or 512 input states, and exports an SVG plan and Java `.nbt` structure.
 
 ```sh
+cargo run --release -- cca --slices 4 --svg cca4.svg --nbt cca4.nbt
 cargo run --release -- design max --3d --compact --max 2 --svg stack_max.svg --nbt stack_max.nbt
 cargo run --release -- design abs --3d --inputs wire --max 4 --svg wire_abs.svg --nbt wire_abs.nbt
 cargo run --release -- design sat-add --inputs wire --flow --svg wire_sat_add.svg --nbt wire_sat_add.nbt
 cargo run --release -- design full-sum full-carry --3d --inputs wire --flow --svg flow_full_adder.svg --nbt flow_full_adder.nbt
 cargo run --release -- design full-sum full-carry --inputs wire --tile y:4 --slices 2 --svg tile_full_adder.svg --nbt tiled2_full_adder.nbt
 ```
+
+**Four-digit addition** now peaks at **18 game ticks** with [carry-cancel](examples/cca4.nbt), down from 46 for [ripple](examples/tiled4_full_adder.nbt) on the same 2,016 transitions. The carry-cancel build uses 110 devices versus 92 and fits on a 16 × 7 floor versus 10 × 12. [Wiring and measurements](docs/cca.md)
 
 ![Four layers of the 3 × 4 × 1 maximum circuit, including supports](examples/stack_max.svg)
 

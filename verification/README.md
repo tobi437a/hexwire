@@ -70,6 +70,10 @@ Original player builds may differ from our reconstructions. All 65 benchmark con
 
 All seven single-stage spatial builds (`stack_max`–`spatial_adder`) matched Rust means/peaks; the five untiled composed 3D builds differed by 0.16–0.46 mean ticks from Rust estimates due to same-priority update order, while all peak ticks matched. `flow_full_adder` also beat `wire_full_adder` on 114/512 trials (40 slower; 425/238 in stress) and cut peak delay from 20 to 18; `wire_full_subtractor` trades +1.06 mean ticks for West→East wire-bus I/O in 15% less floor. [CLI tests](../tests/cli.rs) reproduce all exports.
 
+## Multi-digit carry-cancel suite
+
+Run `python verification/run.py --cca` and add `--stress` for 2,016 trials. This separate suite drives one to four digits and compares two and four against ripple in the same 72-tick windows. [Results, trial mix and rail checks](../docs/cca.md#verification) use different inputs from the two-slice tests above.
+
 ## Key paired A/B comparisons
 
 - **`min`, `fast_adder`, `fast_carry`:** Tick-aware `min` (`4 × 4`) cuts mean delay vs `v1_min` (`4 × 3`) from 4.688 to 3.777 (328/153; beats `old_min` 4.402 on 321/512). `fast_adder` (`6 × 6`, 12 dev) cuts `adder` 7.781→7.457 (253/207) and vs `reference_adder` (7.172, `8 × 9`) wins 141/512 vs 202 slower in half the area. `fast_carry` lowers standard mean 3.680→3.336 (140/133; stress 3.297 vs 3.260).

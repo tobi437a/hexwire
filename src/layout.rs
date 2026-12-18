@@ -134,6 +134,13 @@ impl Layout {
         }
     }
 
+    pub fn devices(&self) -> usize {
+        self.0
+            .iter()
+            .filter(|(_, b)| matches!(b, Block::Comparator(..) | Block::Repeater(_)))
+            .count()
+    }
+
     pub fn pads(&self) -> Vec<Pos> {
         let mut pads: Vec<_> = self
             .0

@@ -45,6 +45,24 @@ fn unpack(bytes: &[u8]) -> Vec<u8> {
 #[test]
 fn exported_structures_match_examples() {
     for (args, name) in [
+        (&["cca", "--slices", "1"][..], "cca1"),
+        (&["cca", "--slices", "2"][..], "cca2"),
+        (&["cca", "--slices", "3"][..], "cca3"),
+        (&["cca"][..], "cca4"),
+        (
+            &[
+                "design",
+                "full-sum",
+                "full-carry",
+                "--inputs",
+                "wire",
+                "--tile",
+                "y:4",
+                "--slices",
+                "4",
+            ][..],
+            "tiled4_full_adder",
+        ),
         (&["adder"][..], "adder"),
         (&["design", "wrap", "carry"][..], "adder"),
         (&["design", "wrap", "carry", "--fast"][..], "fast_adder"),
@@ -291,34 +309,35 @@ fn exported_structures_match_examples() {
         let mut command = cli();
         command.args(args).arg("--nbt").arg(&path);
         let svg = path.with_extension("svg");
-        let with_svg = args[0] == "design"
-            && matches!(
-                name,
-                "sort"
-                    | "adder"
-                    | "fast_adder"
-                    | "subtractor"
-                    | "shallow_subtractor"
-                    | "full_adder"
-                    | "full_subtractor"
-                    | "wire_sat_add"
-                    | "stack_max"
-                    | "stack_abs"
-                    | "wire_abs"
-                    | "wire_full_borrow"
-                    | "wire_full_carry"
-                    | "spatial_adder"
-                    | "wire_subtractor"
-                    | "stack_full_adder"
-                    | "wire_full_adder"
-                    | "flow_full_adder"
-                    | "stack_full_subtractor"
-                    | "wire_full_subtractor"
-                    | "tile_carry"
-                    | "tile_half_adder"
-                    | "tile_full_adder"
-                    | "tile_full_subtractor"
-            );
+        let with_svg = name == "cca4"
+            || args[0] == "design"
+                && matches!(
+                    name,
+                    "sort"
+                        | "adder"
+                        | "fast_adder"
+                        | "subtractor"
+                        | "shallow_subtractor"
+                        | "full_adder"
+                        | "full_subtractor"
+                        | "wire_sat_add"
+                        | "stack_max"
+                        | "stack_abs"
+                        | "wire_abs"
+                        | "wire_full_borrow"
+                        | "wire_full_carry"
+                        | "spatial_adder"
+                        | "wire_subtractor"
+                        | "stack_full_adder"
+                        | "wire_full_adder"
+                        | "flow_full_adder"
+                        | "stack_full_subtractor"
+                        | "wire_full_subtractor"
+                        | "tile_carry"
+                        | "tile_half_adder"
+                        | "tile_full_adder"
+                        | "tile_full_subtractor"
+                );
         if with_svg {
             command.arg("--svg").arg(&svg);
         }
@@ -372,6 +391,11 @@ fn legacy_solver_still_reproduces_the_comparison_builds() {
 #[test]
 fn design_rejects_bad_constraints_and_impossible_floors() {
     for args in [
+        &["cca", "--slices", "0"][..],
+        &["cca", "--slices", "5"],
+        &["cca", "--slices"],
+        &["cca", "--svg", "same", "--nbt", "same"],
+        &["cca", "--inputs", "barrel"],
         &["design"][..],
         &["design", "min", "max", "abs"],
         &["design", "max", "--max", "25"],
@@ -508,4 +532,24 @@ fn tileable_mode_verifies_pitch_and_multi_slice_export() {
         "{text}"
     );
     fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn standalone_carry_flags_match_both_pad_orders() {
+    for pair in [
+        ["generate", "cancel"],
+        ["generate", "propagate"],
+        ["propagate", "cancel"],
+    ] {
+        let out = cli()
+            .args(["design", pair[0], pair[1], "--inputs", "wire", "--3d"])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{pair:?} {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(String::from_utf8_lossy(&out.stdout).contains("Verified all 256"));
+    }
 }

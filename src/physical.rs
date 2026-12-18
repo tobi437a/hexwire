@@ -386,20 +386,27 @@ impl Compiled {
         })
     }
 
-    fn init<const W: usize>(&self, inputs: &[Signal<W>; INPUTS]) -> Vec<Signal<W>> {
+    fn init<const W: usize>(&self, input: impl Fn(Pos, usize) -> Signal<W>) -> Vec<Signal<W>> {
         self.grid
             .cells
             .iter()
-            .map(|&(_, b)| match b {
-                Source(id) | InputWire(id) => inputs[id],
-                FullBarrel => inputs[FULL],
+            .map(|&(p, b)| match b {
+                Source(id) | InputWire(id) => input(p, id),
+                FullBarrel => input(p, FULL),
                 _ => Signal::default(),
             })
             .collect()
     }
 
     pub fn settled<const W: usize>(&self, inputs: &[Signal<W>; INPUTS]) -> Vec<Signal<W>> {
-        let mut vals = self.init(inputs);
+        self.settled_by(|_, id| inputs[id])
+    }
+
+    pub fn settled_by<const W: usize>(
+        &self,
+        input: impl Fn(Pos, usize) -> Signal<W>,
+    ) -> Vec<Signal<W>> {
+        let mut vals = self.init(input);
         for w in &self.dust {
             w.update(&mut vals);
         }
@@ -425,7 +432,7 @@ impl Compiled {
         inputs: &[Signal<8>; INPUTS],
         mut sample: impl FnMut(&[Signal<8>]) -> bool,
     ) -> bool {
-        let mut vals = self.init(inputs);
+        let mut vals = self.init(|_, id| inputs[id]);
         for d in &self.devices {
             vals[d.id] = settled[d.id].permute(prev);
         }

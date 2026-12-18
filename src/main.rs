@@ -1,3 +1,4 @@
+mod cca;
 mod circuit;
 mod compose;
 mod design;
@@ -27,12 +28,13 @@ const HELP: &str = "Hexwire | Java Edition 1.21.1 analog logic
                  [--inputs barrel|wire] [--flow] [--tile z:P|y:P] [--slices N]
                  [--fast|--compact] [--internal-flag]
                  [--3d] [--height H] [--svg PATH] [--nbt PATH]
+  hexwire cca [--slices 1..4] [--svg PATH] [--nbt PATH]
   hexwire adder [--nbt PATH]
   hexwire split-add [--nbt PATH]
   hexwire probes-3d DIR [--check|--stress]
 
 Targets (2-input A, B): sub, cmp, min, max, abs, sat-add, excess, carry, wrap,
-                        complement, wrap-sub, borrow
+                        complement, wrap-sub, borrow, generate, propagate, cancel
 Targets (3-input A, B, binary C): full-sum, full-carry, full-diff, full-borrow
 Tables contain 256 (A, B) or 512 (C=0 then C=15) hex digits. Whitespace is ignored.
 --3d enables spatial placement with up to 4 blocks of height including supports.
@@ -42,7 +44,8 @@ Tables contain 256 (A, B) or 512 (C=0 then C=15) hex digits. Whitespace is ignor
 --tile z:P|y:P enforces tileable/stackable pitch P along Z (wide) or Y (tall)
                with aligned West->East bus ports and zero cross-slice coupling
                (plus Cout -> next Cin chaining on 3-input carry/borrow circuits).
---slices N exports N tiled copies (1..16) into the --nbt structure (with --tile).
+cca synthesizes a carry-cancel wire adder (default 4 digits, vertical pitch 4).
+For design, --slices N exports N tiled copies (1..16) into the --nbt structure (with --tile).
 --fast optimizes simulated game ticks across device counts up to --max.
 --compact prioritizes floor area ahead of simulated ticks at minimum devices.
 --max limits devices (design: 1..24, default 24; solve: 0..6, default 4). --depth limits device chain (1..24).
@@ -217,7 +220,8 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
         }
     }
     if let Some(file) = svg {
-        fs::write(&file, plan::svg(&d, &names)).map_err(|e| format!("{file}: {e}"))?;
+        fs::write(&file, plan::svg(&d.layout, d.devices, d.depth, &names))
+            .map_err(|e| format!("{file}: {e}"))?;
         println!("Saved {file}.");
     }
     if let Some(path) = path {
@@ -265,6 +269,9 @@ fn run() -> Result<(), String> {
             std::path::Path::new(&args[1]),
             args.get(2).map(String::as_str),
         );
+    }
+    if args.first().is_some_and(|s| s == "cca") {
+        return cca::run(args.into_iter().skip(1));
     }
     if args.first().is_some_and(|s| s == "design") {
         return run_design(args.into_iter().skip(1));

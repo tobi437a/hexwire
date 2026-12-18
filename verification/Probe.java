@@ -42,6 +42,7 @@ public class Probe {
         final List<BlockPos> signals = new ArrayList<>();
         StringBuilder trace;
         int tracePads;
+        final List<Rail> rails = new ArrayList<>();
         boolean wireDriven, threeInput;
         int count, repeaters, constants, failures, lastWrong, worst, total;
         final List<Integer> delays = new ArrayList<>();
@@ -117,13 +118,26 @@ public class Probe {
                     if (floor.is(Blocks.CONCRETE.lime())) attachWireDriver(world, origin, w, l, pos, c);
                 }
             }
-            boolean tiled2 = name.startsWith("tiled2_");
+            boolean tiled2 = !CCA && name.startsWith("tiled2_");
             threeInput = !c.isEmpty() || (!tables.isEmpty() && tables.get(0).length() == 512)
                     || name.startsWith("full_") || name.contains("full_");
             boolean twoOutputs = name.endsWith("adder") || name.endsWith("subtractor") || name.endsWith("split_add")
                     || name.endsWith("sort") || name.equals("overflow");
             int outputs = tiled2 ? (threeInput ? 3 : 2)
                     : (tables.isEmpty() ? (twoOutputs ? 2 : 1) : tables.size());
+            if (CCA) {
+                boolean cancel = name.startsWith("cca");
+                int digits = Character.digit(name.charAt(cancel ? 3 : 5),10);
+                outputs = digits + 1;
+                if (a.size()!=digits || b.size()!=digits || c.size()!=1 || !wireDriven)
+                    throw new AssertionError("Unexpected multi-digit ports on " + name);
+                // The carry pad precedes the highest sum on the top deck.
+                if (cancel) {
+                    Collections.swap(pads,digits-1,digits);
+                    rails.add(new Rail(origin, digits, true));
+                    rails.add(new Rail(origin, digits, false));
+                }
+            }
             if (trace != null) {
                 outputs = tracePads;
                 trace.append('\n');
@@ -133,7 +147,7 @@ public class Probe {
             if (tiled2) {
                 if (a.size() != 2 || b.size() != 2 || (threeInput ? c.size() != 1 : !c.isEmpty()))
                     throw new AssertionError("Unexpected tiled2 I/O counts for " + name);
-            } else if (!name.startsWith("old_") && !name.startsWith("reference") && !name.equals("v2_adder")
+            } else if (!CCA && !name.startsWith("old_") && !name.startsWith("reference") && !name.equals("v2_adder")
                     && (a.size()>1 || b.size()>1 || c.size()>1))
                 throw new AssertionError("Expected one shared input per variable");
             System.out.printf("HEXWIRE %s %dx%dx%d comparators=%d repeaters=%d inputs=%d/%d/%d%s full barrels=%d pads=%s%n",
@@ -250,6 +264,10 @@ public class Probe {
                     first == Math.min(x+y,15) && read(world,1) == Math.max(0,x+y-15);
                 default -> first == (x+y)%16 && read(world,1) == (x+y>=16?15:0);
             };
+            measure(world, x, y, cin, elapsed, ok);
+        }
+
+        void measure(ServerLevel world, int x, int y, int cin, int elapsed, boolean ok) {
             if (!ok) lastWrong=elapsed;
             if (elapsed==WINDOW-1) {
                 if (!ok && ++failures <= 4)
@@ -346,7 +364,57 @@ public class Probe {
         return build;
     }
 
-    static final int WINDOW=36;
+    static final boolean CCA = Files.exists(Path.of("cca.txt"));
+    static final int WINDOW = CCA ? 72 : 36;
+    // Independently check both glass ladders against the live repeater
+    // outputs, including during transitions, at game-tick resolution.
+    static class Rail {
+        final BlockPos[] dust, drivers;
+
+        Rail(BlockPos origin, int digits, boolean generate) {
+            dust = new BlockPos[4*digits-1];
+            drivers = new BlockPos[dust.length];
+            for (int i=0; i<dust.length; i++) {
+                int z = generate ? 4 + i%2 : 3 - i%2;
+                dust[i] = origin.offset(generate ? 7 : 8, i+1, z);
+                if (generate ? (i==0 || i%4==2) : i%4==1) drivers[i] = dust[i].west();
+            }
+        }
+
+        void check(ServerLevel world) {
+            int strength = 0;
+            for (int i=0; i<dust.length; i++) {
+                strength = Math.max(0,strength-1);
+                if (drivers[i]!=null && world.getBlockState(drivers[i]).getValue(RepeaterBlock.POWERED))
+                    strength = 15;
+                int actual = world.getBlockState(dust[i]).getValue(BlockStateProperties.POWER);
+                if (actual != strength)
+                    throw new AssertionError("Carry rail at " + dust[i] + " expected " + strength + " got " + actual);
+            }
+        }
+    }
+
+    record Word(int a, int b, int cin) {
+        void trial(ServerLevel world, Build build, int elapsed) {
+            int digits = build.a.size();
+            int mask = (1 << (4 * digits)) - 1;
+            if (elapsed == 0) {
+                build.lastWrong = -1;
+                for (int i=0; i<digits; i++) {
+                    build.drive(world,List.of(build.a.get(i)),(a >> (4*i)) & 15);
+                    build.drive(world,List.of(build.b.get(i)),(b >> (4*i)) & 15);
+                }
+                build.drive(world,build.c,15*cin);
+            }
+            for (Rail rail : build.rails) rail.check(world);
+            int sum = (a & mask) + (b & mask) + cin;
+            boolean ok = build.read(world,digits) == (sum > mask ? 15 : 0);
+            for (int i=0; i<digits; i++) ok &= build.read(world,i) == ((sum >> (4*i)) & 15);
+            build.measure(world,a & mask,b & mask,cin,elapsed,ok);
+        }
+    }
+
+    final List<Word> words = new ArrayList<>();
     final List<Build> builds = new ArrayList<>();
     final List<Integer> order = new ArrayList<>();
     final List<Integer> order3 = new ArrayList<>();
@@ -402,6 +470,26 @@ public class Probe {
             Random rng3 = new Random(441);
             while (order3.size() < order.size()) order3.add(rng3.nextInt(512));
         }
+        if (CCA) {
+            var random = new Random(442);
+            for (int i=0; i<order.size(); i++) {
+                int a = random.nextInt(65536), b = random.nextInt(65536);
+                int cin = random.nextInt(2);
+                // Alternating Cin through all four propagates, then force a
+                // generate or cancel at each possible position below a run.
+                if (i%8 < 2) {
+                    if (i%8 == 1) a = words.get(i-1).a;
+                    b = 65535-a;
+                    cin = i%2;
+                } else if (i%8 < 6) {
+                    int shift = 4*(i%8-2);
+                    a = (a & ~(15 << shift)) | (8 << shift);
+                    b = (65535-a) + ((i/8%2 == 0 ? 1 : -1) << shift);
+                    cin = i/8%2;
+                }
+                words.add(new Word(a,b,cin));
+            }
+        }
     }
 
     Build find(String name) {
@@ -430,7 +518,9 @@ public class Probe {
 
     void tick(GameTestServer server) {
         var world=server.overworld();
-        if (time==-60 && record) {
+        if (time==-60 && CCA) {
+            for (int cx=4;cx<=16;cx++) world.setChunkForced(cx,4,true);
+        } else if (time==-60 && record) {
             for (int cx=4;cx<=16;cx++) world.setChunkForced(cx,4,true);
         } else if (time==-60) {
             for (int cx=4;cx<=16;cx++) {
@@ -448,7 +538,13 @@ public class Probe {
             if (Files.exists(Path.of("custom.hex")))
                 for (int cx=4;cx<=6;cx++) for (int cz=8;cz<=10;cz++) world.setChunkForced(cx,cz,true);
         }
-        if (time==-40 && record) {
+        if (time==-40 && CCA) {
+            for (String id : List.of("cca2","tiled2_full_adder","cca4","tiled4_full_adder","cca1","cca3")) {
+                Build build = new Build(id);
+                build.load(world,new BlockPos(68+builds.size()*32,64,66));
+                builds.add(build);
+            }
+        } else if (time==-40 && record) {
             try {
                 for (String line : Files.readAllLines(Path.of("probes.txt"))) {
                     String[] fields = line.split(" ");
@@ -529,6 +625,10 @@ public class Probe {
             int value3=order3.get(row), c3=value3>=256?1:0, x3=(value3%256)/16, y3=value3%16;
             for (int i=0; i<builds.size(); i++) {
                 Build build=builds.get(row%2==0?i:builds.size()-1-i);
+                if (CCA) {
+                    words.get(row).trial(world,build,elapsed);
+                    continue;
+                }
                 int x = build.threeInput ? x3 : x2;
                 int y = build.threeInput ? y3 : y2;
                 int cin = build.threeInput ? c3 : 0;
@@ -563,7 +663,11 @@ public class Probe {
                         b.name,b.failures,order.size(),b.worst,(double)b.total/order.size());
                 errors+=b.failures;
             }
-            if (errors==0) {
+            if (errors==0 && CCA) {
+                compare("tiled2_full_adder","cca2");
+                compare("tiled4_full_adder","cca4");
+            }
+            if (errors==0 && !CCA) {
                 for (String name : List.of("reference","old_sat_add","v2_sat_add")) compare(name,"sat_add");
                 for (String name : List.of("old_adder","reference_adder","v2_adder","v3_adder",
                                            "v4_adder","wired_adder","compact_adder")) compare(name,"adder");
@@ -608,6 +712,8 @@ public class Probe {
                 if (builds.stream().anyMatch(b -> b.name.equals("wire_sort"))) compare("sort", "wire_sort");
                 if (builds.stream().anyMatch(b -> b.name.equals("wire_min"))) compare("min", "wire_min");
                 if (builds.stream().anyMatch(b -> b.name.equals("wire_carry"))) compare("carry", "wire_carry");
+            }
+            if (errors==0) {
                 try {Files.writeString(Path.of("verified.txt"),"Verified " + order.size() + " trials per build.");}
                 catch (Exception e) {throw new RuntimeException(e);}
             }

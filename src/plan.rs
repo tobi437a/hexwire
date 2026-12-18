@@ -2,12 +2,11 @@
 //! Symbols describe blocks, not inferred dust shapes or instantaneous power.
 use crate::{
     circuit::{A, B, C, Mode, ONE},
-    design::Design,
     grid::Grid,
     layout::{
         Block::{self, *},
         Dir::{self, *},
-        Pos,
+        Layout, Pos,
     },
 };
 use std::fmt::Write;
@@ -22,14 +21,14 @@ fn arrow(d: Dir) -> (char, i32) {
 }
 
 struct Symbol {
-    label: &'static str,
+    label: String,
     color: &'static str,
     facing: Option<Dir>,
     description: String,
 }
 
 impl Symbol {
-    fn new(b: Block, first: bool, names: &[String]) -> Self {
+    fn new(b: Block, index: usize, names: &[String]) -> Self {
         let (label, color, facing, description) = match b {
             Comparator(d, Mode::Compare) => ("C", "#b4e6df", Some(d), "Compare"),
             Comparator(d, Mode::Sub) => ("S", "#a9cbf8", Some(d), "Subtract"),
@@ -45,14 +44,18 @@ impl Symbol {
             Solid | Conductor(_) => ("##", "#c5ceda", None, "Smooth stone"),
             Glass => ("GL", "#b2eafa", None, "Glass"),
             Wire => ("..", "#ffb6b0", None, "Redstone dust"),
-            Pad if first => ("O1", "#fbd463", None, "Output 1"),
-            Pad => ("O2", "#fbd463", None, "Output 2"),
+            Pad => ("O", "#fbd463", None, "Output"),
             Source(_) | InputWire(_) => unreachable!("unsupported design source"),
         };
-        let description = if b == Pad && !names.is_empty() {
-            format!("Dust on gold · {}", names[usize::from(!first)])
+        let (label, description) = if b == Pad {
+            let number = index + 1;
+            let name = names.get(index).map_or_else(
+                || format!("Output {number}"),
+                |name| format!("Dust on gold · {name}"),
+            );
+            (format!("O{number}"), name)
         } else {
-            description.to_string()
+            (label.to_owned(), description.to_owned())
         };
         Self {
             label,
@@ -63,7 +66,7 @@ impl Symbol {
     }
 
     fn draw(&self, x: i32, y: i32, size: i32) -> String {
-        let (color, label) = (self.color, self.label);
+        let (color, label) = (self.color, self.label.as_str());
         let mut tile = format!(
             r#"<g transform="translate({x} {y}) scale({})">
 <rect x="-28" y="-28" width="56" height="56" rx="8" fill="{color}"/>"#,
@@ -84,8 +87,8 @@ impl Symbol {
 }
 
 pub fn ascii(block: Block, first: bool) -> String {
-    let symbol = Symbol::new(block, first, &[]);
-    let mut label = symbol.label.to_owned();
+    let symbol = Symbol::new(block, usize::from(!first), &[]);
+    let mut label = symbol.label;
     if let Some(d) = symbol.facing {
         label.push(arrow(d).0);
     }
@@ -94,8 +97,7 @@ pub fn ascii(block: Block, first: bool) -> String {
 
 // Names come only from the built-in target list or the literal "table".
 // Never interpolate user paths or file contents into XML.
-pub fn svg(design: &Design, names: &[String]) -> String {
-    let layout = &design.layout;
+pub fn svg(layout: &Layout, count: usize, depth: usize, names: &[String]) -> String {
     let (Pos(x0, y0, z0), Pos(w, layers, l)) = layout.bounds();
     let stack = (layers > 1).then(|| Grid::new(layout).expect("verified layout"));
     let h = stack.as_ref().map_or(1, |g| g.size.1);
@@ -104,7 +106,7 @@ pub fn svg(design: &Design, names: &[String]) -> String {
     let gap = if stack.is_some() { 40 } else { 0 };
     let board_width = 64 * w * columns + gap * (columns - 1);
     let board_height = (64 * l + gap) * rows;
-    let first = layout.pads()[0];
+    let pads = layout.pads();
     let mut key = Vec::<Symbol>::new();
     let mut board = String::new();
     for layer in 0..h {
@@ -125,11 +127,15 @@ pub fn svg(design: &Design, names: &[String]) -> String {
                 let p = Pos(x0 + col, y_level, z0 + row);
                 let (x, y) = (left + col * 64 + 32, top + gap + row * 64 + 32);
                 if let Some(b) = stack.as_ref().map_or_else(|| layout.at(p), |g| g.at(p)) {
-                    let mut s = Symbol::new(b, p == first, names);
+                    let mut s = Symbol::new(
+                        b,
+                        pads.iter().position(|&q| q == p).unwrap_or_default(),
+                        names,
+                    );
                     if matches!(b, Solid | Conductor(_))
                         && let Some(g) = &stack
                     {
-                        let mut tile = Symbol::new(b, false, names);
+                        let mut tile = Symbol::new(b, 0, names);
                         tile.description = "Stone or colored support".into();
                         if !key.iter().any(|k| k.label == tile.label) {
                             key.push(tile);
@@ -137,7 +143,7 @@ pub fn svg(design: &Design, names: &[String]) -> String {
                         if let Some(above @ (Pad | Source(A | B | C) | InputWire(_))) =
                             g.at(p.above())
                         {
-                            s.color = Symbol::new(above, true, &[]).color;
+                            s.color = Symbol::new(above, 0, &[]).color;
                         }
                     }
                     writeln!(board, "{}", s.draw(x, y, 56)).unwrap();
@@ -158,7 +164,8 @@ pub fn svg(design: &Design, names: &[String]) -> String {
     }
     key.sort_by_key(|s| {
         [
-            "A", "B", "Ci", "O1", "O2", "C", "S", "R", "..", "##", "GL", "15", "1",
+            "A", "B", "Ci", "O1", "O2", "O3", "O4", "O5", "C", "S", "R", "..", "##", "GL", "15",
+            "1",
         ]
         .iter()
         .position(|&k| k == s.label)
@@ -167,8 +174,6 @@ pub fn svg(design: &Design, names: &[String]) -> String {
     let width = grid + 330;
     let body = board_height.max(42 * key.len() as i32);
     let height = body + 170;
-    let depth = design.depth;
-    let count = design.devices;
     let dimensions = if stack.is_some() {
         format!("{w} × {h} × {l}")
     } else {

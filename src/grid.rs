@@ -99,6 +99,8 @@ impl Grid {
             match grid.at(p.below()) {
                 None => grid.insert(p.below(), Solid)?,
                 Some(s) if b.can_rest_on(s) => (),
+                // Fixed containers can hang above a dust line without a floor.
+                Some(Wire) if matches!(b, Source(ONE) | FullBarrel) => (),
                 Some(_) => return Err(format!("invalid support or marker below {p:?}")),
             }
         }

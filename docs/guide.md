@@ -1,6 +1,6 @@
 # Using Hexwire
 
-[Project overview](../README.md) · [Benchmarks and verification](../verification/README.md)
+[Project overview](../README.md) · [Benchmarks and verification](../verification/README.md) · [Carry-cancel adders](cca.md)
 
 ## Load a structure
 
@@ -18,9 +18,9 @@ Hexwire exports gzip Java structure files (DataVersion 3955, tested in Java **26
 | `(15, 15, 15)` | `(15, 15)` | `(15, 15)` | `(15, 15)` |
 
 ## Design CLI
-
 ```sh
 cargo run --release -- design min max --svg sort.svg --nbt sort.nbt
+cargo run --release -- cca --slices 4 --svg cca4.svg --nbt cca4.nbt
 cargo run --release -- design max --3d --compact --max 2 --svg stack_max.svg --nbt stack_max.nbt
 cargo run --release -- design abs --height 3 --inputs wire --max 4 --flow --size 4x3
 cargo run --release -- design full-carry --3d --inputs wire --max 7 --nbt wire_full_carry.nbt
@@ -50,7 +50,6 @@ cargo run --release -- design --table examples/borrow.hex --table examples/toler
 - Use `--svg PATH` for a floor plan (single slice when combined with `--slices N`) and `--nbt PATH` for a Minecraft structure. Stacks have one panel per Y layer starting at the bottom, with hatched supports.
 
 ### Built-in targets
-
 | Target | Meaning | Target | Meaning |
 | --- | --- | --- | --- |
 | `sub` | `max(0, A − B)` | `wrap` | `(A + B) mod 16` |
@@ -60,6 +59,7 @@ cargo run --release -- design --table examples/borrow.hex --table examples/toler
 | `abs` | `|A − B|` | `full-sum` | `(A + B + cin) mod 16` |
 | `sat-add` / `excess` | `min(15, A+B)` / `max(0, A+B−15)` | `full-diff` | `(A − B − bin) mod 16` |
 | `carry` / `borrow` | `15` if `A+B ≥ 16` / `A < B` | `solve <t>` | Logical comparator DAG (0–6 gates) |
+| `generate` / `cancel` | `15` if `A+B > 15` / `A+B < 15` | `propagate` | `15` if `A+B = 15` (use `--3d`) |
 
 `adder --nbt` and `split-add --nbt` route through the same general physical solver as `design wrap carry` and `design sat-add excess`.
 

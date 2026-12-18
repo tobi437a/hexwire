@@ -12,12 +12,15 @@ VERSION = "26.4.1"
 parser = argparse.ArgumentParser()
 parser.add_argument("--3d", dest="three_d", action="store_true",
                     help="Compare every signal and tick on the Rust-generated 3D probes")
+parser.add_argument("--cca", action="store_true", help="Compare multi-digit carry-cancel and ripple adders")
 parser.add_argument("--stress", action="store_true", help="Also test carry and borrow transitions and single-input sweeps")
 parser.add_argument("--check", type=Path, nargs="+", metavar="FILE",
                     help="Also test a design NBT against one or two .hex files in pad order")
 parser.add_argument("--minecraft", type=Path, default=Path(os.environ.get("APPDATA", Path.home())) / ".minecraft")
 parser.add_argument("--jdk", type=Path, default=Path(shutil.which("javac") or "javac").resolve().parents[1])
 args = parser.parse_args()
+if args.cca and (args.three_d or args.check):
+    parser.error("--cca is a separate suite")
 tables = []
 if args.check:
     if args.three_d:
@@ -42,7 +45,11 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
     data = pack / "data/hexwire"
     (data / "test_instance").mkdir(parents=True)
     (data / "structure").mkdir()
-    if args.three_d:
+    if args.cca:
+        (work / "cca.txt").touch()
+        for name in ("cca1", "cca2", "cca3", "cca4", "tiled2_full_adder", "tiled4_full_adder"):
+            shutil.copyfile(ROOT / "examples" / (name + ".nbt"), data / "structure" / (name + ".nbt"))
+    elif args.three_d:
         probes = ["cargo", "run", "--quiet", "--locked", "-j", "2", "--", "probes-3d", str(work)]
         subprocess.run(probes, cwd=ROOT, check=True)
         for path in work.glob("*.nbt"):
@@ -77,7 +84,7 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
     # Keep the vanilla tick loop running. Only the probe's own assertions determine success.
     (data / "test_instance/clock.json").write_text(json.dumps({
         "type": "minecraft:function", "environment": "minecraft:default", "function": "minecraft:always_pass",
-        "max_ticks": 1, "setup_ticks": 75000, "structure": "minecraft:empty"
+        "max_ticks": 1, "setup_ticks": 150000 if args.cca else 75000, "structure": "minecraft:empty"
     }))
     (work / "classpath.args").write_text('-cp "' + ('.' + os.pathsep + cp).replace("\\", "/") + '"')
     subprocess.run([str(bin_dir / "javac"), "-proc:none", "@classpath.args", "-d", ".",

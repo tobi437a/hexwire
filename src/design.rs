@@ -446,6 +446,14 @@ fn search_width<const W: usize>(
         (rank != RankMode::Fast).then(|| best.take().unwrap())
     };
     search.goals.clear();
+    if W == 4
+        && has_binary
+        && budget >= 5
+        && let Some(winner) = crate::cca::place_flags(targets, constraints)
+        && let Some(done) = accept(winner)
+    {
+        return Ok(done);
+    }
     if targets.len() == 1
         && W == 8
         && budget >= 4
