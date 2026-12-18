@@ -58,26 +58,41 @@ fn blocks(block: Block) -> [State; 2] {
         Block::Pad => "gold_block",
         _ => "smooth_stone",
     };
+    let facing = |dir| match dir {
+        Dir::West => "west",
+        Dir::East => "east",
+        Dir::North => "north",
+        Dir::South => "south",
+    };
     let top = match block {
+        Block::Repeater(dir) => State(
+            "repeater",
+            vec![
+                ("facing", facing(dir)),
+                ("delay", "1"),
+                ("locked", "false"),
+                ("powered", "false"),
+            ],
+        ),
         Block::Comparator(dir, mode) => {
-            let facing = match dir {
-                Dir::West => "west",
-                Dir::East => "east",
-                Dir::North => "north",
-                Dir::South => "south",
-            };
             let mode = match mode {
                 Mode::Compare => "compare",
                 Mode::Sub => "subtract",
             };
             State(
                 "comparator",
-                vec![("facing", facing), ("mode", mode), ("powered", "false")],
+                vec![
+                    ("facing", facing(dir)),
+                    ("mode", mode),
+                    ("powered", "false"),
+                ],
             )
         }
         Block::Source(FULL) => State("redstone_block", vec![]),
         Block::Source(ONE) => State("composter", vec![("level", "1")]),
-        Block::Source(A | B) => State("barrel", vec![("facing", "up"), ("open", "false")]),
+        Block::Source(A | B) | Block::FullBarrel => {
+            State("barrel", vec![("facing", "up"), ("open", "false")])
+        }
         Block::Source(_) => unreachable!("zero wires are eliminated by synthesis"),
         Block::Pad => State(
             "redstone_wire",
@@ -97,6 +112,7 @@ pub struct Structure {
     pub data: Vec<u8>,
     pub size: [i32; 3],
     pub comparators: usize,
+    pub repeaters: usize,
 }
 
 pub fn structure(layouts: &[Layout]) -> Result<Structure, String> {
@@ -104,6 +120,7 @@ pub fn structure(layouts: &[Layout]) -> Result<Structure, String> {
     let mut placed = Vec::new();
     let (mut width, mut length) = (0, 0);
     let mut comparators = 0;
+    let mut repeaters = 0;
     for layout in layouts {
         let (Pos(x0, z0), Pos(w, l)) = layout.bounds();
         if length > 0 {
@@ -112,10 +129,12 @@ pub fn structure(layouts: &[Layout]) -> Result<Structure, String> {
         width = width.max(w);
         for &(Pos(x, z), block) in &layout.0 {
             comparators += usize::from(matches!(block, Block::Comparator(..)));
+            repeaters += usize::from(matches!(block, Block::Repeater(..)));
             for (y, state) in blocks(block).into_iter().enumerate() {
                 let label = match (y, block) {
                     (1, Block::Source(A)) => Some("A"),
                     (1, Block::Source(B)) => Some("B"),
+                    (1, Block::FullBarrel) => Some("15"),
                     _ => None,
                 };
                 let idx = palette.iter().position(|v| *v == state).unwrap_or_else(|| {
@@ -156,6 +175,16 @@ pub fn structure(layouts: &[Layout]) -> Result<Structure, String> {
             n.tag(COMPOUND, "nbt");
             n.string("id", "minecraft:barrel");
             n.string("CustomName", &format!(r#"{{"text":"{name}"}}"#));
+            if name == "15" {
+                n.list("Items", COMPOUND, 27);
+                for slot in 0..27 {
+                    n.tag(1, "Slot");
+                    n.0.push(slot);
+                    n.string("id", "minecraft:wooden_shovel");
+                    n.int("count", 1);
+                    n.end();
+                }
+            }
             n.end();
         }
         n.end();
@@ -169,5 +198,6 @@ pub fn structure(layouts: &[Layout]) -> Result<Structure, String> {
         data,
         size,
         comparators,
+        repeaters,
     })
 }

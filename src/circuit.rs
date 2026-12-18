@@ -40,6 +40,38 @@ pub fn name(id: Id) -> String {
 }
 
 impl Circuit {
+    // sub(15, cmp(sub(15, x), 15)) is 0 for x=0 and 15 otherwise.
+    // A one-tick repeater does this directly when x is a driven wire.
+    pub fn repeater_input(&self, id: Id) -> Option<Id> {
+        let gate = |id: Id| self.gates.get(id.checked_sub(INPUTS)?).copied();
+        let Gate {
+            rear: FULL,
+            side: cmp,
+            mode: Mode::Sub,
+        } = gate(id)?
+        else {
+            return None;
+        };
+        let Gate {
+            rear: inv,
+            side: FULL,
+            mode: Mode::Compare,
+        } = gate(cmp)?
+        else {
+            return None;
+        };
+        let Gate {
+            rear: FULL,
+            side: x,
+            mode: Mode::Sub,
+        } = gate(inv)?
+        else {
+            return None;
+        };
+        // A repeater cannot measure a barrel or a composter.
+        (x >= INPUTS).then_some(x)
+    }
+
     pub fn evaluate(&self, a: u8, b: u8) -> Vec<u8> {
         let mut values = vec![a, b, 15, 1, 0];
         for gate in &self.gates {

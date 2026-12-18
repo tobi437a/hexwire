@@ -40,7 +40,9 @@ impl Dir {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Block {
     Comparator(Dir, Mode),
+    Repeater(Dir),
     Source(Id),
+    FullBarrel,
     Pad,
 }
 
@@ -117,7 +119,10 @@ impl Layout {
         let mark = self.0.len();
         let rear = pos.step(facing);
         if id < INPUTS {
-            let placed = if side && id != FULL {
+            let placed = if !side && id == FULL {
+                // Only a rear input can read the contents of a barrel.
+                self.insert(pos, Block::FullBarrel)
+            } else if side && id != FULL {
                 self.insert(pos, Block::Comparator(facing, Mode::Compare))
                     && self.insert(rear, Block::Source(id))
             } else {
@@ -125,6 +130,19 @@ impl Layout {
             };
             if placed && self.route(c, tasks.clone(), buffers, fuel) {
                 return true;
+            }
+        } else if let Some(source) = c.repeater_input(id) {
+            if self.insert(pos, Block::Repeater(facing)) {
+                let mut rest = tasks.clone();
+                rest.push(Task {
+                    id: source,
+                    pos: rear,
+                    facing,
+                    side: false,
+                });
+                if self.route(c, rest, buffers, fuel) {
+                    return true;
+                }
             }
         } else {
             let gate = c.gates[id - INPUTS];
@@ -180,6 +198,23 @@ impl Layout {
             if layout.route(c, vec![root], buffers, &mut 500_000) {
                 let (_, size) = layout.bounds();
                 if size.0 <= 48 && size.1 <= 48 {
+                    // Prefer a simple redstone block wherever it cannot
+                    // power another comparator. Keep the rest isolated.
+                    for i in 0..layout.0.len() {
+                        let (pos, block) = layout.0[i];
+                        if block == Block::FullBarrel
+                            && layout
+                                .0
+                                .iter()
+                                .filter(|&&(p, b)| {
+                                    pos.adjacent(p) && matches!(b, Block::Comparator(..))
+                                })
+                                .count()
+                                == 1
+                        {
+                            layout.0[i].1 = Block::Source(FULL);
+                        }
+                    }
                     return Ok(layout);
                 }
                 break;
@@ -197,6 +232,7 @@ impl Layout {
             .map(|&(_, block)| block)
         {
             Some(Block::Source(FULL)) => 15,
+            Some(Block::FullBarrel) if !side => 15,
             Some(Block::Source(id)) if !side => match id {
                 A => a,
                 B => b,
@@ -204,6 +240,11 @@ impl Layout {
                 ZERO => 0,
                 _ => unreachable!(),
             },
+            Some(Block::Repeater(facing)) if facing == input => {
+                // Every directional component points at its one consumer,
+                // so no other diode can point into a repeater's side.
+                15 * u8::from(self.signal(pos.step(facing), facing, false, a, b) > 0)
+            }
             Some(Block::Comparator(facing, mode)) if facing == input => {
                 let rear = self.signal(pos.step(facing), facing, false, a, b);
                 let lateral = facing
@@ -231,5 +272,46 @@ impl Layout {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        search::synthesize,
+        specs::{adder, builtin},
+    };
+
+    #[test]
+    fn carry_rewrite_keeps_both_outputs_correct() {
+        let circuit = adder();
+        for (output, name) in circuit.outputs.iter().zip(["wrap", "carry"]) {
+            let layout = Layout::place(&circuit, *output).unwrap();
+            layout.check(&builtin(name).unwrap()).unwrap();
+            assert!(
+                layout
+                    .0
+                    .iter()
+                    .any(|(_, b)| matches!(b, Block::Repeater(_)))
+            );
+        }
+    }
+
+    #[test]
+    fn isolated_constant_avoids_capped_adder_buffer() {
+        let target = builtin("sat-add").unwrap();
+        let circuit = synthesize(&target, 3).0.unwrap();
+        let layout = Layout::place(&circuit, circuit.outputs[0]).unwrap();
+        layout.check(&target).unwrap();
+        assert!(layout.0.iter().any(|(_, b)| matches!(b, Block::FullBarrel)));
+        assert_eq!(
+            layout
+                .0
+                .iter()
+                .filter(|(_, b)| matches!(b, Block::Comparator(..)))
+                .count(),
+            5
+        );
     }
 }

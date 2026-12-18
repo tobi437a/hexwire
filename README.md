@@ -42,24 +42,48 @@ These bounds apply to a single-output, acyclic network with two-input comparator
 
 The default budget is four gates. Use `--max N` for 0 through 6. A budget miss returns a nonzero exit code. For a custom function, supply 256 hexadecimal digits, ordered by A then B. Each row in [min.hex](examples/min.hex) fixes A and sweeps B from 0 to 15. Whitespace is ignored.
 
-### Full adder
+### Addition with carry output
 
 `adder` synthesizes a sequence of intermediate truth tables. Each search can reuse all earlier signals. The stages compute the saturated sum, excess over 15, carry, excess over 16, then the wrapped sum. This yields **10 logical comparators at depth 7**. The decomposition is hand-selected, so global minimality remains open.
 
 For example, 9 + 7 produces sum 0 and carry 15. With 15 + 15 the sum is 14 and carry is 15. Carry uses full signal strength for true.
 
+This is a hexadecimal half adder. It has no carry input. Each of A and B still needs four matching barrels because the router duplicates shared branches. A practical next goal is one physical port per input.
+
+## Headless Minecraft results
+
+The examples use the Java 1.21.1 structure format (DataVersion 3955). The game tested here was **Java Edition 26.4.1**, which loaded those files directly through its template manager. Compatibility with the 1.21.1 game itself remains untested.
+
+I reconstructed the [three-subtractor method published by ReddinX](https://www.minecraftforum.net/forums/minecraft-java-edition/redstone-discussion-and/redstone-creations/2577457-3x3-4-bit-analog-adder) with two barrel readers and one dust output to match the capped adder's interface. Footprints include those connections. The reconstruction uses filled end portal frames for constant signals. The dimensions below describe the measured reconstruction, not the original author's advertised core.
+
+| Build | Footprint | Comparators | Repeaters | Mean game ticks | Longest observed | Errors |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Capped, hand-built reference | 4 × 4 | 5 | 0 | 4.535 | 8 | 0/512 |
+| Capped, original Hexwire | 4 × 5 | 6 | 0 | 5.941 | 10 | 0/512 |
+| Capped, current Hexwire | 4 × 4 | 5 | 0 | 4.535 | 8 | 0/512 |
+| Sum and carry, original Hexwire | 9 × 16 | 28 | 0 | 14.180 | 18 | 0/512 |
+| Sum and carry, current Hexwire | 7 × 14 | 18 | 2 | 10.297 | 12 | 0/512 |
+
+The capped adder tied the reconstruction on all 512 trials. The sum-and-carry build settled sooner than [its original version](verification/before) on 502 trials and tied on 10. There is no human baseline here for sum and carry.
+
+To reproduce, install vanilla Java Edition 26.4.1 through the launcher, JDK 25 and Python 3.11+. Run `python verification/run.py` from the repository. Use `--minecraft PATH` and `--jdk PATH` for custom installation roots. The script runs the installed game code locally in a temporary world under `target`. The console log is written to `target/gametest.log`. No Minecraft binaries are distributed.
+
+The [probe](verification/Probe.java) places all five builds in the same GameTest world, allows 40 ticks to settle and applies the same input pair to all builds within each tick, reversing build order on alternate trials. It verifies barrel levels and reads actual dust power every game tick. Delay is the first tick from which all outputs stay correct for the remainder of a 36-tick window. An unchanged correct output can score zero. The test visits every input pair in two shuffled orders. This samples transitions and does not guarantee glitch-free operation, a worst-case bound across every transition or a sustainable clock rate.
+
 ## Load a structure
 
-The repository includes two gzip-compressed [Java structure files](https://minecraft.wiki/w/Structure_file). Their block layouts have passed model checks. Vanilla behavior and transient timing still need in-game verification.
+The repository includes two gzip-compressed [Java structure files](https://minecraft.wiki/w/Structure_file).
 
-| File | Size (X × Y × Z) | Physical comparators | Outputs |
-| --- | --- | ---: | --- |
-| [sat_add.nbt](examples/sat_add.nbt) | 4 × 2 × 5 | 6 | saturated sum |
-| [adder.nbt](examples/adder.nbt) | 9 × 2 × 16 | 28 | wrapped sum, carry |
+| File | Size (X × Y × Z) | Outputs |
+| --- | --- | --- |
+| [sat_add.nbt](examples/sat_add.nbt) | 4 × 2 × 4 | saturated sum |
+| [adder.nbt](examples/adder.nbt) | 7 × 2 × 14 | wrapped sum, carry |
 
-1. In a Java 1.21.1 test world, put the chosen file under `generated/hexwire/structures/` in the world folder. Load `hexwire:adder` or `hexwire:sat_add` with a [structure block](https://minecraft.wiki/w/Structure_Block) in Load mode. Use an empty area with clearance on every side. Unoccupied cells in the template leave existing blocks in place.
-2. Set each barrel named **A** on blue concrete to the same fill level. Do the same for **B** on orange concrete. Empty barrels give 0 and full barrels give 15. Leave the composter at level 1.
-3. After the circuit settles, inspect the power of the dust on gold blocks. With no rotation the northern output is sum and the southern one is carry. As a smoke test, fill every A and B barrel completely and expect 14 and 15 on the full adder.
+1. In a Java 26.4.1 test world, put the file under `generated/hexwire/structure/` in the world folder. Java 1.21.1 uses `generated/hexwire/structures/`. Load `hexwire:adder` or `hexwire:sat_add` with a [structure block](https://minecraft.wiki/w/Structure_Block) in Load mode. Use an empty area with clearance on every side. Unoccupied cells in the template leave existing blocks in place.
+2. Set each barrel named **A** on blue concrete to the same fill level. Do the same for **B** on orange concrete. Empty barrels give 0 and full barrels give 15. Leave the barrel named **15** full and the composter at level 1.
+3. After the circuit settles, inspect the power of the dust on gold blocks. With no rotation the northern output is sum and the southern one is carry. As a smoke test, fill every A and B barrel completely and expect 14 and 15 on the two-output adder.
+
+The exporter substitutes a full barrel where a redstone block would power an adjacent comparator by accident. It also recognizes a three-comparator chain that converts any positive power to 15 and replaces it with a single repeater when fed by another gate.
 
 The planar router works backward from each output. It tries either side port and inserts straight buffers to resolve collisions. It copies shared branches, including input barrels, to avoid analog signal loss. That accounts for the higher physical comparator count. The router can fail within its search budget and requires a comparator at the output. It does not yet route shared inputs, model dust attenuation or optimize 3D placement.
 
@@ -75,4 +99,4 @@ cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-Next steps are differential tests against vanilla, shared wiring with explicit signal-loss budgets and distance-aware 3D placement. For performance experiments on a busy machine, build both variants first, warm up, interleave paired runs in alternating AB/BA order on identical inputs and report paired ratios with dispersion. Recheck outputs and search counts before interpreting timing differences.
+Next steps are shared wiring with explicit signal-loss budgets and distance-aware 3D placement. For performance experiments on a busy machine, build both variants first, warm up, interleave paired runs in alternating AB/BA order on identical inputs and report paired ratios with dispersion. Recheck outputs and search counts before interpreting timing differences.

@@ -1,3 +1,4 @@
 /target/
 *.nbt
 !examples/*.nbt
+!verification/before/*.nbt

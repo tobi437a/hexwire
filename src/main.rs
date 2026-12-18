@@ -91,8 +91,8 @@ fn run() -> Result<(), String> {
         let [w, h, l] = structure.size;
         fs::write(&path, structure.data).map_err(|e| format!("{path}: {e}"))?;
         println!(
-            "Saved {path} ({w} x {h} x {l}, {} physical comparators).",
-            structure.comparators
+            "Saved {path} ({w} x {h} x {l}, {} comparators, {} repeaters).",
+            structure.comparators, structure.repeaters
         );
         println!("Set all A barrels (blue) alike and all B barrels (orange) alike.");
     }
