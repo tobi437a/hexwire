@@ -478,3 +478,96 @@ impl Compiled {
         true
     }
 }
+
+/// Verify exact per-slice physical isomorphism between a single slice (`single`)
+/// and a multi-slice tiled assembly (`tiled`) shifted by `delta` per slice.
+/// `owners` maps each index in `tiled.cells` to its slice index (`0..copies`).
+/// When `carry_handoff` is `Some((rep_local, cin_local))`, slice `s - 1`'s
+/// carry-out repeater at `rep_local + (s - 1) * delta` substitutes for slice `s`'s
+/// `InputWire(C)` at `cin_local + s * delta`. Every other link, dust arm, and
+/// diode port must match `single` identically with zero cross-slice coupling.
+pub fn check_slice_isolation(
+    single: &Grid,
+    tiled: &Grid,
+    owners: &[usize],
+    delta: Pos,
+    carry_handoff: Option<(Pos, Pos)>,
+) -> Result<(), String> {
+    let s_links = connections(single)?;
+    let t_links = connections(tiled)?;
+    let shift = |p: Pos, k: usize| {
+        Pos(
+            p.0 + k as i32 * delta.0,
+            p.1 + k as i32 * delta.1,
+            p.2 + k as i32 * delta.2,
+        )
+    };
+    let unshift = |p: Pos, k: usize| {
+        Pos(
+            p.0 - k as i32 * delta.0,
+            p.1 - k as i32 * delta.1,
+            p.2 - k as i32 * delta.2,
+        )
+    };
+    let map_sources = |ids: &[usize], slice: usize| -> Result<Vec<Pos>, String> {
+        let mut out = Vec::with_capacity(ids.len());
+        for &j in ids {
+            let q = tiled.cells[j].0;
+            let q_owner = owners[j];
+            if q_owner == slice {
+                out.push(unshift(q, slice));
+            } else if let Some((rep_local, cin_local)) = carry_handoff
+                && slice > 0
+                && q_owner == slice - 1
+                && q == shift(rep_local, slice - 1)
+            {
+                out.push(cin_local);
+            } else {
+                return Err("cross-slice redstone coupling".into());
+            }
+        }
+        out.sort_by_key(|p| (p.0, p.1, p.2));
+        Ok(out)
+    };
+    let single_sources = |ids: &[usize]| -> Vec<Pos> {
+        let mut out: Vec<Pos> = ids.iter().map(|&j| single.cells[j].0).collect();
+        out.sort_by_key(|p| (p.0, p.1, p.2));
+        out
+    };
+    for (ti, &(p, b)) in tiled.cells.iter().enumerate() {
+        let slice = owners[ti];
+        let p_local = unshift(p, slice);
+        let si = single
+            .id(p_local)
+            .ok_or_else(|| "tiled cell missing from single slice".to_owned())?;
+        if map_sources(&t_links[ti].strong, slice)? != single_sources(&s_links[si].strong)
+            || map_sources(&t_links[ti].weak, slice)? != single_sources(&s_links[si].weak)
+            || map_sources(&t_links[ti].hops, slice)? != single_sources(&s_links[si].hops)
+        {
+            return Err("cross-slice redstone coupling".into());
+        }
+        if b.dust() && tiled.arms(p) != single.arms(p_local) {
+            return Err("adjacent slice reshapes dust arms".into());
+        }
+        let mode = match b {
+            Comparator(_, m) => Some(Some(m)),
+            Repeater(_) => Some(None),
+            _ => None,
+        };
+        if let Some(mode) = mode {
+            let (Comparator(d, _) | Repeater(d)) = b else {
+                unreachable!()
+            };
+            let s_dev = compile_device(single, &s_links, si, p_local, d, mode)?;
+            let t_dev = compile_device(tiled, &t_links, ti, p, d, mode)?;
+            if map_sources(&t_dev.rear, slice)? != single_sources(&s_dev.rear)
+                || map_sources(&t_dev.side, slice)? != single_sources(&s_dev.side)
+                || map_sources(&t_dev.through.into_iter().collect::<Vec<_>>(), slice)?
+                    != single_sources(&s_dev.through.into_iter().collect::<Vec<_>>())
+            {
+                return Err("cross-slice diode input".into());
+            }
+        }
+    }
+    Ok(())
+}

@@ -59,7 +59,9 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
                      "stack_max.nbt", "stack_abs.nbt", "wire_abs.nbt",
                      "wire_full_borrow.nbt", "wire_full_carry.nbt", "spatial_adder.nbt", "wire_subtractor.nbt",
                      "stack_full_adder.nbt", "wire_full_adder.nbt", "flow_full_adder.nbt",
-                     "stack_full_subtractor.nbt", "wire_full_subtractor.nbt"):
+                     "stack_full_subtractor.nbt", "wire_full_subtractor.nbt",
+                     "tile_carry.nbt", "tile_half_adder.nbt", "tile_full_adder.nbt", "tile_full_subtractor.nbt",
+                     "tiled2_carry.nbt", "tiled2_abs.nbt", "tiled2_full_adder.nbt", "tiled2_full_subtractor.nbt"):
             shutil.copyfile(ROOT / "examples" / name, data / "structure" / name)
         if tables:
             shutil.copyfile(args.check[0], data / "structure/custom.nbt")

@@ -29,6 +29,8 @@ cargo run --release -- design wrap-sub borrow --compact --svg subtractor.svg --n
 cargo run --release -- design sat-add --inputs wire --flow --svg wire_sat_add.svg --nbt wire_sat_add.nbt
 cargo run --release -- design full-sum full-carry --3d --inputs wire --flow --svg flow_full_adder.svg --nbt flow_full_adder.nbt
 cargo run --release -- design full-diff full-borrow --3d --svg stack_full_subtractor.svg --nbt stack_full_subtractor.nbt
+cargo run --release -- design carry --3d --inputs wire --tile z:3 --max 3 --slices 2 --svg tile_carry.svg --nbt tiled2_carry.nbt
+cargo run --release -- design full-sum full-carry --inputs wire --tile y:4 --slices 4 --svg tile_full_adder.svg --nbt tiled4_full_adder.nbt
 cargo run --release -- design --table examples/borrow.hex --table examples/tolerance.hex --max 6 --depth 3 --size 4x7
 ```
 
@@ -41,6 +43,8 @@ cargo run --release -- design --table examples/borrow.hex --table examples/toler
 - **Ranking modes:** Default minimizes devices, then simulated game ticks (peak → mean), then area. `--compact` prioritizes smallest floor area after devices. `--fast` prioritizes lowest game ticks even if it adds a device (cannot combine with `--compact`).
 - `--inputs barrel|wire`: `barrel` uses one shared barrel per input; `wire` exposes strongly powered perimeter input stones for bus-driven circuits.
 - `--flow`: Pin all inputs to the West edge and all outputs to the East edge.
+- `--tile z:P|y:P`: Enforce fixed-pitch tileable/stackable layouts along Z (`z:1..24`, side-by-side) or Y (`y:2..24`, stacked vertically; implies `--3d` with body height `<= P`). Implies `--flow`, guarantees zero cross-slice redstone interference by exact per-slice physical isomorphism on tiled copies, and for 3-input carry/borrow circuits (`--inputs wire`) aligns `A`/`B` on West, `Sum`/`Diff` on East, and `Cout` directly onto the next slice's `Cin` port (verified by 512-state 2-slice chained simulation).
+- `--slices N` (1–16, requires `--tile`): Assemble and export `N` tiled copies directly into `--nbt` (automatically replacing interior `Cout` pads with the next slice's strongly powered `Cin` smooth stone on carry-chained builds).
 - `--internal-flag`: Allow a staged binary flag pad inside the rectangle to save a repeater and floor cells.
 - `--table FILE`: Supply a custom 256-digit (2-input, `A` then `B`) or 512-digit (3-input, `C=0` block then `C=15` block) hex truth table. Whitespace is ignored.
 - Use `--svg PATH` for a floor plan and `--nbt PATH` for a Minecraft structure. Stacks have one panel per Y layer starting at the bottom, with hatched supports.
@@ -63,7 +67,7 @@ cargo run --release -- design --table examples/borrow.hex --table examples/toler
 
 1. **Bit-parallel search ([`search.rs`](../src/search.rs), [`design.rs`](../src/design.rs)):** Packs 256 rows (4 words) or 512 rows (8 words) into four bit planes. Evaluates subtraction, comparison, repeaters, dual-side masking, internal straight-dust attenuation, and dust merges in parallel.
 2. **Staged & two-stage synthesis ([`stages.rs`](../src/stages.rs), [`compose.rs`](../src/compose.rs)):** Two-output problems with a binary `0/15` flag split into flag-off/flag-on branches (up to 4 devices each) with common-subexpression sharing. Single-output 3-input flags (`full-carry`, `full-borrow`) synthesize disjoint half-masks merged onto one pad. Carry/borrow-in arithmetic (`full-sum full-carry`, `full-diff full-borrow`) decomposes into a 2-input half stage coupled into a decrement stage (in 3D, Stage 1 synthesizes `15 − S1` directly for addition to skip the intermediate inverter) plus a 2D or 3D one-way flag OR bridge, optional wire `C` bus, and `--flow` West→East port routing.
-3. **Planar routing & tick simulation ([`fabric.rs`](../src/fabric.rs), [`settled.rs`](../src/settled.rs)):** Places shared inputs, strongly powered stone forks (preventing merge backfeed), and turns on an `O(1)` grid. Independently verifies all 256/512 settled states, rejects feedback loops and multi-driver conflicts, and runs a bit-parallel 512-transition tick simulator modeling same-tick diode cascades.
+3. **Planar routing, 3D placement & tileability ([`fabric.rs`](../src/fabric.rs), [`fabric3d.rs`](../src/fabric3d.rs), [`tile.rs`](../src/tile.rs), [`settled.rs`](../src/settled.rs)):** Places shared inputs, strongly powered stone forks (preventing merge backfeed), and turns on an `O(1)` grid. Under `--tile`, checks exact per-slice physical isomorphism on 2–3 tiled copies (rejecting any cross-slice dust, strong/weak power, arm reshaping, or diode coupling) and runs 512-state 2-slice chained simulation for carry/borrow builds. Independently verifies all 256/512 settled states, rejects feedback loops and multi-driver conflicts, and runs a bit-parallel 512-transition tick simulator modeling same-tick diode cascades.
 
 ### 3D layouts
 

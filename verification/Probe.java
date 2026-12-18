@@ -117,18 +117,23 @@ public class Probe {
                     if (floor.is(Blocks.CONCRETE.lime())) attachWireDriver(world, origin, w, l, pos, c);
                 }
             }
+            boolean tiled2 = name.startsWith("tiled2_");
             threeInput = !c.isEmpty() || (!tables.isEmpty() && tables.get(0).length() == 512)
-                    || name.startsWith("full_");
+                    || name.startsWith("full_") || name.contains("full_");
             boolean twoOutputs = name.endsWith("adder") || name.endsWith("subtractor") || name.endsWith("split_add")
                     || name.endsWith("sort") || name.equals("overflow");
-            int outputs = tables.isEmpty() ? (twoOutputs ? 2 : 1) : tables.size();
+            int outputs = tiled2 ? (threeInput ? 3 : 2)
+                    : (tables.isEmpty() ? (twoOutputs ? 2 : 1) : tables.size());
             if (trace != null) {
                 outputs = tracePads;
                 trace.append('\n');
             }
             if (pads.size() != outputs || (tables.isEmpty() && (a.isEmpty() || (trace == null && b.isEmpty()))))
                 throw new AssertionError("Missing I/O for " + name);
-            if (!name.startsWith("old_") && !name.startsWith("reference") && !name.equals("v2_adder")
+            if (tiled2) {
+                if (a.size() != 2 || b.size() != 2 || (threeInput ? c.size() != 1 : !c.isEmpty()))
+                    throw new AssertionError("Unexpected tiled2 I/O counts for " + name);
+            } else if (!name.startsWith("old_") && !name.startsWith("reference") && !name.equals("v2_adder")
                     && (a.size()>1 || b.size()>1 || c.size()>1))
                 throw new AssertionError("Expected one shared input per variable");
             System.out.printf("HEXWIRE %s %dx%dx%d comparators=%d repeaters=%d inputs=%d/%d/%d%s full barrels=%d pads=%s%n",
@@ -178,7 +183,18 @@ public class Probe {
             return world.getBlockState(pads.get(pad)).getValue(BlockStateProperties.POWER);
         }
 
-        void sample(ServerLevel world, int x, int y, int cin, int elapsed) {
+        int slice1A(int x, int y, int row) {
+            if (name.startsWith("tiled2_full_")) return (row % 2 == 0) ? (x + 5) % 16 : (x * 7 + 3) % 16;
+            return 15 - x;
+        }
+
+        int slice1B(int x, int y, int row) {
+            if (name.equals("tiled2_full_adder")) return (row % 2 == 0) ? 15 - ((x + 5) % 16) : (y * 5 + 11) % 16;
+            if (name.equals("tiled2_full_subtractor")) return (row % 2 == 0) ? (x + 5) % 16 : (y * 5 + 11) % 16;
+            return (y + 7) % 16;
+        }
+
+        void sample(ServerLevel world, int x, int y, int cin, int row, int elapsed) {
             if (trace != null) {
                 if (elapsed == 0) trace.append(cin*256 + x*16 + y).append(' ');
                 for (BlockPos pos : signals) {
@@ -193,25 +209,41 @@ public class Probe {
             int sum = x + y + cin;
             int first = read(world,0);
             int idx = (cin > 0 ? 256 : 0) + 16*x + y;
+            int x1 = slice1A(x, y, row), y1 = slice1B(x, y, row);
             boolean ok = switch (name) {
                 case "min", "old_min", "v1_min", "wire_min" -> first == Math.min(x,y);
                 case "max", "old_max", "stack_max" -> first == Math.max(x,y);
                 case "abs", "old_abs", "v1_abs", "stack_abs", "wire_abs" -> first == Math.abs(x-y);
-                case "carry", "old_carry", "fast_carry", "wire_carry", "v1_wire_carry", "v2_wire_carry" -> first == (x+y>=16?15:0);
+                case "carry", "old_carry", "fast_carry", "wire_carry", "v1_wire_carry", "v2_wire_carry", "tile_carry" ->
+                    first == (x+y>=16?15:0);
                 case "sort", "v1_sort", "wire_sort" -> first == Math.min(x,y) && read(world,1) == Math.max(x,y);
                 case "overflow" -> first == (x+y>=16?15:0) && read(world,1) == Math.max(0,x+y-16);
                 case "subtractor", "wire_subtractor", "compact_subtractor", "shallow_subtractor", "v1_shallow_subtractor" ->
                     first == Math.floorMod(x-y,16) && read(world,1) == (x<y?15:0);
                 case "full_carry", "wire_full_carry" -> first == (sum>=16?15:0);
                 case "full_borrow", "wire_full_borrow" -> first == (x < y + cin ? 15 : 0);
-                case "full_adder", "stack_full_adder", "wire_full_adder", "flow_full_adder" ->
+                case "full_adder", "stack_full_adder", "wire_full_adder", "flow_full_adder", "tile_full_adder" ->
                     first == sum%16 && read(world,1) == (sum>=16?15:0);
-                case "full_subtractor", "v1_full_subtractor", "stack_full_subtractor", "wire_full_subtractor" ->
+                case "full_subtractor", "v1_full_subtractor", "stack_full_subtractor", "wire_full_subtractor", "tile_full_subtractor" ->
                     first == Math.floorMod(x-y-cin,16) && read(world,1) == (x < y + cin ? 15 : 0);
+                case "tiled2_carry" ->
+                    first == (x+y>=16?15:0) && read(world,1) == (x1+y1>=16?15:0);
+                case "tiled2_abs" ->
+                    first == Math.abs(x-y) && read(world,1) == Math.abs(x1-y1);
+                case "tiled2_full_adder" -> {
+                    int c1 = sum >= 16 ? 1 : 0;
+                    int sum1 = x1 + y1 + c1;
+                    yield first == sum%16 && read(world,1) == sum1%16 && read(world,2) == (sum1>=16?15:0);
+                }
+                case "tiled2_full_subtractor" -> {
+                    int b1 = x < y + cin ? 1 : 0;
+                    yield first == Math.floorMod(x-y-cin,16) && read(world,1) == Math.floorMod(x1-y1-b1,16)
+                            && read(world,2) == (x1 < y1 + b1 ? 15 : 0);
+                }
                 case "custom" -> {
-                    int row = tables.get(0).length() == 512 ? idx : 16*x + y;
-                    yield first == Character.digit(tables.get(0).charAt(row),16)
-                        && (tables.size()==1 || read(world,1) == Character.digit(tables.get(1).charAt(row),16));
+                    int rowIdx = tables.get(0).length() == 512 ? idx : 16*x + y;
+                    yield first == Character.digit(tables.get(0).charAt(rowIdx),16)
+                        && (tables.size()==1 || read(world,1) == Character.digit(tables.get(1).charAt(rowIdx),16));
                 }
                 case "reference", "sat_add", "old_sat_add", "v2_sat_add", "wire_sat_add" -> first == Math.min(x+y,15);
                 case "split_add", "v1_split_add", "wire_split_add" ->
@@ -410,6 +442,7 @@ public class Probe {
                 world.setChunkForced(cx,13,true);
                 if (cx<=11) world.setChunkForced(cx,15,true);
                 if (cx<=13) { world.setChunkForced(cx,17,true); world.setChunkForced(cx,18,true); }
+                if (cx<=15) { world.setChunkForced(cx,19,true); world.setChunkForced(cx,20,true); }
                 if (cx>=8) world.setChunkForced(cx,8,true);
             }
             if (Files.exists(Path.of("custom.hex")))
@@ -467,7 +500,8 @@ public class Probe {
                 {64,160}, {96,160}, {128,160}, {144,160}, {160,160}, {176,160}, {192,160},
                 {68,196}, {88,196}, {108,196}, {128,196}, {148,196}, {168,196}, {188,196}, {212,196},
                 {68,244}, {84,244}, {100,244}, {116,244}, {132,244}, {148,244}, {164,244}, {180,244},
-                {68,276}, {92,276}, {116,276}, {140,276}, {164,276}
+                {68,276}, {92,276}, {116,276}, {140,276}, {164,276},
+                {68,308}, {88,308}, {108,308}, {128,308}, {152,308}, {176,308}, {200,308}, {224,308}
             };
             String[] extraIds = {
                 "full_adder", "full_subtractor", "full_carry", "full_borrow",
@@ -476,7 +510,9 @@ public class Probe {
                 "v1_shallow_subtractor", "v1_full_subtractor", "v1_wire_carry",
                 "stack_max", "stack_abs", "wire_abs", "wire_full_borrow", "wire_full_carry", "spatial_adder", "wire_subtractor", "v2_wire_carry",
                 "stack_full_adder", "wire_full_adder", "flow_full_adder",
-                "stack_full_subtractor", "wire_full_subtractor"
+                "stack_full_subtractor", "wire_full_subtractor",
+                "tile_carry", "tile_half_adder", "tile_full_adder", "tile_full_subtractor",
+                "tiled2_carry", "tiled2_abs", "tiled2_full_adder", "tiled2_full_subtractor"
             };
             for (int idx = 0; idx < extraIds.length; idx++) {
                 String id = extraIds[idx];
@@ -498,11 +534,18 @@ public class Probe {
                 int cin = build.threeInput ? c3 : 0;
                 if (elapsed==0) {
                     build.lastWrong=-1;
-                    build.drive(world,build.a,x);
-                    build.drive(world,build.b,y);
+                    if (build.name.startsWith("tiled2_")) {
+                        build.drive(world,List.of(build.a.get(0)),x);
+                        build.drive(world,List.of(build.b.get(0)),y);
+                        build.drive(world,List.of(build.a.get(1)),build.slice1A(x,y,row));
+                        build.drive(world,List.of(build.b.get(1)),build.slice1B(x,y,row));
+                    } else {
+                        build.drive(world,build.a,x);
+                        build.drive(world,build.b,y);
+                    }
                     if (!build.c.isEmpty()) build.drive(world,build.c,cin==0?0:15);
                 }
-                build.sample(world,x,y,cin,elapsed);
+                build.sample(world,x,y,cin,row,elapsed);
             }
         }
         if (++time==WINDOW*order.size()) {

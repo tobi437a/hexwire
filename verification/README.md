@@ -10,7 +10,7 @@ The runner uses JDK 25 and Python 3.11+ with a temporary world under `target/` a
 - **Half adder reference (`8 × 9`, 11 cmp, 1 rep, 7.172/10):** Reconstruction of [mrcgamer and Cferliga's two-branch method](https://www.reddit.com/r/redstone/comments/rvzxjy/) and [dust-subtracted masking](https://www.reddit.com/r/redstone/comments/1ubth9x/very_small_hex_half_adder/), using three barrels per input and end portal frames for strength 15.
 - **Outside benchmark:** [Stackable carry-in adders](https://www.reddit.com/r/redstone/comments/1ll9jpi/) and the [LRA 16-digit carry-cancel adder](https://mattbatwings.github.io/lra/archives/ADD012-Hexadecimal-Carry-Cancel-Adder-hex-cca-16nibbles/) target multi-digit 3D/tiled buses.
 
-Original player builds may differ from our reconstructions. All 57 benchmark configurations passed both **512 standard** and **2,016 stress** trials (`0` errors each).
+Original player builds may differ from our reconstructions. All 65 benchmark configurations passed both **512 standard** and **2,016 stress** trials (`0` errors each).
 
 ## Standard results (512 trials, game ticks)
 
@@ -59,6 +59,14 @@ Original player builds may differ from our reconstructions. All 57 benchmark con
 | [flow_full_adder](../examples/flow_full_adder.svg) (`--flow`) | 10 × 4 × 12 | 14 / 7 | 13.211 / 18 | 13.269 | 407 / 77 vs full_adder |
 | [stack_full_subtractor](../examples/stack_full_subtractor.svg) | 11 × 3 × 8 | 12 / 6 | 9.453 / 16 | 9.401 | 406 / 0 vs full_subtractor |
 | [wire_full_subtractor](../examples/wire_full_subtractor.svg) (`--flow`) | 8 × 4 × 11 | 12 / 7 | 12.102 / 16 | 12.047 | 64 / 180 vs full_subtractor |
+| [tile_carry](../examples/tile_carry.svg) (`--tile z:3`) | 6 × 4 × 2 | 2 / 1 | 2.320 / 6 | 2.294 | 3-wide horizontal pitch |
+| [tile_half_adder](../examples/tile_half_adder.svg) (`--tile y:3`) | 5 × 3 × 7 | 7 / 2 | 6.324 / 8 | 6.473 | 3-tall vertical pitch |
+| [tile_full_adder](../examples/tile_full_adder.svg) (`--tile y:4`) | 10 × 7 × 12 | 14 / 9 | 13.262 / 18 | 13.314 | 4-tall carry-chained pitch (`Cout → Cin`) |
+| [tile_full_subtractor](../examples/tile_full_subtractor.svg) (`--tile y:5`) | 8 × 8 × 11 | 12 / 8 | 12.117 / 16 | 12.058 | 5-tall borrow-chained pitch (`Bout → Bin`) |
+| [tiled2_carry](../examples/tiled2_carry.nbt) (`--tile z:3 --slices 2`) | 6 × 4 × 5 | 4 / 2 | 3.359 / 6 | 2.854 | 2 independent slices, 0 interference |
+| [tiled2_abs](../examples/tiled2_abs.nbt) (`--tile y:4 --slices 2`) | 4 × 7 × 3 | 8 / 0 | 2.840 / 4 | 2.909 | 2 stacked slices, 0 interference |
+| [tiled2_full_adder](../examples/tiled2_full_adder.nbt) (`--tile y:4 --slices 2`) | 10 × 11 × 12 | 28 / 18 | 19.301 / 32 | 19.465 | 2-digit chained hex adder |
+| [tiled2_full_subtractor](../examples/tiled2_full_subtractor.nbt) (`--tile y:5 --slices 2`) | 8 × 13 × 11 | 24 / 16 | 16.668 / 30 | 16.657 | 2-digit chained hex subtractor |
 
 All seven single-stage spatial means/peaks matched Rust; composed 3D builds differed by 0.16–0.46 mean ticks from Rust estimates due to same-priority update order, while all peak ticks matched. `flow_full_adder` also beat `wire_full_adder` on 114/512 trials (40 slower; 425/238 in stress) and cut peak delay from 20 to 18; `wire_full_subtractor` trades +1.06 mean ticks for West→East wire-bus I/O in 15% less floor. [CLI tests](../tests/cli.rs) reproduce all exports.
 
@@ -71,12 +79,12 @@ All seven single-stage spatial means/peaks matched Rust; composed 3D builds diff
 ## Reproduce
 
 ```sh
-python verification/run.py            # 57 builds, 512 standard trials (add --stress for 2,016)
+python verification/run.py            # 65 builds, 512 standard trials (add --stress for 2,016)
 python verification/run.py --3d       # 10 mechanics trace probes (add --stress for 4,644,864 readings)
 python verification/run.py --check target/custom.nbt examples/borrow.hex examples/tolerance.hex
 ```
 
-The probe drives all 57 builds in the same ticks (alternating drive order) over 36-tick windows: 2-input builds run 512 standard (2 shuffled passes) and 2,016 stress trials; 3-input builds run all 512 `(A, B, C)` states in standard and 2,016 in stress (including `C` toggles at carry/borrow boundaries).
+The probe drives all 65 builds in the same ticks (alternating drive order) over 36-tick windows: 2-input builds run 512 standard (2 shuffled passes) and 2,016 stress trials; 3-input builds run all 512 `(A, B, C)` states in standard and 2,016 in stress (including `C` toggles at carry/borrow boundaries); 2-slice tiled builds drive both slices simultaneously with distinct inputs and carry/borrow-propagate pairs.
 
 ## 3D signal traces
 

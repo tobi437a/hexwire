@@ -11,6 +11,7 @@ use crate::{
     },
     physical::Compiled,
     settled::{Timing, driver, plan},
+    tile::{TileAxis, check_unchained},
 };
 
 const ORIGIN: Pos = Pos(0, 0, 0);
@@ -480,7 +481,17 @@ impl Router<'_, '_> {
             })
         };
         if self.placer.flow {
+            let max_perp = self
+                .placer
+                .tile
+                .and_then(|t| (t.axis == TileAxis::Z).then_some(t.pitch));
             return DIRS.into_iter().any(|d| {
+                if let Some(pitch) = max_perp {
+                    let perp = if matches!(d, West | East) { l } else { w };
+                    if perp > pitch {
+                        return false;
+                    }
+                }
                 let inputs_ok = if self.placer.flow_a_only {
                     self.graph.input_nodes.iter().all(|&i| {
                         !matches!(
@@ -635,6 +646,10 @@ impl Router<'_, '_> {
         let mut turns = 0;
         let flip = loop {
             if self.placer.fits(hi.0 - lo.0 + 1, hi.2 - lo.2 + 1)
+                && self
+                    .placer
+                    .tile
+                    .is_none_or(|t| t.axis != TileAxis::Z || hi.2 - lo.2 < t.pitch)
                 && (!self.placer.flow
                     || (hi.0 > lo.0
                         && inputs.iter().all(|p| p.0 == lo.0)
@@ -689,6 +704,11 @@ impl Router<'_, '_> {
         }
         if flip {
             layout.flip_z();
+        }
+        if let Some(tile) = self.placer.tile
+            && check_unchained(&layout, tile).is_err()
+        {
+            return;
         }
         let Ok(compiled) = Compiled::build(&layout, self.pads.len()) else {
             return;

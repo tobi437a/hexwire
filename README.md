@@ -7,6 +7,7 @@ cargo run --release -- design max --3d --compact --max 2 --svg stack_max.svg --n
 cargo run --release -- design abs --3d --inputs wire --max 4 --svg wire_abs.svg --nbt wire_abs.nbt
 cargo run --release -- design sat-add --inputs wire --flow --svg wire_sat_add.svg --nbt wire_sat_add.nbt
 cargo run --release -- design full-sum full-carry --3d --inputs wire --flow --svg flow_full_adder.svg --nbt flow_full_adder.nbt
+cargo run --release -- design full-sum full-carry --inputs wire --tile y:4 --slices 2 --svg tile_full_adder.svg --nbt tiled2_full_adder.nbt
 ```
 
 ![Four layers of the 3 × 4 × 1 maximum circuit, including supports](examples/stack_max.svg)
@@ -43,11 +44,15 @@ Outputs sit on the perimeter unless `--internal-flag` is enabled. Barrel builds 
 | [Stacked full adder (`--3d`)](examples/stack_full_adder.nbt) | 3-in barrel | 11 × 9 | 20 | 14.320 | 20 |
 | [Wire full adder (`--3d`)](examples/wire_full_adder.nbt) | 3-in wire | 10 × 10 | 19 | 13.504 | 20 |
 | [Flow full adder (`--3d --flow`)](examples/flow_full_adder.nbt) | 3-in wire W→E | 10 × 12 | 21 | 13.211 | 18 |
+| [Tileable carry (`--tile z:3`)](examples/tile_carry.nbt) | Wire W→E, `z:3` | 6 × 2 | 3 | 2.320 | 6 |
+| [Stackable half adder (`--tile y:3`)](examples/tile_half_adder.nbt) | Wire W→E, `y:3` | 5 × 7 | 9 | 6.324 | 8 |
+| [Stackable full adder (`--tile y:4`)](examples/tile_full_adder.nbt) | 3-in wire, `y:4` | 10 × 12 | 23 | 13.262 | 18 |
+| [Stackable full subtractor (`--tile y:5`)](examples/tile_full_subtractor.nbt) | 3-in wire, `y:5` | 8 × 11 | 20 | 12.117 | 16 |
 | [Capped sum (`--flow`)](examples/wire_sat_add.nbt) | Wire W→E | 4 × 5 | 3 | 3.125 | 6 |
 | [Capped sum & excess](examples/wire_split_add.nbt) | Wire | 5 × 4 | 4 | 3.691 | 6 |
 | [Carry (`--flow`)](examples/wire_carry.nbt) | Wire W→E | 4 × 4 | 3 | 2.320 | 6 |
 | [Smaller input (`--flow`)](examples/wire_min.nbt) | Wire W→E | 4 × 3 | 3 | 3.695 | 4 |
 
-The 3D placer also handles flat wins and two-stage carry/borrow composition: [spatial half adder](examples/spatial_adder.svg) cuts 2 devices and 0.836 ticks in 6 extra floor cells, while [wire/flow full adders](examples/flow_full_adder.svg) remove the interior `C` barrel, synthesize `15 − S1` directly in Stage 1, and cut full-adder peak delay from 20 to 18 game ticks.
+The 3D placer also handles flat wins, two-stage carry/borrow composition, and fixed-pitch tiling (`--tile z:P|y:P`, `--slices N`): [spatial half adder](examples/spatial_adder.svg) cuts 2 devices and 0.836 ticks in 6 extra floor cells, [wire/flow full adders](examples/flow_full_adder.svg) remove the interior `C` barrel and cut peak delay from 20 to 18 ticks, and [stackable full adders](examples/tile_full_adder.svg) stack at a 4-block vertical pitch (`--tile y:4`) with `A`/`B` on West, `Sum` on East, `Cout` driving the next slice's `Cin`, and zero cross-slice interference (verified as 2-slice multi-digit arrays in Java 26.4.1).
 
 [Usage and CLI flags](docs/guide.md) · [Benchmarks and verification](verification/README.md)

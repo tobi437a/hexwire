@@ -208,6 +208,84 @@ fn exported_structures_match_examples() {
             ][..],
             "wire_full_subtractor",
         ),
+        (
+            &[
+                "design", "carry", "--3d", "--inputs", "wire", "--tile", "z:3", "--max", "3",
+            ][..],
+            "tile_carry",
+        ),
+        (
+            &[
+                "design", "wrap", "carry", "--inputs", "wire", "--tile", "y:3", "--max", "10",
+            ][..],
+            "tile_half_adder",
+        ),
+        (
+            &[
+                "design",
+                "full-sum",
+                "full-carry",
+                "--inputs",
+                "wire",
+                "--tile",
+                "y:4",
+            ][..],
+            "tile_full_adder",
+        ),
+        (
+            &[
+                "design",
+                "full-diff",
+                "full-borrow",
+                "--inputs",
+                "wire",
+                "--tile",
+                "y:5",
+            ][..],
+            "tile_full_subtractor",
+        ),
+        (
+            &[
+                "design", "carry", "--3d", "--inputs", "wire", "--tile", "z:3", "--max", "3",
+                "--slices", "2",
+            ][..],
+            "tiled2_carry",
+        ),
+        (
+            &[
+                "design", "abs", "--3d", "--inputs", "wire", "--tile", "y:4", "--max", "4",
+                "--slices", "2",
+            ][..],
+            "tiled2_abs",
+        ),
+        (
+            &[
+                "design",
+                "full-sum",
+                "full-carry",
+                "--inputs",
+                "wire",
+                "--tile",
+                "y:4",
+                "--slices",
+                "2",
+            ][..],
+            "tiled2_full_adder",
+        ),
+        (
+            &[
+                "design",
+                "full-diff",
+                "full-borrow",
+                "--inputs",
+                "wire",
+                "--tile",
+                "y:5",
+                "--slices",
+                "2",
+            ][..],
+            "tiled2_full_subtractor",
+        ),
     ] {
         let path = std::env::temp_dir().join(format!("hexwire-{name}-{}.nbt", std::process::id()));
         let mut command = cli();
@@ -236,6 +314,10 @@ fn exported_structures_match_examples() {
                     | "flow_full_adder"
                     | "stack_full_subtractor"
                     | "wire_full_subtractor"
+                    | "tile_carry"
+                    | "tile_half_adder"
+                    | "tile_full_adder"
+                    | "tile_full_subtractor"
             );
         if with_svg {
             command.arg("--svg").arg(&svg);
@@ -310,6 +392,12 @@ fn design_rejects_bad_constraints_and_impossible_floors() {
         &["design", "max", "--size", "0x1"],
         &["design", "max", "--size", "2x2", "--max", "2"],
         &["design", "min", "--table"],
+        &["design", "max", "--tile", "x:4"],
+        &["design", "max", "--tile", "y:1"],
+        &["design", "max", "--tile", "z:0"],
+        &["design", "max", "--slices", "2"],
+        &["design", "max", "--tile", "y:4", "--height", "5"],
+        &["design", "full-sum", "full-carry", "--tile", "y:4"],
     ] {
         let out = cli().args(args).output().unwrap();
         assert!(!out.status.success(), "{args:?}");
@@ -391,4 +479,33 @@ fn spatial_floor_limits_allow_rotation_and_count_supports() {
         assert!(text.contains("Y=0") && text.contains("Y=3"));
         assert!(text.contains("Verified all 256 input states"));
     }
+}
+
+#[test]
+fn tileable_mode_verifies_pitch_and_multi_slice_export() {
+    let path = std::env::temp_dir().join(format!("hexwire-tile-max-{}.nbt", std::process::id()));
+    let out = cli()
+        .args([
+            "design", "max", "--3d", "--inputs", "wire", "--tile", "z:2", "--max", "2", "--slices",
+            "3", "--nbt",
+        ])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("Verified tileable at z:2"), "{text}");
+    assert!(
+        text.contains("Assembled 3 tiled slices at pitch z:2"),
+        "{text}"
+    );
+    assert!(
+        text.contains("3 x 4 x 5, 6 comparators, 0 repeaters"),
+        "{text}"
+    );
+    fs::remove_file(path).unwrap();
 }

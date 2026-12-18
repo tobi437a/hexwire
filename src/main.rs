@@ -12,17 +12,20 @@ mod search;
 mod settled;
 mod specs;
 mod stages;
+mod tile;
 
 use design::{Constraints, InputMode, RankMode};
 use search::{LIMIT, synthesize};
 use std::{env, fs, process::ExitCode};
+use tile::{TileAxis, TileSpec};
 
 const HELP: &str = "Hexwire | Java Edition 1.21.1 analog logic
 
   hexwire solve <target> [--max N] [--nbt PATH]
   hexwire solve --table <file> [--max N] [--nbt PATH]
   hexwire design <target> [<target>] [--max N] [--depth N] [--size WxL]
-                 [--inputs barrel|wire] [--flow] [--fast|--compact] [--internal-flag]
+                 [--inputs barrel|wire] [--flow] [--tile z:P|y:P] [--slices N]
+                 [--fast|--compact] [--internal-flag]
                  [--3d] [--height H] [--svg PATH] [--nbt PATH]
   hexwire adder [--nbt PATH]
   hexwire split-add [--nbt PATH]
@@ -36,6 +39,10 @@ Tables contain 256 (A, B) or 512 (C=0 then C=15) hex digits. Whitespace is ignor
 --height H enables spatial placement and sets the height limit (2..48).
 --inputs wire uses perimeter input stones instead of input barrels.
 --flow puts all inputs on the west edge and all outputs on the east edge.
+--tile z:P|y:P enforces tileable/stackable pitch P along Z (wide) or Y (tall)
+               with aligned West->East bus ports and zero cross-slice coupling
+               (plus Cout -> next Cin chaining on 3-input carry/borrow circuits).
+--slices N exports N tiled copies (1..16) into the --nbt structure (with --tile).
 --fast optimizes simulated game ticks across device counts up to --max.
 --compact prioritizes floor area ahead of simulated ticks at minimum devices.
 --max limits devices (1..24, default 24). --depth limits device chain (1..24).
@@ -64,6 +71,8 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let mut targets = Vec::new();
     let mut names = Vec::new();
     let mut svg = None;
+    let mut slices = 1usize;
+    let mut explicit_height = None;
     let mut limits = Constraints::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -88,7 +97,24 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
                     .and_then(|v| v.parse().ok())
                     .filter(|n| (2..=48).contains(n))
                     .ok_or("expected --height 2..48 including supports")?;
+                explicit_height = Some(h);
                 limits.height = Some(h);
+            }
+            "--tile" => {
+                let spec = args
+                    .next()
+                    .as_deref()
+                    .and_then(TileSpec::parse)
+                    .ok_or("expected --tile z:P (1..24) or y:P (2..24)")?;
+                limits.tile = Some(spec);
+                limits.flow = true;
+            }
+            "--slices" => {
+                slices = args
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .filter(|n| (1..=16).contains(n))
+                    .ok_or("expected --slices 1..16")?;
             }
             "--internal-flag" => limits.internal_flag = true,
             "--flow" => limits.flow = true,
@@ -137,7 +163,33 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     if path.is_some() && path == svg {
         return Err("use different files for SVG and NBT".into());
     }
+    if slices > 1 && limits.tile.is_none() {
+        return Err("--slices requires --tile".into());
+    }
+    if let Some(spec) = limits.tile
+        && spec.axis == TileAxis::Y
+    {
+        if let Some(h) = explicit_height
+            && h > spec.pitch
+        {
+            return Err(format!("--height ({h}) cannot exceed --tile {spec}"));
+        }
+        limits.height = Some(limits.height.map_or(spec.pitch, |h| h.min(spec.pitch)));
+    }
     specs::align_tables(&mut targets);
+    let carry_flag = (targets.len() == 2 && targets[0].len() == 512)
+        .then(|| {
+            targets
+                .iter()
+                .position(|t| t.iter().all(|v| matches!(v, 0 | 15)))
+        })
+        .flatten();
+    if limits.tile.is_some() && carry_flag.is_some() && limits.inputs != InputMode::Wire {
+        return Err(
+            "carry-chained --tile requires --inputs wire so Cout can drive the next slice's Cin"
+                .into(),
+        );
+    }
     if limits.internal_flag
         && (targets.len() != 2
             || !targets
@@ -149,12 +201,35 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let d = design::search(&targets, limits)?;
     let rows = targets[0].len();
     println!("{d}\nVerified all {rows} input states on the placed layout.");
+    let mut carry_port = None;
+    if let Some(spec) = limits.tile {
+        if let Some(flag_idx) = carry_flag
+            && let Ok(cp) = tile::detect_carry_port(&d.layout, spec, flag_idx)
+        {
+            carry_port = Some(cp);
+            println!(
+                "Verified tileable at {spec} (A/B on West, value on East, Cout -> next Cin; 2-slice chained simulation passed)."
+            );
+        } else {
+            println!(
+                "Verified tileable at {spec} (inputs on West, outputs on East; adjacent slices interference-free)."
+            );
+        }
+    }
     if let Some(file) = svg {
         fs::write(&file, plan::svg(&d, &names)).map_err(|e| format!("{file}: {e}"))?;
         println!("Saved {file}.");
     }
     if let Some(path) = path {
-        save(path, d.layout, limits.inputs)?;
+        let export_layout = if slices > 1 {
+            let spec = limits.tile.unwrap();
+            let (combined, _) = tile::assemble_slices(&d.layout, spec, slices, carry_port)?;
+            println!("Assembled {slices} tiled slices at pitch {spec}.");
+            combined
+        } else {
+            d.layout
+        };
+        save(path, export_layout, limits.inputs)?;
     }
     Ok(())
 }

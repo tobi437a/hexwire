@@ -6,6 +6,7 @@ use crate::{
     design::{Cell, Constraints, Design, InputMode, Output, RankMode},
     layout::{Block, Dir, Footprint, Layout, Pos},
     settled::{Timing, check_and_time, driver, wire},
+    tile::{TileAxis, TileSpec, check_unchained},
 };
 use Block::*;
 use Dir::*;
@@ -398,6 +399,7 @@ pub struct Placer<'a> {
     pub interior: Option<usize>,
     pub input_mode: InputMode,
     pub flow: bool,
+    pub tile: Option<TileSpec>,
     pub flow_a_only: bool,
     pub seam_free_a: bool,
     pub same_edge_inputs: bool,
@@ -419,6 +421,7 @@ impl<'a> Placer<'a> {
             limits.flow,
             limits.rank,
         );
+        placer.tile = limits.tile;
         placer.same_edge_inputs = limits.same_edge_inputs;
         placer.same_edge_outputs = limits.same_edge_outputs;
         if let Some(height) = limits.height {
@@ -448,6 +451,7 @@ impl<'a> Placer<'a> {
             interior: None,
             input_mode,
             flow,
+            tile: None,
             flow_a_only: false,
             seam_free_a: false,
             same_edge_inputs: false,
@@ -720,9 +724,23 @@ impl Routing<'_> {
         true
     }
 
-    fn flow_dir(&self, pads: Option<&[Pos]>, x: i32, z: i32, w: i32, h: i32) -> Option<Dir> {
+    fn flow_dir(
+        &self,
+        pads: Option<&[Pos]>,
+        x: i32,
+        z: i32,
+        w: i32,
+        h: i32,
+        max_perp: Option<i32>,
+    ) -> Option<Dir> {
         // Return a flow direction `d` (inputs on upstream edge, outputs on downstream edge).
         let check_dir = |d: Dir| -> bool {
+            if let Some(pitch) = max_perp {
+                let perp = if matches!(d, East | West) { h } else { w };
+                if perp > pitch {
+                    return false;
+                }
+            }
             let on_edge = |p: Pos, is_in: bool| match (d, is_in) {
                 (East, true) | (West, false) => p.0 == x,
                 (East, false) | (West, true) => p.0 == x + w - 1,
@@ -833,7 +851,10 @@ impl Routing<'_> {
                 }
             }
         }
-        if best.flow && self.flow_dir(None, x, z, w, h).is_none() {
+        let max_perp = best
+            .tile
+            .and_then(|t| (t.axis == TileAxis::Z).then_some(t.pitch));
+        if best.flow && self.flow_dir(None, x, z, w, h, max_perp).is_none() {
             return;
         }
         if !best.flow
@@ -1115,8 +1136,11 @@ impl Routing<'_> {
         {
             return;
         }
+        let max_perp = best
+            .tile
+            .and_then(|t| (t.axis == TileAxis::Z).then_some(t.pitch));
         let flow_dir = if best.flow {
-            let Some(d) = self.flow_dir(Some(pads), x, z, w, h) else {
+            let Some(d) = self.flow_dir(Some(pads), x, z, w, h, max_perp) else {
                 return;
             };
             Some(d)
@@ -1161,6 +1185,11 @@ impl Routing<'_> {
                 layout.rotate();
                 layout.rotate();
             }
+        }
+        if let Some(tile) = best.tile
+            && check_unchained(&layout, tile).is_err()
+        {
+            return;
         }
         let Ok((depth, phys_timing)) = check_and_time(&layout, best.targets) else {
             return;
