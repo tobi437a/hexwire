@@ -10,7 +10,7 @@ The runner uses JDK 25 and Python 3.11+ with a temporary world under `target/` a
 - **Half adder reference (`8 × 9`, 11 cmp, 1 rep, 7.172/10):** Reconstruction of [mrcgamer and Cferliga's two-branch method](https://www.reddit.com/r/redstone/comments/rvzxjy/) and [dust-subtracted masking](https://www.reddit.com/r/redstone/comments/1ubth9x/very_small_hex_half_adder/), using three barrels per input and end portal frames for strength 15.
 - **Outside benchmark:** [Stackable carry-in adders](https://www.reddit.com/r/redstone/comments/1ll9jpi/) and the [LRA 16-digit carry-cancel adder](https://mattbatwings.github.io/lra/archives/ADD012-Hexadecimal-Carry-Cancel-Adder-hex-cca-16nibbles/) target multi-digit 3D/tiled buses.
 
-Original player builds may differ from our reconstructions. All 65 benchmark configurations passed both **512 standard** and **2,016 stress** trials (`0` errors each).
+Original player builds may differ from our reconstructions. All 71 benchmark configurations passed both **512 standard** and **2,016 stress** trials (`0` errors each).
 
 ## Standard results (512 trials, game ticks)
 
@@ -29,7 +29,7 @@ Original player builds may differ from our reconstructions. All 65 benchmark con
 | [shallow_subtractor](../examples/shallow_subtractor.nbt) | 7 × 4 | 6 / 2 | 1/1 barrel | 5.113 | 8 | 5.375 |
 | [compact_subtractor](../examples/compact_subtractor.nbt) | 5 × 4 | 6 / 1 | 1/1 (int. flag) | 5.113 | 8 | 5.375 |
 | [adder](../examples/adder.nbt) | 6 × 6 | 9 / 2 | 1/1 barrel | 7.781 | 10 | 7.647 |
-| [fast_adder](../examples/fast_adder.nbt) (`--fast`) | 6 × 6 | 10 / 2 | 1/1 barrel | 7.457 | 10 | 7.401 |
+| [fast_adder](../examples/fast_adder.nbt) (`--2d --fast`) | 6 × 6 | 10 / 2 | 1/1 barrel | 7.457 | 10 | 7.401 |
 | [compact_adder](../examples/compact_adder.nbt) | 5 × 7 | 9 / 1 | 1/1 (int. flag) | 7.781 | 10 | 7.647 |
 | [full_borrow](../examples/full_borrow.nbt) | 4 × 5 | 5 / 2 | 1/1/1 barrel | 2.590 | 8 | 2.599 |
 | [full_carry](../examples/full_carry.nbt) | 5 × 5 | 6 / 2 | 1/1/1 barrel | 3.801 | 12 | 3.868 |
@@ -40,6 +40,12 @@ Original player builds may differ from our reconstructions. All 65 benchmark con
 | [wire_sat_add](../examples/wire_sat_add.nbt) (`--flow`) | 4 × 5 | 3 / 0 | 1/1 wire* | 3.125 | 6 | 2.218 |
 | [wire_split_add](../examples/wire_split_add.nbt) | 5 × 4 | 4 / 0 | 1/1 wire* | 3.691 | 6 | 3.478 |
 | [wire_sort](../examples/wire_sort.nbt) | 5 × 5 | 4 / 0 | 1/1 wire* | 3.621 | 6 | 3.225 |
+| [auto_wire_min](../examples/auto_wire_min.svg) (`--flow`) | 4 × 3 | 2 / 0 | 1/1 wire* | 1.973 | 4 | 1.815 |
+| [auto_wire_sort](../examples/auto_wire_sort.svg) | 6 × 3 | 4 / 0 | 1/1 wire* | 2.113 | 4 | 2.191 |
+| [auto_wire_carry](../examples/auto_wire_carry.svg) (`--flow`) | 3 × 4 | 2 / 1 | 1/1 wire* | 2.320 | 6 | 2.294 |
+| [auto_wire_sat_add](../examples/auto_wire_sat_add.svg) (`--flow`) | 3 × 6 | 3 / 0 | 1/1 wire* | 3.125 | 6 | 2.218 |
+| [auto_sat_add](../examples/auto_sat_add.svg) | 5 × 4 | 5 / 0 | 1/1 barrel | 4.340 | 8 | 3.094 |
+| [auto_full_carry](../examples/auto_full_carry.svg) (3 high) | 5 × 5 | 6 / 2 | 1/1/1 barrel | 3.734 | 10 | 3.801 |
 
 *\*Wire-input builds are driven by an external `barrel + comparator` outside the perimeter; `Probe.java` subtracts 2 game ticks for the external driver comparator so delay measures settling from the input stone.*
 
@@ -75,20 +81,19 @@ All seven single-stage spatial builds (`stack_max`–`spatial_adder`) matched Ru
 Run `python verification/run.py --cca` and add `--stress` for 2,016 trials. This separate suite drives one to four digits and compares two and four against ripple in the same 72-tick windows. [Results, trial mix and rail checks](../docs/cca.md#verification) use different inputs from the two-slice tests above.
 
 ## Key paired A/B comparisons
-
+- Each `auto_` build competes against its matching `--2d` build above. In stress, wire minimum settled sooner on 1,404 trials and later on 0, wire sorter on 948/190 and full carry on 23/0. Barrel capped sum improved on 249 and regressed on 200 at a cost of five extra floor cells. Wire capped sum and wire carry saved two and four floor cells respectively with identical timing.
 - **`min`, `fast_adder`, `fast_carry`:** Tick-aware `min` (`4 × 4`) cuts mean delay vs `v1_min` (`4 × 3`) from 4.688 to 3.777 (328/153; beats `old_min` 4.402 on 321/512). `fast_adder` (`6 × 6`, 12 dev) cuts `adder` 7.781→7.457 (253/207) and vs `reference_adder` (7.172, `8 × 9`) wins 141/512 vs 202 slower in half the area. `fast_carry` lowers standard mean 3.680→3.336 (140/133; stress 3.297 vs 3.260).
 - **Subtractors & wire carry:** Direct diode priority cuts `shallow_subtractor` 5.621→5.113 (114/0 vs `v1_shallow_subtractor`, ties `compact_subtractor`) and `full_subtractor` 11.422→11.039 (116/33 vs `v1_full_subtractor`). `wire_carry` (`4 × 4`) ties `v2_wire_carry` (`3 × 6`) and cuts `v1_wire_carry` 3.008→2.320 (102/0).
 - **2D wire vs barrel & earlier baselines:** `wire_sat_add` beats `sat_add` 360/0; `wire_split_add` beats `split_add` 493/0; `wire_min` beats `min` 21/0 (peak 6→4); `wire_sort` beats `sort` 157/74; `sort` beats `v1_sort` 4/0; `abs` cuts 1 cmp vs `v1_abs` (exact tie); `sat_add` ties `reference` in stress (3.188) and edges it in standard (4.531 vs 4.535, 60/59).
 
 ## Reproduce
-
 ```sh
-python verification/run.py            # 65 builds, 512 standard trials (add --stress for 2,016)
+python verification/run.py            # 71 builds, 512 standard trials (add --stress for 2,016)
 python verification/run.py --3d       # 10 mechanics trace probes (add --stress for 4,644,864 readings)
 python verification/run.py --check target/custom.nbt examples/borrow.hex examples/tolerance.hex
 ```
 
-The probe drives all 65 builds in the same ticks (alternating drive order) over 36-tick windows: 2-input builds run 512 standard (2 shuffled passes) and 2,016 stress trials; 3-input builds run all 512 `(A, B, C)` states in standard and 2,016 in stress (including `C` toggles at carry/borrow boundaries); 2-slice tiled builds drive both slices simultaneously with distinct inputs and carry/borrow-propagate pairs.
+The probe drives all builds in the same ticks and alternates drive order over 36-tick windows. Two-input builds run two shuffled passes in standard and 2,016 stress trials. Three-input builds run all 512 `(A, B, C)` states in standard and 2,016 in stress, including `C` toggles at carry/borrow boundaries. Two-slice tests drive both slices simultaneously with distinct inputs and carry/borrow-propagate pairs.
 
 ## 3D signal traces
 

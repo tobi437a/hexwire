@@ -63,6 +63,8 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
                      "fast_adder.nbt", "fast_carry.nbt", "full_adder.nbt", "full_subtractor.nbt",
                      "full_carry.nbt", "full_borrow.nbt", "wire_sat_add.nbt", "wire_split_add.nbt",
                      "wire_sort.nbt", "wire_min.nbt", "wire_carry.nbt",
+                     "auto_wire_min.nbt", "auto_wire_sort.nbt", "auto_wire_carry.nbt",
+                     "auto_wire_sat_add.nbt", "auto_sat_add.nbt", "auto_full_carry.nbt",
                      "stack_max.nbt", "stack_abs.nbt", "wire_abs.nbt",
                      "wire_full_borrow.nbt", "wire_full_carry.nbt", "spatial_adder.nbt", "wire_subtractor.nbt",
                      "stack_full_adder.nbt", "wire_full_adder.nbt", "flow_full_adder.nbt",

@@ -351,21 +351,38 @@ pub fn search(targets: &[Vec<u8>], constraints: Constraints) -> Result<Design, S
     }
 }
 
+pub const DEFAULT_HEIGHT: i32 = 4;
+
+impl Design {
+    fn physical_score(&self, rank: RankMode) -> [u32; 6] {
+        let grid = crate::grid::Grid::new(&self.layout).expect("verified layout");
+        let Pos(w, h, l) = grid.size;
+        crate::fabric::spatial::score(rank, self.devices, self.timing, w * l, h, grid.cells.len())
+    }
+}
+
+// Compare complete layouts. A composed stage must stay with its own router
+// because the two composers use different wiring and intermediate signals.
+pub fn search_auto(targets: &[Vec<u8>], limits: Constraints) -> Result<Design, String> {
+    debug_assert!(limits.height.is_none());
+    let planar = search(targets, limits);
+    let spatial = search(
+        targets,
+        Constraints {
+            height: Some(DEFAULT_HEIGHT),
+            ..limits
+        },
+    );
+    match (planar, spatial) {
+        (Ok(p), Ok(s)) if s.physical_score(limits.rank) < p.physical_score(limits.rank) => Ok(s),
+        (Ok(p), _) => Ok(p),
+        (Err(_), result) => result,
+    }
+}
+
 fn better_fast(a: &Design, b: &Design, spatial: bool) -> bool {
     if spatial {
-        let key = |d: &Design| {
-            let g = crate::grid::Grid::new(&d.layout).expect("verified layout");
-            let Pos(w, h, l) = g.size;
-            crate::fabric::spatial::score(
-                RankMode::Fast,
-                d.devices,
-                d.timing,
-                w * l,
-                h,
-                g.cells.len(),
-            )
-        };
-        return key(a) < key(b);
+        return a.physical_score(RankMode::Fast) < b.physical_score(RankMode::Fast);
     }
     let key = |d: &Design| {
         let (_, Pos(w, _, h)) = d.layout.bounds();

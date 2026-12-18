@@ -8,7 +8,7 @@ python verification/run.py --cca
 python verification/run.py --cca --stress
 ```
 
-To export individual flags, try `design generate cancel --inputs wire` or `design generate propagate --inputs wire --3d --flow`. The latter shares the adder’s input stage and exposes a separate propagate pad. Use `--3d` for the standalone propagate layout.
+To export individual flags, try `design generate cancel --inputs wire` or `design generate propagate --inputs wire --flow`. The latter shares the adder’s input stage and exposes a separate propagate pad. Standalone propagate uses the spatial search included by default.
 
 Choose one through four digits with `--slices` (default four). Both exports include the entire adder. Use the existing `design full-sum full-carry --inputs wire --tile y:4 --slices N` for ripple addition.
 

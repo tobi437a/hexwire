@@ -27,7 +27,7 @@ const HELP: &str = "Hexwire | Java Edition 1.21.1 analog logic
   hexwire design <target> [<target>] [--max N] [--depth N] [--size WxL]
                  [--inputs barrel|wire] [--flow] [--tile z:P|y:P] [--slices N]
                  [--fast|--compact] [--internal-flag]
-                 [--3d] [--height H] [--svg PATH] [--nbt PATH]
+                 [--2d | --3d | --height H] [--svg PATH] [--nbt PATH]
   hexwire cca [--slices 1..4] [--svg PATH] [--nbt PATH]
   hexwire adder [--nbt PATH]
   hexwire split-add [--nbt PATH]
@@ -37,8 +37,10 @@ Targets (2-input A, B): sub, cmp, min, max, abs, sat-add, excess, carry, wrap,
                         complement, wrap-sub, borrow, generate, propagate, cancel
 Targets (3-input A, B, binary C): full-sum, full-carry, full-diff, full-borrow
 Tables contain 256 (A, B) or 512 (C=0 then C=15) hex digits. Whitespace is ignored.
---3d enables spatial placement with up to 4 blocks of height including supports.
---height H enables spatial placement and sets the height limit (2..48).
+design compares planar and spatial searches by default (up to 4 blocks including supports).
+--2d runs only the planar search. --3d runs only the spatial search, which can return flat layouts.
+--height H runs the spatial search with a height limit of 2..48 including supports.
+Vertical tiling uses spatial search with the pitch as its default height limit.
 --inputs wire uses perimeter input stones instead of input barrels.
 --flow puts all inputs on the west edge and all outputs on the east edge.
 --tile z:P|y:P enforces tileable/stackable pitch P along Z (wide) or Y (tall)
@@ -76,6 +78,7 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let mut svg = None;
     let mut slices = 1usize;
     let mut explicit_height = None;
+    let mut planar_only = false;
     let mut limits = Constraints::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -91,8 +94,9 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
                     limits.depth = n;
                 }
             }
+            "--2d" => planar_only = true,
             "--3d" => {
-                limits.height.get_or_insert(4);
+                limits.height.get_or_insert(design::DEFAULT_HEIGHT);
             }
             "--height" => {
                 let h = args
@@ -179,6 +183,9 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
         }
         limits.height = Some(limits.height.map_or(spec.pitch, |h| h.min(spec.pitch)));
     }
+    if planar_only && limits.height.is_some() {
+        return Err("cannot combine --2d with --3d, --height or --tile y:P".into());
+    }
     specs::align_tables(&mut targets);
     let carry_flag = (targets.len() == 2 && targets[0].len() == 512)
         .then(|| {
@@ -201,7 +208,11 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     {
         return Err("--internal-flag needs two targets including a binary output (0 or 15)".into());
     }
-    let d = design::search(&targets, limits)?;
+    let d = if planar_only || limits.height.is_some() {
+        design::search(&targets, limits)?
+    } else {
+        design::search_auto(&targets, limits)?
+    };
     let rows = targets[0].len();
     println!("{d}\nVerified all {rows} input states on the placed layout.");
     let mut carry_port = None;
@@ -347,7 +358,7 @@ fn run() -> Result<(), String> {
         let vecs: Vec<Vec<u8>> = targets.iter().map(|t| t.to_vec()).collect();
         let layout = match command.as_deref() {
             Some("split-add") => {
-                design::search(
+                design::search_auto(
                     &vecs,
                     Constraints {
                         budget: LIMIT,
@@ -356,7 +367,7 @@ fn run() -> Result<(), String> {
                 )?
                 .layout
             }
-            Some("adder") => design::search(&vecs, Constraints::default())?.layout,
+            Some("adder") => design::search_auto(&vecs, Constraints::default())?.layout,
             _ => {
                 let board = layout::Layout::place(&circuit, circuit.outputs[0])?;
                 board.check(&targets[0])?;

@@ -224,7 +224,7 @@ public class Probe {
             int first = read(world,0);
             int idx = (cin > 0 ? 256 : 0) + 16*x + y;
             int x1 = slice1A(x, y, row), y1 = slice1B(x, y, row);
-            boolean ok = switch (name) {
+            boolean ok = switch (name.startsWith("auto_") ? name.substring(5) : name) {
                 case "min", "old_min", "v1_min", "wire_min" -> first == Math.min(x,y);
                 case "max", "old_max", "stack_max" -> first == Math.max(x,y);
                 case "abs", "old_abs", "v1_abs", "stack_abs", "wire_abs" -> first == Math.abs(x-y);
@@ -597,7 +597,8 @@ public class Probe {
                 {68,196}, {88,196}, {108,196}, {128,196}, {148,196}, {168,196}, {188,196}, {212,196},
                 {68,244}, {84,244}, {100,244}, {116,244}, {132,244}, {148,244}, {164,244}, {180,244},
                 {68,276}, {92,276}, {116,276}, {140,276}, {164,276},
-                {68,308}, {88,308}, {108,308}, {128,308}, {152,308}, {176,308}, {200,308}, {224,308}
+                {68,308}, {88,308}, {108,308}, {128,308}, {152,308}, {176,308}, {200,308}, {224,308},
+                {68,180}, {88,180}, {108,180}, {128,180}, {148,180}, {168,180}
             };
             String[] extraIds = {
                 "full_adder", "full_subtractor", "full_carry", "full_borrow",
@@ -608,7 +609,8 @@ public class Probe {
                 "stack_full_adder", "wire_full_adder", "flow_full_adder",
                 "stack_full_subtractor", "wire_full_subtractor",
                 "tile_carry", "tile_half_adder", "tile_full_adder", "tile_full_subtractor",
-                "tiled2_carry", "tiled2_abs", "tiled2_full_adder", "tiled2_full_subtractor"
+                "tiled2_carry", "tiled2_abs", "tiled2_full_adder", "tiled2_full_subtractor",
+                "auto_wire_min", "auto_wire_sort", "auto_wire_carry", "auto_wire_sat_add", "auto_sat_add", "auto_full_carry"
             };
             for (int idx = 0; idx < extraIds.length; idx++) {
                 String id = extraIds[idx];
@@ -668,6 +670,8 @@ public class Probe {
                 compare("tiled4_full_adder","cca4");
             }
             if (errors==0 && !CCA) {
+                for (String id : List.of("wire_min","wire_sort","wire_carry","wire_sat_add","sat_add","full_carry"))
+                    compare(id,"auto_"+id);
                 for (String name : List.of("reference","old_sat_add","v2_sat_add")) compare(name,"sat_add");
                 for (String name : List.of("old_adder","reference_adder","v2_adder","v3_adder",
                                            "v4_adder","wired_adder","compact_adder")) compare(name,"adder");

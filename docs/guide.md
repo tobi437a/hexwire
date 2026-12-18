@@ -21,26 +21,27 @@ Hexwire exports gzip Java structure files (DataVersion 3955, tested in Java **26
 ```sh
 cargo run --release -- design min max --svg sort.svg --nbt sort.nbt
 cargo run --release -- cca --slices 4 --svg cca4.svg --nbt cca4.nbt
-cargo run --release -- design max --3d --compact --max 2 --svg stack_max.svg --nbt stack_max.nbt
+cargo run --release -- design max --compact --max 2 --svg stack_max.svg --nbt stack_max.nbt
 cargo run --release -- design abs --height 3 --inputs wire --max 4 --flow --size 4x3
-cargo run --release -- design full-carry --3d --inputs wire --max 7 --nbt wire_full_carry.nbt
-cargo run --release -- design wrap carry --fast --svg fast_adder.svg --nbt fast_adder.nbt
-cargo run --release -- design wrap-sub borrow --compact --svg subtractor.svg --nbt subtractor.nbt
-cargo run --release -- design sat-add --inputs wire --flow --svg wire_sat_add.svg --nbt wire_sat_add.nbt
-cargo run --release -- design full-sum full-carry --3d --inputs wire --flow --svg flow_full_adder.svg --nbt flow_full_adder.nbt
-cargo run --release -- design full-diff full-borrow --3d --svg stack_full_subtractor.svg --nbt stack_full_subtractor.nbt
+cargo run --release -- design full-carry --inputs wire --max 7 --nbt wire_full_carry.nbt
+cargo run --release -- design wrap carry --2d --fast --svg fast_adder.svg --nbt fast_adder.nbt
+cargo run --release -- design wrap-sub borrow --2d --compact --svg subtractor.svg --nbt subtractor.nbt
+cargo run --release -- design sat-add --inputs wire --flow --svg auto_wire_sat_add.svg --nbt auto_wire_sat_add.nbt
+cargo run --release -- design full-sum full-carry --inputs wire --flow --svg flow_full_adder.svg --nbt flow_full_adder.nbt
+cargo run --release -- design full-diff full-borrow --svg stack_full_subtractor.svg --nbt stack_full_subtractor.nbt
 cargo run --release -- design carry --3d --inputs wire --tile z:3 --max 3 --slices 2 --svg tile_carry.svg --nbt tiled2_carry.nbt
 cargo run --release -- design full-sum full-carry --inputs wire --tile y:4 --slices 4 --svg tile_full_adder.svg --nbt tiled4_full_adder.nbt
 cargo run --release -- design --table examples/borrow.hex --table examples/tolerance.hex --max 6 --depth 3 --size 4x7
 ```
 
 ### Flags
-
 - `--max N` (1–24): Cap total comparators and repeaters. Flat search runs up to 6 devices (fewer for wire/3-input); staged and two-stage search scale up to `--max`.
 - `--depth N` (1–24): Cap longest device chain (including readers).
 - `--size WxL`: Constrain floor bounding box (rotations tried; up to 48 × 48).
-- `--3d` enables the spatial placer. Its default height limit is four blocks. `--height H` enables it with a limit of 2–48 blocks including supports. Both accept flat winners.
-- **Ranking modes:** Default minimizes devices, then simulated game ticks (peak → mean), then area. `--compact` prioritizes smallest floor area after devices. `--fast` prioritizes lowest game ticks even if it adds a device (cannot combine with `--compact`).
+- By default, `design` runs both searches in sequence and picks the better verified build. The spatial search allows four blocks of height including supports. If only one search succeeds, its result wins. Exact ties keep the planar result.
+- In four alternating AB/BA release pairs after warm-up, exporting wire minimum with flow, absolute difference, capped sum and full borrow took a median 2.12 seconds together versus 0.21 seconds with the old planar default (9.0 to 10.5 times as long per pair). These local timings vary with hardware and targets.
+- Use `--2d` for the original planar search or `--3d` for the spatial search alone. Both can return flat layouts. `--height H` selects spatial search with a limit of 2–48 blocks including supports. Vertical tiling selects spatial search and defaults to the pitch limit. These spatial options conflict with `--2d`.
+- **Ranking modes:** Default minimizes devices, then simulated game ticks (peak → mean), then bounding volume, floor area and block count when comparing the two winners. `--compact` puts floor area and volume directly after devices. `--fast` prioritizes lowest game ticks even if it adds a device (cannot combine with `--compact`).
 - `--inputs barrel|wire`: `barrel` uses one shared barrel per input; `wire` exposes strongly powered perimeter input stones for bus-driven circuits.
 - `--flow`: Pin all inputs to the West edge and all outputs to the East edge.
 - `--tile z:P|y:P`: Enforce fixed-pitch tileable/stackable layouts along Z (`z:1..24`, side-by-side) or Y (`y:2..24`, stacked vertically; implies `--3d` with body height `<= P`). Implies `--flow`, guarantees zero cross-slice redstone interference by exact per-slice physical isomorphism on tiled copies, and for 3-input carry/borrow circuits (`--inputs wire`) aligns `A`/`B` on West, `Sum`/`Diff` on East, and `Cout` directly onto the next slice's `Cin` port (verified by 512-state 2-slice chained simulation).
@@ -59,7 +60,7 @@ cargo run --release -- design --table examples/borrow.hex --table examples/toler
 | `abs` | `|A − B|` | `full-sum` | `(A + B + cin) mod 16` |
 | `sat-add` / `excess` | `min(15, A+B)` / `max(0, A+B−15)` | `full-diff` | `(A − B − bin) mod 16` |
 | `carry` / `borrow` | `15` if `A+B ≥ 16` / `A < B` | `solve <t>` | Logical comparator DAG (0–6 gates) |
-| `generate` / `cancel` | `15` if `A+B > 15` / `A+B < 15` | `propagate` | `15` if `A+B = 15` (use `--3d`) |
+| `generate` / `cancel` | `15` if `A+B > 15` / `A+B < 15` | `propagate` | `15` if `A+B = 15` |
 
 `adder --nbt` and `split-add --nbt` route through the same general physical solver as `design wrap carry` and `design sat-add excess`.
 
@@ -70,7 +71,6 @@ cargo run --release -- design --table examples/borrow.hex --table examples/toler
 3. **Planar routing, 3D placement & tileability ([`fabric.rs`](../src/fabric.rs), [`fabric3d.rs`](../src/fabric3d.rs), [`tile.rs`](../src/tile.rs), [`settled.rs`](../src/settled.rs)):** Places shared inputs, strongly powered stone forks (preventing merge backfeed), and turns on an `O(1)` grid. Under `--tile`, checks exact per-slice physical isomorphism on 2–3 tiled copies (rejecting any cross-slice dust, strong/weak power, arm reshaping, or diode coupling) and runs 512-state 2-slice chained simulation for carry/borrow builds. Independently verifies all 256/512 settled states, rejects feedback loops and multi-driver conflicts, and runs a bit-parallel 512-transition tick simulator modeling same-tick diode cascades.
 
 ### 3D layouts
-
 The [3D placer](../src/fabric3d.rs) takes the same device graphs as the planar placer. Try [barrel absolute difference](../examples/stack_abs.svg) with `design abs --3d --max 5` or [wire absolute difference](../examples/wire_abs.svg) with `design abs --3d --inputs wire --max 4`.
 
 - The search starts with adjacent diodes, then same-layer dust and stone. Separate passes try one to four connections that change height. Strong power can feed dust above or below stone, dust supports can feed lower rear ports, and lossy wires can climb or descend.
@@ -88,7 +88,7 @@ Run `cargo run --locked -- probes-3d target/probes` to export the ten fixed stru
 
 ### Limits
 
-- Spatial placement uses a bounded set of routes and up to five million move attempts per placer, divided into smaller passes per graph. A failed search does not prove impossibility; there is no global optimality proof. Wire-input 3-input full adders/subtractors require `--3d` because the wire-driven Stage 2 decrement graph is non-planar.
+- Spatial placement tries a limited set of routes with a bounded search budget. A failed search does not prove impossibility. For wire-input full adders and subtractors, use `--3d` to skip a potentially long planar search. The automatic and spatial searches produced the same [wire full adder with flow](../examples/flow_full_adder.svg).
 - Wire input stones and external output pads must sit on the horizontal perimeter. Stacking enables wire `abs`, `full-carry`, `full-borrow`, and 3D wire/flow full adders and subtractors (e.g. [flow full adder](../examples/flow_full_adder.svg), [wire half subtractor](../examples/wire_subtractor.svg)). The physical verifier covers feed-forward circuits and rejects active feedback and repeater locking.
 - The tick simulator approximates vanilla `LevelTicks` closely but does not model every block-update tie-break; always verify timing in Minecraft.
 

@@ -63,25 +63,40 @@ fn exported_structures_match_examples() {
             ][..],
             "tiled4_full_adder",
         ),
-        (&["adder"][..], "adder"),
-        (&["design", "wrap", "carry"][..], "adder"),
-        (&["design", "wrap", "carry", "--fast"][..], "fast_adder"),
+        (&["adder"][..], "spatial_adder"),
+        (&["design", "--2d", "wrap", "carry"][..], "adder"),
         (
-            &["design", "wrap", "carry", "--internal-flag", "--max", "10"][..],
+            &["design", "--2d", "wrap", "carry", "--fast"][..],
+            "fast_adder",
+        ),
+        (
+            &[
+                "design",
+                "--2d",
+                "wrap",
+                "carry",
+                "--internal-flag",
+                "--max",
+                "10",
+            ][..],
             "compact_adder",
         ),
         (
-            &["design", "wrap-sub", "borrow", "--compact"][..],
+            &["design", "--2d", "wrap-sub", "borrow", "--compact"][..],
             "subtractor",
         ),
-        (&["design", "wrap-sub", "borrow"][..], "shallow_subtractor"),
         (
-            &["design", "wrap-sub", "borrow", "--depth", "4"][..],
+            &["design", "--2d", "wrap-sub", "borrow"][..],
+            "shallow_subtractor",
+        ),
+        (
+            &["design", "--2d", "wrap-sub", "borrow", "--depth", "4"][..],
             "shallow_subtractor",
         ),
         (
             &[
                 "design",
+                "--2d",
                 "--table",
                 "examples/wrap_sub.hex",
                 "--table",
@@ -94,43 +109,78 @@ fn exported_structures_match_examples() {
         ),
         (&["split-add"][..], "split_add"),
         (&["design", "sat-add", "excess"][..], "split_add"),
-        (&["design", "sat-add"][..], "sat_add"),
-        (&["design", "min"][..], "min"),
+        (&["design", "--2d", "sat-add"][..], "sat_add"),
+        (&["design", "--2d", "min"][..], "min"),
         (&["design", "max"][..], "max"),
-        (&["design", "abs"][..], "abs"),
-        (&["design", "carry"][..], "carry"),
-        (&["design", "carry", "--fast"][..], "fast_carry"),
+        (&["design", "--2d", "abs"][..], "abs"),
+        (&["design", "--2d", "carry"][..], "carry"),
+        (&["design", "--2d", "carry", "--fast"][..], "fast_carry"),
         (&["design", "min", "max"][..], "sort"),
         (
-            &["design", "carry", "--table", "examples/over16.hex"][..],
+            &["design", "--2d", "carry", "--table", "examples/over16.hex"][..],
             "overflow",
         ),
-        (&["design", "full-carry"][..], "full_carry"),
+        (&["design", "--2d", "full-carry"][..], "full_carry"),
         (&["design", "full-borrow"][..], "full_borrow"),
-        (&["design", "full-sum", "full-carry"][..], "full_adder"),
         (
-            &["design", "full-diff", "full-borrow"][..],
+            &["design", "--2d", "full-sum", "full-carry"][..],
+            "full_adder",
+        ),
+        (
+            &["design", "--2d", "full-diff", "full-borrow"][..],
             "full_subtractor",
         ),
         (
-            &["design", "sat-add", "--inputs", "wire", "--flow"][..],
+            &["design", "--2d", "sat-add", "--inputs", "wire", "--flow"][..],
             "wire_sat_add",
         ),
         (
-            &["design", "sat-add", "excess", "--inputs", "wire"][..],
+            &["design", "--2d", "sat-add", "excess", "--inputs", "wire"][..],
             "wire_split_add",
         ),
         (
-            &["design", "min", "max", "--inputs", "wire"][..],
+            &["design", "--2d", "min", "max", "--inputs", "wire"][..],
             "wire_sort",
         ),
         (
-            &["design", "min", "--inputs", "wire", "--flow"][..],
+            &["design", "--2d", "min", "--inputs", "wire", "--flow"][..],
             "wire_min",
         ),
         (
-            &["design", "carry", "--inputs", "wire", "--flow"][..],
+            &["design", "--2d", "carry", "--inputs", "wire", "--flow"][..],
             "wire_carry",
+        ),
+        (&["design", "wrap", "carry"][..], "spatial_adder"),
+        (&["design", "wrap", "carry", "--fast"][..], "spatial_adder"),
+        (
+            &["design", "full-sum", "full-carry"][..],
+            "stack_full_adder",
+        ),
+        (
+            &["design", "max", "--compact", "--max", "2"][..],
+            "stack_max",
+        ),
+        (
+            &["design", "abs", "--inputs", "wire", "--max", "4"][..],
+            "wire_abs",
+        ),
+        (&["design", "sat-add"][..], "auto_sat_add"),
+        (&["design", "full-carry"][..], "auto_full_carry"),
+        (
+            &["design", "min", "--inputs", "wire", "--flow"][..],
+            "auto_wire_min",
+        ),
+        (
+            &["design", "min", "max", "--inputs", "wire"][..],
+            "auto_wire_sort",
+        ),
+        (
+            &["design", "carry", "--inputs", "wire", "--flow"][..],
+            "auto_wire_carry",
+        ),
+        (
+            &["design", "sat-add", "--inputs", "wire", "--flow"][..],
+            "auto_wire_sat_add",
         ),
         (
             &["design", "max", "--3d", "--compact", "--max", "2"][..],
@@ -309,7 +359,8 @@ fn exported_structures_match_examples() {
         let mut command = cli();
         command.args(args).arg("--nbt").arg(&path);
         let svg = path.with_extension("svg");
-        let with_svg = name == "cca4"
+        let with_svg = name.starts_with("auto_")
+            || name == "cca4"
             || args[0] == "design"
                 && matches!(
                     name,
@@ -406,6 +457,10 @@ fn design_rejects_bad_constraints_and_impossible_floors() {
         &["design", "min", "max", "--internal-flag"],
         &["design", "carry", "--internal-flag"],
         &["design", "min", "--depth", "1"],
+        &["design", "max", "--2d", "--3d"],
+        &["design", "max", "--height", "2", "--2d"],
+        &["design", "max", "--2d", "--tile", "y:4"],
+        &["design", "max", "--2d", "--size", "3x1", "--max", "2"],
         &["design", "max", "--height", "1"],
         &["design", "max", "--height", "49"],
         &["design", "max", "--height", "NaN"],
