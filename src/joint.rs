@@ -1,4 +1,4 @@
-//! Planar half-adder search. Grow two arithmetic branches backwards from
+//! Planar two-output addition. Grow two arithmetic branches backwards from
 //! the output stage and join only layouts that agree on both input ports.
 use crate::{
     circuit::{
@@ -16,8 +16,8 @@ use std::collections::HashMap;
 
 const DIRS: [Dir; 4] = [North, South, West, East];
 const SUM: Pos = Pos(1, 0);
-const FORK: Pos = Pos(0, 2);
-const HIGH: Pos = Pos(1, 2);
+const FORK: Pos = Pos(0, 3);
+const HIGH: Pos = Pos(1, 3);
 
 fn wire(b: Block) -> bool {
     matches!(b, Wire | Pad)
@@ -33,7 +33,9 @@ impl Layout {
 
     fn extend_board(&self, p: Pos, b: Block) -> Option<Self> {
         if let Some(other) = self.at(p) {
-            return (other == b && matches!(b, FullBarrel | Source(_))).then(|| self.clone());
+            // Two readers can look through the same stone at right angles.
+            return (other == b && matches!(b, FullBarrel | Source(_) | Solid))
+                .then(|| self.clone());
         }
         // Only the two intentionally connected pieces of dust may touch.
         // Through-block barrel reads must also be isolated from dust.
@@ -47,7 +49,10 @@ impl Layout {
         }
         let mut next = self.clone();
         next.0.push((p, b));
-        Some(next)
+        // The previous half adder fits in 36 cells. A partial layout
+        // can only grow, so prune larger bounds before pairing branches.
+        let (_, Pos(w, l)) = next.bounds();
+        (w * l <= 36).then_some(next)
     }
 }
 
@@ -61,7 +66,15 @@ impl Socket {
         let mut options = vec![(b.clone(), self)];
         if let Some(turn) = b.extend_board(p, Wire) {
             for f in [d, d.sides()[0], d.sides()[1]] {
-                options.push((turn.clone(), Self(p.step(f), f)));
+                let q = p.step(f);
+                options.push((turn.clone(), Self(q, f)));
+                // A strongly powered block can turn a signal into dust
+                // without either a comparator delay or wire attenuation.
+                for k in [f, f.sides()[0], f.sides()[1]] {
+                    if let Some(t) = turn.extend_board(q, Conductor(k)) {
+                        options.push((t, Self(q.step(k), k)));
+                    }
+                }
             }
         }
         options
@@ -94,18 +107,20 @@ impl Socket {
 
 // Deficit = max(15-A-B,0). Excess = max(B-(15-A),0).
 // Swapping A and B independently in either half preserves its truth table.
-fn branches(base: &Layout, start: Socket, excess: bool, buffer: bool) -> Vec<Layout> {
+fn branches(base: &Layout, start: Socket, excess: bool) -> Vec<Layout> {
     let mut result = Vec::new();
     for (board, Socket(p, d)) in start.feeds(base) {
-        if buffer && let Some(t) = board.extend_board(p, Comparator(d, Compare)) {
-            result.extend(branches(&t, Socket(p.step(d), d), excess, false));
-        }
         let Some(board) = board.extend_board(p, Comparator(d, Sub)) else {
             continue;
         };
         for s in d.sides() {
             let (inv, other) = if excess { (s, d) } else { (d, s) };
-            for (tmp, Socket(q, f)) in Socket(p.step(inv), inv).feeds(&board) {
+            let rear = p.step(inv);
+            let mut inverters = Socket(rear, inv).feeds(&board);
+            if !excess && let Some(t) = board.extend_board(rear, Conductor(inv)) {
+                inverters.insert(0, (t, Socket(rear.step(inv), inv)));
+            }
+            for (tmp, Socket(q, f)) in inverters {
                 let Some(t) = tmp
                     .extend_board(q, Comparator(f, Sub))
                     .and_then(|u| u.extend_board(q.step(f), FullBarrel))
@@ -133,7 +148,7 @@ fn driver(b: Block, d: Dir) -> bool {
     matches!(b, Comparator(f, _) | Repeater(f) if f == d)
 }
 
-fn isolated(board: &Layout) -> bool {
+fn isolated(board: &Layout, mask: bool) -> bool {
     board.0.iter().all(|&(p, b)| {
         let Comparator(d, mode) = b else { return true };
         let taps = d
@@ -143,7 +158,7 @@ fn isolated(board: &Layout) -> bool {
             .count();
         taps == if mode == Compare {
             0
-        } else if p == Pos(0, 0) {
+        } else if mask && p == Pos(0, 0) {
             2
         } else {
             1
@@ -151,83 +166,112 @@ fn isolated(board: &Layout) -> bool {
     })
 }
 
-// A comparator aimed into an opaque block can power dust on its other
-// side without an extra tick. Reserve the sides to prevent cross-talk.
-fn bypass_buffers(board: &mut Layout) {
-    for i in 0..board.0.len() {
-        let (p, Comparator(d, Compare)) = board.0[i] else {
-            continue;
-        };
-        let front = match d {
-            North => South,
-            South => North,
-            East => West,
-            West => East,
-        };
-        if board.at(p.step(front)) == Some(Wire)
-            && board.at(p.step(d)).is_some_and(|b| driver(b, d))
-            && d.sides()
-                .iter()
-                .all(|&s| matches!(board.at(p.step(s)), None | Some(FullBarrel)))
+#[derive(Default)]
+struct Best {
+    candidate: Option<((usize, i32, usize), Layout)>,
+}
+
+impl Best {
+    fn consider(&mut self, board: Layout, targets: &[Spec], mask: bool) {
+        let (_, Pos(w, l)) = board.bounds();
+        let gates = board
+            .0
+            .iter()
+            .filter(|(_, b)| matches!(b, Comparator(..) | Repeater(_)))
+            .count();
+        let score = (gates, w * l, board.0.len());
+        if self
+            .candidate
+            .as_ref()
+            .is_none_or(|(cost, _)| score < *cost)
+            && isolated(&board, mask)
+            && check(&board, targets).is_ok()
         {
-            board.0[i].1 = Conductor(d);
+            self.candidate = Some((score, board));
         }
+    }
+
+    fn finish(self) -> Result<Layout, String> {
+        self.candidate
+            .map(|(_, b)| b)
+            .ok_or("no compatible pair of adder branches".into())
     }
 }
 
 pub fn place(targets: &[Spec]) -> Result<Layout, String> {
-    let mut best = None;
-    // The inverter emits 15-max(deficit,carry). The second path contributes
-    // excess-1 through a dust edge and a reader that prevents backfeeding.
-    // The repeater driving the carry pad is independent of the masking one.
-    for (input, carry, back) in [(South, West, East), (West, South, North)] {
-        let base = Layout(vec![
-            (Pos(0, 0), Comparator(West, Sub)),
-            (Pos(-1, 0), FullBarrel),
-            (SUM, Pad),
-            (Pos(0, 1), Repeater(South)),
-            (Pos(1, 1), Comparator(South, Compare)),
-            (FORK, Wire),
-            (HIGH, Wire),
-            (FORK.step(carry), Repeater(back)),
-            (FORK.step(carry).step(carry), Pad),
-        ]);
-        let mut index: HashMap<_, Vec<Layout>> = HashMap::new();
-        for high in branches(&base, Socket(FORK.step(input), input), true, false) {
+    let mut best = Best::default();
+    // Carry dust doubles as the mask on 15-max(deficit,carry).
+    // The other fork loses one strength before a comparator isolates it
+    // from SUM. Its conductor also touches carry, but excess-1 can only
+    // contribute when the repeater already supplies 15 at steady state.
+    let base = Layout(vec![
+        (Pos(0, 0), Comparator(West, Sub)),
+        (Pos(-1, 0), FullBarrel),
+        (SUM, Pad),
+        (Pos(0, 1), Pad),
+        (Pos(0, 2), Repeater(South)),
+        (Pos(1, 1), Conductor(South)),
+        (Pos(1, 2), Comparator(South, Compare)),
+        (FORK, Wire),
+        (HIGH, Wire),
+    ]);
+    let mut index: HashMap<_, Vec<Layout>> = HashMap::new();
+    for input in [West, South] {
+        for high in branches(&base, Socket(FORK.step(input), input), true) {
             index.entry(ports(&high)).or_default().push(high);
         }
-        for low in branches(&base, Socket(Pos(0, -1), North), false, true) {
-            let Some(matches) = index.get(&ports(&low)) else {
-                continue;
-            };
+    }
+    for low in branches(&base, Socket(Pos(0, -1), North), false) {
+        if let Some(matches) = index.get(&ports(&low)) {
             for high in matches {
-                let Some(mut board) = high.0[base.0.len()..]
+                if let Some(board) = high.0[base.0.len()..]
                     .iter()
                     .try_fold(low.clone(), |b, &(p, v)| b.extend_board(p, v))
-                else {
-                    continue;
-                };
-                if !isolated(&board) {
-                    continue;
-                }
-                bypass_buffers(&mut board);
-                let (_, Pos(w, l)) = board.bounds();
-                let gates = board
-                    .0
-                    .iter()
-                    .filter(|(_, b)| matches!(b, Comparator(..) | Repeater(_)))
-                    .count();
-                let score = (gates, w * l, board.0.len());
-                if best.as_ref().is_none_or(|(cost, _)| score < *cost)
-                    && check(&board, targets).is_ok()
                 {
-                    best = Some((score, board));
+                    best.consider(board, targets, true);
                 }
             }
         }
     }
-    best.map(|(_, b)| b)
-        .ok_or("no compatible pair of adder branches".into())
+    best.finish()
+}
+
+// The two wires in opposite corners carry X=15-A and Y=B.
+// The other corners compute X-Y and Y-X, both clamped at zero.
+// Invert the former for the capped sum and expose the latter directly.
+pub fn split(targets: &[Spec]) -> Result<Layout, String> {
+    let mut best = Best::default();
+    let x = Pos(0, 2);
+    let y = Pos(-1, 1);
+    let base = Layout(vec![
+        (Pos(0, 0), Comparator(West, Sub)),
+        (Pos(-1, 0), FullBarrel),
+        (SUM, Pad),
+        (Pos(0, 1), Comparator(South, Sub)),
+        (x, Wire),
+        (y, Wire),
+        (Pos(-1, 2), Comparator(North, Sub)),
+        (Pos(-1, 3), Pad),
+    ]);
+    for d in [East, South] {
+        let p = x.step(d);
+        let Some(t) = base
+            .extend_board(p, Comparator(d, Sub))
+            .and_then(|b| b.extend_board(p.step(d), FullBarrel))
+        else {
+            continue;
+        };
+        for s in d.sides() {
+            for a in Socket(p.step(s), s).read(&t, A, true) {
+                for f in [West, North] {
+                    for board in Socket(y.step(f), f).read(&a, B, true) {
+                        best.consider(board, targets, false);
+                    }
+                }
+            }
+        }
+    }
+    best.finish()
 }
 
 // Separate settled-state check over block neighbors. Only the fork has
@@ -239,7 +283,7 @@ fn check(board: &Layout, targets: &[Spec]) -> Result<(), String> {
         .enumerate()
         .map(|(i, &(p, _))| (p, i))
         .collect();
-    let carry = board
+    let second = board
         .0
         .iter()
         .find(|&&(p, b)| b == Pad && p != SUM)
@@ -257,7 +301,7 @@ fn check(board: &Layout, targets: &[Spec]) -> Result<(), String> {
                     let Some(&j) = index.get(&pos) else { return 0 };
                     match board.0[j].1 {
                         Solid if rear => values[index[&pos.step(d)]],
-                        Conductor(f) if f == d && wire(block) => values[j],
+                        Conductor(_) if wire(block) || rear => values[j],
                         Source(_) | FullBarrel if rear => values[j],
                         b if driver(b, d) => values[j],
                         Wire | Pad if wire(block) => values[j].saturating_sub(1),
@@ -295,7 +339,7 @@ fn check(board: &Layout, targets: &[Spec]) -> Result<(), String> {
         }
         if !settled
             || values[index[&SUM]] != targets[0][row]
-            || values[index[&carry]] != targets[1][row]
+            || values[index[&second]] != targets[1][row]
         {
             return Err(format!("shared layout failed at {},{}", row / 16, row % 16));
         }
@@ -320,10 +364,35 @@ mod tests {
         }
         assert_eq!(b.0.iter().filter(|(_, part)| *part == Pad).count(), 2);
         let (_, Pos(w, h)) = b.bounds();
-        assert!(w * h <= 36);
+        assert!(w * h <= 35);
+        assert_eq!(
+            b.0.iter().filter(|(_, v)| matches!(v, Repeater(_))).count(),
+            1
+        );
         let mut broken = b.clone();
         broken.0.retain(|(pos, _)| *pos != HIGH);
         assert!(check(&broken, &goals).is_err());
+    }
+
+    #[test]
+    fn split_add_preserves_the_amount_above_fifteen() {
+        let targets = [builtin("sat-add").unwrap(), builtin("excess").unwrap()];
+        let board = split(&targets).unwrap();
+        assert_eq!(
+            board
+                .0
+                .iter()
+                .filter(|(_, v)| matches!(v, Comparator(..)))
+                .count(),
+            6
+        );
+        assert!(
+            check(
+                &board,
+                &[builtin("wrap").unwrap(), builtin("carry").unwrap()]
+            )
+            .is_err()
+        );
     }
 
     #[test]

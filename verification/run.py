@@ -30,7 +30,9 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
     for name in ("adder", "sat_add"):
         shutil.copyfile(ROOT / "examples" / (name + ".nbt"), data / "structure" / (name + ".nbt"))
         shutil.copyfile(ROOT / "verification/before" / (name + ".nbt"), data / "structure" / ("old_" + name + ".nbt"))
-    shutil.copyfile(ROOT / "verification/before/v2_adder.nbt", data / "structure/v2_adder.nbt")
+    shutil.copyfile(ROOT / "examples/split_add.nbt", data / "structure/split_add.nbt")
+    for name in ("v2_adder.nbt", "v3_adder.nbt"):
+        shutil.copyfile(ROOT / "verification/before" / name, data / "structure" / name)
     (pack / "pack.mcmeta").write_text(json.dumps({"pack": {
         "description": "Hexwire test fixtures", "min_format": 129, "max_format": 129
     }}))

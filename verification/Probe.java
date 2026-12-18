@@ -61,20 +61,35 @@ public class Probe {
                     }
                 }
             }
-            if (a.isEmpty() || b.isEmpty() || pads.size() != (name.endsWith("adder") ? 2 : 1))
+            boolean twoOutputs = name.endsWith("adder") || name.equals("split_add");
+            if (a.isEmpty() || b.isEmpty() || pads.size() != (twoOutputs ? 2 : 1))
                 throw new AssertionError("Missing I/O for " + name);
-            if (name.equals("adder") && (a.size()!=1 || b.size()!=1))
+            if ((name.equals("adder") || name.equals("split_add") || name.equals("wired_adder"))
+                    && (a.size()!=1 || b.size()!=1))
                 throw new AssertionError("Expected one shared barrel per input");
             System.out.printf("HEXWIRE %s %dx%d comparators=%d repeaters=%d inputs=%d/%d full barrels=%d pads=%s%n",
                     name,w,l,count,repeaters,a.size(),b.size(),constants,pads);
         }
 
         void load(ServerLevel world, BlockPos origin) {
+            boolean wired = name.equals("wired_adder");
             var template = world.getServer().getStructureTemplateManager()
-                    .get(Identifier.parse("hexwire:" + name)).orElseThrow();
+                    .get(Identifier.parse("hexwire:" + (wired ? "adder" : name))).orElseThrow();
             if (!template.placeInWorld(world, origin, origin, new StructurePlaceSettings(), world.getRandom(), 3))
                 throw new AssertionError("Placement failed");
             scan(world,origin,template.getSize().getX(),template.getSize().getZ());
+            if (wired) {
+                // Read the carry's gold support from the east, under the
+                // conductor. Measure the external dust instead of the pad.
+                var tap = pads.get(1).below().east();
+                world.setBlockAndUpdate(tap.below(),Blocks.SMOOTH_STONE.defaultBlockState());
+                world.setBlockAndUpdate(tap,Blocks.REPEATER.defaultBlockState()
+                        .setValue(RepeaterBlock.FACING,Direction.WEST));
+                world.setBlockAndUpdate(tap.east().below(),Blocks.SMOOTH_STONE.defaultBlockState());
+                world.setBlockAndUpdate(tap.east(),Blocks.REDSTONE_WIRE.defaultBlockState());
+                pads.set(1,tap.east());
+                System.out.printf("HEXWIRE %s adds one repeater and external carry dust at %s%n",name,tap.east());
+            }
         }
 
         void drive(ServerLevel world, List<BlockPos> inputs, int value) {
@@ -101,8 +116,11 @@ public class Probe {
 
         void sample(ServerLevel world, int x, int y, int elapsed) {
             int sum=x+y;
-            boolean ok = pads.size()==1 ? read(world,0)==Math.min(sum,15) :
-                    read(world,0)==sum%16 && read(world,1)==(sum>=16?15:0);
+            boolean ok;
+            if (pads.size()==1) ok = read(world,0)==Math.min(sum,15);
+            else if (name.equals("split_add"))
+                ok = read(world,0)==Math.min(sum,15) && read(world,1)==Math.max(0,sum-15);
+            else ok = read(world,0)==sum%16 && read(world,1)==(sum>=16?15:0);
             if (!ok) lastWrong=elapsed;
             if (elapsed==WINDOW-1) {
                 if (!ok && ++failures <= 4)
@@ -144,8 +162,8 @@ public class Probe {
     // Independent reconstruction of the two-branch method in r/redstone
     // rvzxjy and 1ubth9x. The published descriptions give the arithmetic,
     // not these coordinates. Keep the two dust paths electrically isolated.
-    static Build splitAdder(ServerLevel world, BlockPos origin) {
-        Build build = new Build("split_adder");
+    static Build referenceAdder(ServerLevel world, BlockPos origin) {
+        Build build = new Build("reference_adder");
         class Board {
             void put(int x, int z, BlockState state) {
                 var p = origin.offset(x+4,0,z+3);
@@ -241,7 +259,7 @@ public class Probe {
     void tick(GameTestServer server) {
         var world=server.overworld();
         if (time==-60) {
-            for (int cx=4;cx<=10;cx++) world.setChunkForced(cx,4,true);
+            for (int cx=4;cx<=13;cx++) world.setChunkForced(cx,4,true);
         }
         if (time==-40) {
             builds.add(reference(world,new BlockPos(65,64,65)));
@@ -250,10 +268,12 @@ public class Probe {
                 build.load(world,new BlockPos(64+builds.size()*16,64,64));
                 builds.add(build);
             }
-            builds.add(splitAdder(world,new BlockPos(144,64,64)));
-            Build previous=new Build("v2_adder");
-            previous.load(world,new BlockPos(160,64,64));
-            builds.add(previous);
+            builds.add(referenceAdder(world,new BlockPos(144,64,64)));
+            for (String id : List.of("v2_adder","v3_adder","split_add","wired_adder")) {
+                Build build=new Build(id);
+                build.load(world,new BlockPos(64+builds.size()*16,64,64));
+                builds.add(build);
+            }
         }
         if (time>=0) {
             int row=time/WINDOW, elapsed=time%WINDOW;
@@ -281,6 +301,8 @@ public class Probe {
                 compare(3,4);
                 compare(5,4);
                 compare(6,4);
+                compare(7,4);
+                compare(4,9);
                 try {Files.writeString(Path.of("verified.txt"),"Verified " + order.size() + " trials per build.");}
                 catch (Exception e) {throw new RuntimeException(e);}
             }

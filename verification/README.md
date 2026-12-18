@@ -20,16 +20,23 @@ The two references implement published ideas in our own test layouts. The refere
 | Capped, original Hexwire | 4 × 5 | 6 | 0 | 5.941 | 10 | 0/512 |
 | Capped, current Hexwire | 4 × 4 | 5 | 0 | 4.535 | 8 | 0/512 |
 | Sum and carry, original Hexwire | 9 × 16 | 28 | 0 | 14.180 | 18 | 0/512 |
-| Sum and carry, previous Hexwire | 7 × 14 | 18 | 2 | 10.297 | 12 | 0/512 |
+| Sum and carry, [Hexwire v2](before/v2_adder.nbt) | 7 × 14 | 18 | 2 | 10.297 | 12 | 0/512 |
 | Sum and carry, reconstructed reference | 8 × 9 | 11 | 1 | 7.172 | 10 | 0/512 |
-| Sum and carry, current Hexwire | 6 × 6 | 9 | 2 | 8.215 | 10 | 0/512 |
+| Sum and carry, [Hexwire v3](before/v3_adder.nbt) | 6 × 6 | 9 | 2 | 8.215 | 10 | 0/512 |
+| Sum and carry, current Hexwire | 7 × 5 | 9 | 1 | 7.789 | 10 | 0/512 |
+| Sum and carry, current with external carry tap | 8 × 5 | 9 | 2 | 7.813 | 10 | 0/512 |
+| Capped sum and excess, current Hexwire | 7 × 4 | 6 | 0 | 5.617 | 8 | 0/512 |
 
-The capped adder tied the reconstruction in all 512 trials. For sum and carry, Hexwire used half the reference footprint and settled about one game tick later on average. It finished sooner on 70 trials, tied on 141 and took longer on 301. Compared with [the previous 7 × 14 build](before/v2_adder.nbt) it finished sooner on 357, tied on 143 and took longer on 12.
+The capped adder tied the reconstruction in all 512 trials. For sum and carry, Hexwire used 35 of the reference's 72 floor cells. It tied on 358 trials and took longer on 154. Against the 6 × 6 version it finished sooner on 147, tied on 295 and took longer on 70. The new layout is one block wider and fills 28 top-layer positions compared with 27 previously.
+
+The 7 × 5 measurements use the interior carry pad. The [external connection](../docs/guide.md#addition-with-carry-output) adds a repeater under the eastern edge and dust outside, with an extra layer of supports. Measuring that dust instead tied the interior pad on 506 trials and took longer on six. The wired variant was tested separately in the same world.
+
+The split adder returns two strengths whose **sum** is A + B. For 9 + 7, it gives 15 and 1. The hex half adder gives 0 and a full-strength carry. Their delays measure different functions.
 
 ## Run the tests
 
 Install vanilla Java Edition 26.4.1 through the launcher, JDK 25 and Python 3.11+. Run `python verification/run.py` from the repository. Use `--minecraft PATH` and `--jdk PATH` for custom installation roots. The script runs the installed game code locally in a temporary world under `target`. The console log is written to `target/gametest.log`. No Minecraft binaries are distributed.
 
-The [probe](Probe.java) places all seven builds in the same GameTest world, allows 40 ticks to settle and applies the same input pair to all builds within each tick, reversing build order on alternate trials. It verifies barrel levels and reads actual output dust power every game tick. Delay is the first tick from which all outputs stay correct for the remainder of a 36-tick window. An unchanged correct output can score zero. The test visits every input pair in two shuffled orders. This samples transitions and does not guarantee glitch-free operation, a worst-case bound across every transition or a sustainable clock rate.
+The [probe](Probe.java) places all ten configurations in the same GameTest world, allows 40 ticks to settle and applies the same input pair to all builds within each tick, reversing build order on alternate trials. It verifies barrel levels and reads actual output dust power every game tick. Delay is the first tick from which all outputs stay correct for the remainder of a 36-tick window. An unchanged correct output can score zero. The test visits every input pair in two shuffled orders. This samples transitions and does not guarantee glitch-free operation, a worst-case bound across every transition or a sustainable clock rate.
 
-Run `python verification/run.py --stress` to include transitions between every pair of states summing to 15 and 16 in both directions, plus sweeps that change one input at a time. All seven builds passed all 1,520 trials each. These include the standard 512 trials.
+Run `python verification/run.py --stress` to include transitions between every pair of states summing to 15 and 16 in both directions, plus sweeps that change one input at a time. All ten configurations passed all 1,520 trials each. These include the standard 512 trials.

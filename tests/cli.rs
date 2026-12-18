@@ -46,6 +46,7 @@ fn unpack(bytes: &[u8]) -> Vec<u8> {
 fn exported_structures_match_examples() {
     for (args, name) in [
         (&["adder"][..], "adder"),
+        (&["split-add"][..], "split_add"),
         (&["solve", "sat-add"][..], "sat_add"),
     ] {
         let path = std::env::temp_dir().join(format!("hexwire-{name}-{}.nbt", std::process::id()));

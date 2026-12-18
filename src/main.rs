@@ -13,6 +13,10 @@ const HELP: &str = "Hexwire | Java Edition 1.21.1 analog logic
   hexwire solve <target> [--max N] [--nbt PATH]
   hexwire solve --table <file> [--max N] [--nbt PATH]
   hexwire adder [--nbt PATH]
+  hexwire split-add [--nbt PATH]
+
+adder returns the low hex digit and a carry of 0 or 15.
+split-add returns the sum capped at 15 and the remaining amount.
 
 Targets: sub, cmp, min, max, abs, sat-add, excess, carry, wrap, complement
 Tables contain 256 hex digits, row A, column B. Whitespace is ignored.
@@ -33,6 +37,16 @@ fn run() -> Result<(), String> {
         None | Some("-h" | "--help" | "help") => {
             println!("{HELP}");
             return Ok(());
+        }
+        Some("split-add") => {
+            if args.next().is_some() {
+                return Err(HELP.into());
+            }
+            println!("Comparator-only split sum (capped sum, excess over 15)");
+            (
+                specs::split_add(),
+                vec![specs::builtin("sat-add")?, specs::builtin("excess")?],
+            )
         }
         Some("adder") => {
             if args.next().is_some() {
@@ -84,7 +98,11 @@ fn run() -> Result<(), String> {
     if let Some(path) = path {
         let mut layouts = Vec::new();
         if circuit.outputs.len() == 2 {
-            let layout = joint::place(&targets)?;
+            let layout = if command.as_deref() == Some("split-add") {
+                joint::split(&targets)?
+            } else {
+                joint::place(&targets)?
+            };
             layouts.push(layout);
             println!("Verified a separate dust-based layout with one barrel per input.");
         } else {

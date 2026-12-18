@@ -2,16 +2,17 @@
 
 Hexwire searches for small redstone circuits in Rust and exports them as Minecraft Java structures. Each input carries a number from 0 to 15.
 
-Try the [6 × 6 adder](examples/adder.nbt) with one barrel per input. Set each barrel to signal strength 9 and the sum reads 2. The carry lights up to indicate another 16, giving 18 in total. The [capped adder](examples/sat_add.nbt) stops at 15.
+Set both input barrels to strength 9. The [hex half adder](examples/adder.nbt) gives **2 and a carry** worth 16. The [split adder](examples/split_add.nbt) gives **15 and 3**, two signals that add up to 18. The [capped adder](examples/sat_add.nbt) stops at 15.
 
 ## How does it compare?
 
-Hexwire’s adder uses **half the floor space** of our reconstruction of a player design. It takes about **one extra game tick** to settle on average. Both took at most 10 game ticks in these trials.
+Hexwire’s half adder uses **35 floor cells versus 72** for our reconstruction of a player design. It takes **0.62 more game ticks** to settle on average. Both took at most 10 game ticks in these trials. The 7 × 5 build has an interior carry pad. A tested [underfloor connection](docs/guide.md#addition-with-carry-output) extends it to 8 × 5.
 
 | Circuit | Footprint | Comparators | Repeaters | Mean ticks | Peak ticks |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Sum + carry · Hexwire | **6 × 6** | 9 | 2 | 8.215 | 10 |
+| Sum + carry · Hexwire | **7 × 5** | 9 | 1 | 7.789 | 10 |
 | Sum + carry · player reference | 8 × 9 | 11 | 1 | **7.172** | 10 |
+| Capped + excess · Hexwire | 7 × 4 | 6 | 0 | 5.617 | 8 |
 | Capped · Hexwire | 4 × 4 | 5 | 0 | 4.535 | 8 |
 | Capped · player reference | 4 × 4 | 5 | 0 | 4.535 | 8 |
 
@@ -27,6 +28,7 @@ We ran all 256 input pairs twice in the same **Java Edition 26.4.1** world. All 
 cargo run --release -- solve sat-add
 cargo run --release -- solve --table examples/min.hex
 cargo run --release -- adder --nbt adder.nbt
+cargo run --release -- split-add --nbt split_add.nbt
 ```
 
 [Search targets and build diagram](docs/guide.md) · [Benchmarks and reproduction steps](verification/README.md)

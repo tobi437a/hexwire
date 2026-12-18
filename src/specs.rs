@@ -50,16 +50,24 @@ pub fn verify(circuit: &Circuit, specs: &[Spec]) -> Result<(), String> {
 }
 
 // Provide intermediate truth tables, letting the search choose all wiring.
+pub fn split_add() -> Circuit {
+    let c = extend(&Circuit::default(), &builtin("sat-add").unwrap(), 3)
+        .0
+        .unwrap();
+    let sum = c.outputs[0];
+    let mut c = extend(&c, &builtin("excess").unwrap(), 1).0.unwrap();
+    c.outputs.insert(0, sum);
+    c
+}
+
 pub fn adder() -> Circuit {
-    let mut c = Circuit::default();
+    let mut c = split_add();
     let mut stage = |spec, budget| {
         c = extend(&c, &spec, budget)
             .0
             .expect("adder stage within budget");
         c.outputs[0]
     };
-    stage(builtin("sat-add").unwrap(), 3);
-    stage(builtin("excess").unwrap(), 1);
     let carry = stage(builtin("carry").unwrap(), 3);
     stage(table(|a, b| (a + b).saturating_sub(16)), 1);
     let sum = stage(builtin("wrap").unwrap(), 2);
@@ -73,6 +81,11 @@ mod tests {
     use crate::{circuit::B, search::synthesize};
     #[test]
     fn staged_adder_matches_arithmetic() {
+        verify(
+            &split_add(),
+            &[builtin("sat-add").unwrap(), builtin("excess").unwrap()],
+        )
+        .unwrap();
         verify(
             &adder(),
             &[builtin("wrap").unwrap(), builtin("carry").unwrap()],
