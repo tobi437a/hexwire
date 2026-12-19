@@ -18,6 +18,40 @@ pub struct Timing {
     pub worst: u16,
     pub total: u32,
     pub trials: u32,
+    pub glitches: Glitches,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Glitches {
+    pub trials: u32,
+    pub extra: u32,
+}
+
+// Each pad has one free change in lanes where its endpoints differ. Charging
+// subsequent changes immediately keeps the partial score a lower bound.
+struct PadTrace {
+    previous: Signal<8>,
+    free: [u64; 8],
+}
+
+impl PadTrace {
+    fn new(previous: Signal<8>, target: &Signal<8>) -> Self {
+        Self {
+            previous,
+            free: previous.diff_mask(target),
+        }
+    }
+
+    fn sample(&mut self, value: Signal<8>, glitches: &mut Glitches, seen: &mut [u64; 8]) {
+        for (i, changed) in self.previous.diff_mask(&value).into_iter().enumerate() {
+            let extra = changed & !self.free[i];
+            self.free[i] &= !changed;
+            glitches.extra += extra.count_ones();
+            glitches.trials += (extra & !seen[i]).count_ones();
+            seen[i] |= extra;
+        }
+        self.previous = value;
+    }
 }
 
 impl Timing {
@@ -129,7 +163,7 @@ pub(crate) fn inputs_for<const W: usize>() -> [Signal<W>; INPUTS] {
     }
 }
 
-fn summarize_wrong(wrong: &[[u64; 8]]) -> Timing {
+fn summarize_wrong(wrong: &[[u64; 8]], glitches: Glitches) -> Timing {
     let mut assigned = [0u64; 8];
     let mut worst = 0u16;
     let mut total = 0u32;
@@ -150,6 +184,7 @@ fn summarize_wrong(wrong: &[[u64; 8]]) -> Timing {
         worst,
         total,
         trials: 512,
+        glitches,
     }
 }
 
@@ -217,10 +252,17 @@ pub(crate) fn time_network<const W: usize>(
     };
 
     let mut wrong = Vec::with_capacity(depth + 1);
+    let mut traces: Vec<_> = targets
+        .iter()
+        .zip(&target8)
+        .map(|(t, goal)| PadTrace::new(t.permute(&p.prev), goal))
+        .collect();
+    let mut glitches = Glitches::default();
+    let mut seen = [0; 8];
     let mut sched = vec![[0u64; 8]; cells.len()];
     for rtick in 0..=depth {
         let mut mask = [0u64; 8];
-        for (pad, tgt) in pads.iter().zip(&target8) {
+        for ((pad, tgt), trace) in pads.iter().zip(&target8).zip(&mut traces) {
             let mut val = cur[pad.driver];
             if let Some(other) = pad.merge {
                 val = val.max(&cur[other]);
@@ -228,6 +270,7 @@ pub(crate) fn time_network<const W: usize>(
             if pad.loss > 0 {
                 val = val.apply(&const8[pad.loss as usize], Mode::Sub);
             }
+            trace.sample(val, &mut glitches, &mut seen);
             let diff = val.diff_mask(tgt);
             for w in 0..8 {
                 mask[w] |= diff[w];
@@ -269,7 +312,7 @@ pub(crate) fn time_network<const W: usize>(
             }
         }
     }
-    summarize_wrong(&wrong)
+    summarize_wrong(&wrong, glitches)
 }
 
 impl Compiled {
@@ -290,9 +333,17 @@ impl Compiled {
         let p = plan(W == 8);
         let target8: Vec<Signal<8>> = targets.iter().map(|t| t.permute(&p.curr)).collect();
         let mut wrong = Vec::with_capacity(self.levels.len() + 1);
+        let mut traces: Vec<_> = targets
+            .iter()
+            .zip(&target8)
+            .map(|(t, goal)| PadTrace::new(t.permute(&p.prev), goal))
+            .collect();
+        let mut glitches = Glitches::default();
+        let mut seen = [0; 8];
         let complete = self.simulate(&settled, &p.prev, &p.inputs, |vals| {
             let mut mask = [0; 8];
-            for (&pad, tgt) in self.pads.iter().zip(&target8) {
+            for ((&pad, tgt), trace) in self.pads.iter().zip(&target8).zip(&mut traces) {
+                trace.sample(vals[pad], &mut glitches, &mut seen);
                 for (m, diff) in mask.iter_mut().zip(vals[pad].diff_mask(tgt)) {
                     *m |= diff;
                 }
@@ -300,7 +351,7 @@ impl Compiled {
             wrong.push(mask);
             // Each lane's last incorrect tick can only move later. This
             // bounds both peak and total even when outputs glitch.
-            competitive(summarize_wrong(&wrong))
+            competitive(summarize_wrong(&wrong, glitches))
         });
         if !complete {
             return Err("timing bound exceeded".into());
@@ -308,7 +359,7 @@ impl Compiled {
         if wrong.last() != Some(&[0; 8]) {
             return Err("physical layout did not settle within the depth bound".into());
         }
-        Ok(summarize_wrong(&wrong))
+        Ok(summarize_wrong(&wrong, glitches))
     }
 
     pub fn check_bounded(
@@ -329,13 +380,42 @@ impl Compiled {
             Err("mismatched target lengths".into())
         }
     }
+
+    pub fn ranked(
+        mut self,
+        targets: &[Vec<u8>],
+        robust: bool,
+        competitive: impl Fn(Timing) -> bool,
+    ) -> Result<Timing, String> {
+        let mut timing = self.check_bounded(targets, &competitive)?;
+        if robust {
+            self.reverse_depth_ties();
+            let other = self.check_bounded(targets, |alt| {
+                competitive(Timing {
+                    glitches: timing.glitches.max(alt.glitches),
+                    ..timing
+                })
+            })?;
+            // Compare whole runs. Latency always refers to the normal order.
+            timing.glitches = timing.glitches.max(other.glitches);
+        }
+        Ok(timing)
+    }
 }
 
 pub fn check_and_time(board: &Layout, targets: &[Vec<u8>]) -> Result<(usize, Timing), String> {
+    rank_layout(board, targets, false)
+}
+
+pub fn rank_layout(
+    board: &Layout,
+    targets: &[Vec<u8>],
+    robust: bool,
+) -> Result<(usize, Timing), String> {
     let compiled = Compiled::build(board, targets.len())?;
     Ok((
         compiled.levels.len(),
-        compiled.check_bounded(targets, |_| true)?,
+        compiled.ranked(targets, robust, |_| true)?,
     ))
 }
 
@@ -352,6 +432,42 @@ mod tests {
         circuit::{A, B, Mode::Compare},
         layout::{Dir::*, Pos},
     };
+
+    #[test]
+    fn charge_each_extra_pad_change_but_each_affected_trial_only_once() {
+        let value = |a, b| {
+            let mut rows = [0; 512];
+            rows[0] = a;
+            rows[511] = b;
+            Signal::<8>::pack(&rows)
+        };
+        let mut a = PadTrace::new(value(0, 0), &value(7, 0));
+        let mut b = PadTrace::new(value(0, 0), &value(15, 15));
+        let mut seen = [0; 8];
+        let mut glitches = Glitches::default();
+        a.sample(value(3, 0), &mut glitches, &mut seen);
+        b.sample(value(15, 0), &mut glitches, &mut seen);
+        b.sample(value(15, 15), &mut glitches, &mut seen);
+        assert_eq!(glitches, Glitches::default()); // Independent arrival times.
+        a.sample(value(7, 2), &mut glitches, &mut seen);
+        assert_eq!(
+            glitches,
+            Glitches {
+                trials: 2,
+                extra: 2
+            }
+        );
+        a.sample(value(7, 0), &mut glitches, &mut seen);
+        b.sample(value(0, 15), &mut glitches, &mut seen);
+        b.sample(value(15, 15), &mut glitches, &mut seen);
+        assert_eq!(
+            glitches,
+            Glitches {
+                trials: 2,
+                extra: 5
+            }
+        );
+    }
 
     #[test]
     fn even_a_stable_zero_feedback_loop_is_rejected() {
@@ -383,6 +499,7 @@ mod tests {
             check_and_time(&b, &[crate::search::table(u8::max).to_vec()]).unwrap();
         assert_eq!(depth, 1);
         assert_eq!(timing.worst, 2);
+        assert_eq!(timing.glitches, Glitches::default());
         assert_eq!(timing.total, 942); // exact match to Probe.java: 942 / 512 = 1.840 ticks!
         assert!(check(&b, &[crate::search::table(|a, _| a)]).is_err());
     }

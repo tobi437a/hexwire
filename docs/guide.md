@@ -21,7 +21,7 @@ Hexwire exports gzip Java structure files (DataVersion 3955, tested in Java **26
 ```sh
 cargo run --release -- design min max --svg sort.svg --nbt sort.nbt
 cargo run --release -- cca --slices 4 --svg cca4.svg --nbt cca4.nbt
-cargo run --release -- design max --compact --max 2 --svg stack_max.svg --nbt stack_max.nbt
+cargo run --release -- design full-sum full-carry --3d --glitch-free --nbt low_stack_full_adder.nbt
 cargo run --release -- design abs --height 3 --inputs wire --max 4 --flow --size 4x3
 cargo run --release -- design full-carry --inputs wire --max 7 --nbt wire_full_carry.nbt
 cargo run --release -- design wrap carry --2d --fast --svg fast_adder.svg --nbt fast_adder.nbt
@@ -41,7 +41,7 @@ cargo run --release -- design --table examples/borrow.hex --table examples/toler
 - By default, `design` runs both searches in sequence and picks the better verified build. The spatial search allows four blocks of height including supports. If only one search succeeds, its result wins. Exact ties keep the planar result.
 - In four alternating AB/BA release pairs after warm-up, exporting wire minimum with flow, absolute difference, capped sum and full borrow took a median 2.12 seconds together versus 0.21 seconds with the old planar default (9.0 to 10.5 times as long per pair). These local timings vary with hardware and targets.
 - Use `--2d` for the original planar search or `--3d` for the spatial search alone. Both can return flat layouts. `--height H` selects spatial search with a limit of 2–48 blocks including supports. Vertical tiling selects spatial search and defaults to the pitch limit. These spatial options conflict with `--2d`.
-- **Ranking modes:** Default minimizes devices, then simulated game ticks (peak → mean), then bounding volume, floor area and block count when comparing the two winners. `--compact` puts floor area and volume directly after devices. `--fast` prioritizes lowest game ticks even if it adds a device (cannot combine with `--compact`).
+- Choose one ranking mode. Default minimizes devices, then peak and mean game ticks. `--compact` favors floor area at minimum devices. `--fast` favors speed across device counts. [`--glitch-free`](glitches.md) minimizes trials with extra output changes, then total extra changes, before the default criteria. It may add delay buffers within `--max` and `--depth`. Check the reported count before connecting a latch.
 - `--inputs barrel|wire`: `barrel` uses one shared barrel per input; `wire` exposes strongly powered perimeter input stones for bus-driven circuits.
 - `--flow`: Pin all inputs to the West edge and all outputs to the East edge.
 - `--tile z:P|y:P`: Enforce fixed-pitch tileable/stackable layouts along Z (`z:1..24`, side-by-side) or Y (`y:2..24`, stacked vertically; implies `--3d` with body height `<= P`). Implies `--flow`, guarantees zero cross-slice redstone interference by exact per-slice physical isomorphism on tiled copies, and for 3-input carry/borrow circuits (`--inputs wire`) aligns `A`/`B` on West, `Sum`/`Diff` on East, and `Cout` directly onto the next slice's `Cin` port (verified by 512-state 2-slice chained simulation).
@@ -90,7 +90,7 @@ Run `cargo run --locked -- probes-3d target/probes` to export the ten fixed stru
 
 - Spatial placement tries a limited set of routes with a bounded search budget. A failed search does not prove impossibility. For wire-input full adders and subtractors, use `--3d` to skip a potentially long planar search. The automatic and spatial searches produced the same [wire full adder with flow](../examples/flow_full_adder.svg).
 - Wire input stones and external output pads must sit on the horizontal perimeter. Stacking enables wire `abs`, `full-carry`, `full-borrow`, and 3D wire/flow full adders and subtractors (e.g. [flow full adder](../examples/flow_full_adder.svg), [wire half subtractor](../examples/wire_subtractor.svg)). The physical verifier covers feed-forward circuits and rejects active feedback and repeater locking.
-- The tick simulator approximates vanilla `LevelTicks` closely but does not model every block-update tie-break; always verify timing in Minecraft.
+- Glitch estimates cover 512 transitions on a single slice. The simulator can miss same-tick effects and vanilla update order can differ. Even a zero count needs in-game testing, especially after tiling.
 
 ## Tests
 ```sh

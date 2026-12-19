@@ -9,6 +9,7 @@ use crate::{
     settled::{Timing, inputs_for, time_network},
 };
 
+mod delay;
 const SLOTS: usize = INPUTS + LIMIT;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -24,6 +25,38 @@ pub enum RankMode {
     Latency,
     Compact,
     Fast,
+    GlitchFree,
+}
+
+pub(crate) type Score = (crate::settled::Glitches, [u32; 6]);
+pub(crate) const MAX_SCORE: Score = (
+    crate::settled::Glitches {
+        trials: u32::MAX,
+        extra: u32::MAX,
+    },
+    [u32::MAX; 6],
+);
+
+impl RankMode {
+    pub fn devices_first(self) -> bool {
+        matches!(self, Self::Latency | Self::Compact)
+    }
+
+    pub fn score(self, timing: Timing, devices: usize, space: [u32; 3]) -> Score {
+        let [a, b, c] = space;
+        let (d, w, t) = (devices as u32, u32::from(timing.worst), timing.total);
+        let rest = match self {
+            Self::Latency | Self::GlitchFree => [d, w, t, a, b, c],
+            Self::Compact => [d, a, w, t, b, c],
+            Self::Fast => [w, t, d, a, b, c],
+        };
+        let glitches = if self == Self::GlitchFree {
+            timing.glitches
+        } else {
+            Default::default()
+        };
+        (glitches, rest)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -40,6 +73,28 @@ pub enum Cell {
 }
 
 impl Cell {
+    pub fn map_inputs(self, mut map: impl FnMut(Id) -> Id) -> Self {
+        match self {
+            Self::Read(r) => Self::Read(map(r)),
+            Self::Boost(r) => Self::Boost(map(r)),
+            Self::Buffer(r, loss) => Self::Buffer(map(r), loss),
+            Self::Logic(g) => Self::Logic(Gate {
+                rear: map(g.rear),
+                side: map(g.side),
+                ..g
+            }),
+            Self::Dual(g, o) => Self::Dual(
+                Gate {
+                    rear: map(g.rear),
+                    side: map(g.side),
+                    ..g
+                },
+                map(o),
+            ),
+            Self::Merge(a, b) => Self::Merge(map(a), map(b)),
+        }
+    }
+
     pub fn is_device(self) -> bool {
         !matches!(self, Self::Merge(..))
     }
@@ -342,19 +397,47 @@ pub fn search(targets: &[Vec<u8>], constraints: Constraints) -> Result<Design, S
     if targets.is_empty() {
         return Err("expected at least one target table".into());
     }
-    if targets.iter().all(|t| t.len() == 256) {
-        search_width::<4>(targets, constraints)
-    } else if targets.iter().all(|t| t.len() == 512) {
-        search_width::<8>(targets, constraints)
-    } else {
-        Err("all target tables must have the same length (256 or 512)".into())
+    let run = |limits| {
+        if targets.iter().all(|t| t.len() == 256) {
+            search_width::<4>(targets, limits)
+        } else if targets.iter().all(|t| t.len() == 512) {
+            search_width::<8>(targets, limits)
+        } else {
+            Err("all target tables must have the same length (256 or 512)".into())
+        }
+    };
+    if constraints.rank != RankMode::GlitchFree {
+        return run(constraints);
     }
+    // Reordering a bounded router can lose a viable placement. Keep its
+    // normal winner, and skip the second pass if it is already clean.
+    let baseline = run(Constraints {
+        rank: RankMode::Latency,
+        ..constraints
+    })
+    .and_then(|mut d| {
+        d.timing = crate::settled::rank_layout(&d.layout, targets, true)?.1;
+        Ok(d)
+    });
+    if baseline
+        .as_ref()
+        .is_ok_and(|d| d.timing.glitches.trials == 0)
+    {
+        return baseline;
+    }
+    let alternative = run(constraints);
+    let best = match (baseline, alternative) {
+        (Ok(b), Ok(a)) if better(&a, &b, constraints.height.is_some(), constraints.rank) => Ok(a),
+        (Ok(b), _) => Ok(b),
+        (Err(_), other) => other,
+    }?;
+    Ok(delay::balance(best, targets, constraints))
 }
 
 pub const DEFAULT_HEIGHT: i32 = 4;
 
 impl Design {
-    fn physical_score(&self, rank: RankMode) -> [u32; 6] {
+    fn physical_score(&self, rank: RankMode) -> Score {
         let grid = crate::grid::Grid::new(&self.layout).expect("verified layout");
         let Pos(w, h, l) = grid.size;
         crate::fabric::spatial::score(rank, self.devices, self.timing, w * l, h, grid.cells.len())
@@ -380,18 +463,16 @@ pub fn search_auto(targets: &[Vec<u8>], limits: Constraints) -> Result<Design, S
     }
 }
 
-fn better_fast(a: &Design, b: &Design, spatial: bool) -> bool {
+fn better(a: &Design, b: &Design, spatial: bool, rank: RankMode) -> bool {
     if spatial {
-        return a.physical_score(RankMode::Fast) < b.physical_score(RankMode::Fast);
+        return a.physical_score(rank) < b.physical_score(rank);
     }
     let key = |d: &Design| {
         let (_, Pos(w, _, h)) = d.layout.bounds();
-        (
-            u32::from(d.timing.worst),
-            d.timing.total,
-            d.devices as u32,
-            (w * h) as u32,
-            d.layout.0.len() as u32,
+        rank.score(
+            d.timing,
+            d.devices,
+            [(w * h) as u32, 0, d.layout.0.len() as u32],
         )
     };
     key(a) < key(b)
@@ -445,22 +526,27 @@ fn search_width<const W: usize>(
     };
     for count in 1..=budget.min(flat_cap) {
         search.visit(0, count, 0);
-        if rank != RankMode::Fast
-            && let Some(found) = search.placer.best.take()
+        if let Some(found) = &search.placer.best
+            && (rank.devices_first()
+                || rank == RankMode::GlitchFree && found.timing.glitches.trials == 0)
         {
-            return Ok(found);
+            return Ok(search.placer.best.take().unwrap());
         }
     }
     let mut best = search.placer.best.take();
     let spatial = constraints.height.is_some();
     let mut accept = |winner: Design| -> Option<Design> {
+        // A successful composition already compares entire routed boards.
+        // Leave the merged-branch fallback for cases where composition fails.
+        let composed = W == 8 && winner.cells.is_empty();
         if best
             .as_ref()
-            .is_none_or(|b| better_fast(&winner, b, spatial))
+            .is_none_or(|b| better(&winner, b, spatial, rank))
         {
             best = Some(winner);
         }
-        (rank != RankMode::Fast).then(|| best.take().unwrap())
+        (rank.devices_first() || rank == RankMode::GlitchFree && composed)
+            .then(|| best.take().unwrap())
     };
     search.goals.clear();
     if W == 4
@@ -546,6 +632,11 @@ impl std::fmt::Display for Design {
             self.timing.mean(),
             self.timing.worst,
             grid.as_ref().map_or(self.layout.0.len(), |g| g.cells.len())
+        )?;
+        writeln!(
+            f,
+            "  Estimated glitches on {}/{} transitions, {} extra output changes (single slice)",
+            self.timing.glitches.trials, self.timing.trials, self.timing.glitches.extra
         )?;
         if self.cells.is_empty() {
             let kind = if grid.is_some() { "3D" } else { "2D" };

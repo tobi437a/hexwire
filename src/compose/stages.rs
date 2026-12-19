@@ -562,16 +562,20 @@ pub(super) fn synthesize_stage1(dec: &Decomposition, limits: Constraints) -> Vec
             out.push((d, inv));
         }
     };
-    if dec.complement_bus && limits.height.is_none() && limits.inputs == InputMode::Barrel {
-        // In 2D barrel mode, synthesizing uncomplemented `S1` and inverting at the
-        // coupler matches the optimal device count and is faster than complementing
-        // `S1` inside Stage 1.
+    let planar_add =
+        dec.complement_bus && limits.height.is_none() && limits.inputs == InputMode::Barrel;
+    if planar_add || (dec.complement_bus && limits.rank == RankMode::GlitchFree) {
+        // A separate inverter changes the arrival time at Stage 2.
+        // Try both polarities when matching delays.
         let uncomp_s1: Vec<u8> = dec.s1.iter().map(|&v| 15 - v).collect();
         let uncomp_targets = [uncomp_s1, dec.f1.clone()];
         if let Ok(d) = search(&uncomp_targets, base) {
             push_uniq(&mut out, d, true);
         }
-    } else if let Ok(d) = search(&targets, base) {
+    }
+    if (!planar_add || limits.rank == RankMode::GlitchFree)
+        && let Ok(d) = search(&targets, base)
+    {
         push_uniq(&mut out, d, false);
     }
     if limits.flow {

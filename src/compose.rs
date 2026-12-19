@@ -17,7 +17,7 @@ use crate::{
         Footprint, Layout, Pos,
     },
     search::{Signal, table3},
-    settled::{check_and_time, driver, time_network, wire},
+    settled::{driver, rank_layout, time_network, wire},
     stages::depth,
     tile::{TileAxis, TileSpec, check_chained},
 };
@@ -254,10 +254,68 @@ struct Ranked<'a> {
     targets: &'a [Vec<u8>],
     flag_index: usize,
     limits: Constraints,
-    best: Option<([u32; 6], Design)>,
+    best: Option<(crate::design::Score, Design)>,
 }
 
 impl Ranked<'_> {
+    // Carry-in and the two flag paths can arrive at different times.
+    // Try minimum-delay diodes without moving wire bus ports.
+    // Recheck the whole board, including the handoff for a chained tile.
+    fn match_delays(&mut self) {
+        let Some((_, best)) = &self.best else { return };
+        if best.timing.glitches.trials == 0 {
+            return;
+        }
+        let spare = self.limits.budget.saturating_sub(best.devices).min(4);
+        let board = best.layout.clone();
+        for (i, &(pos, block)) in board.0.iter().enumerate() {
+            if !matches!(block, Wire | Source(C)) {
+                continue;
+            }
+            for d in DIRS {
+                let mut candidate = board.clone();
+                let mut p = pos;
+                for _ in 0..spare {
+                    if block == Wire {
+                        // Only replace straight dust, preserving its endpoints.
+                        let Some((_, b)) = candidate.0.iter_mut().find(|(q, _)| *q == p) else {
+                            break;
+                        };
+                        if *b != Wire
+                            || !board
+                                .at(p.step(d))
+                                .is_some_and(|b| b.dust() || driver(b, d))
+                            || !board
+                                .at(p.step(d.opposite()))
+                                .is_some_and(|b| b.dust() || matches!(b, Repeater(f) if f == d))
+                        {
+                            break;
+                        }
+                        *b = Repeater(d);
+                        p = p.step(d);
+                    } else {
+                        // A barrel needs an analog reader. Feed its former
+                        // location through stone so all consumers still see C.
+                        candidate.0[i].1 = Conductor(d);
+                        p = p.step(d);
+                        if board.at(p).is_some() {
+                            break;
+                        }
+                        candidate.0.push((p, Comparator(d, Mode::Compare)));
+                        if board.at(p.step(d)).is_some() {
+                            break;
+                        }
+                        candidate.0.push((p.step(d), Source(C)));
+                    }
+                    self.consider(candidate.clone());
+                    if block == Source(C) {
+                        candidate.0.pop();
+                    }
+                }
+            }
+        }
+    }
+
     fn consider(&mut self, final_layout: Layout) {
         let limits = self.limits;
         let targets = self.targets;
@@ -277,7 +335,7 @@ impl Ranked<'_> {
             return;
         }
 
-        if limits.rank != RankMode::Fast
+        if limits.rank.devices_first()
             && self
                 .best
                 .as_ref()
@@ -300,7 +358,9 @@ impl Ranked<'_> {
         {
             return;
         }
-        let Ok((d, timing)) = check_and_time(&final_layout, targets) else {
+        let Ok((d, timing)) =
+            rank_layout(&final_layout, targets, limits.rank == RankMode::GlitchFree)
+        else {
             return;
         };
         if d > limits.depth {
@@ -350,11 +410,27 @@ pub fn compose_carry_stage(
     let flag = &targets[flag_index];
     let dec = decompose(val, flag)?;
 
-    let st1_list = synthesize_stage1(&dec, limits);
+    // A noisier half stage can give a cleaner final sum. Keep both sets of
+    // placements and rank them after coupling to the same adjustment stage.
+    let mut st1_list = synthesize_stage1(&dec, limits);
+    let mut adjustment = limits;
+    if limits.rank == RankMode::GlitchFree {
+        adjustment.rank = RankMode::Latency;
+        for (stage, inv) in synthesize_stage1(&dec, adjustment) {
+            if !st1_list
+                .iter()
+                .any(|(s, i)| *i == inv && s.layout.0 == stage.layout.0)
+            {
+                st1_list.push((stage, inv));
+            }
+        }
+    }
     if st1_list.is_empty() {
         return None;
     }
-    let st2_list = synthesize_stage2(&dec, limits);
+    // Stage 2 alone assumes simultaneous inputs. Keep its usual templates
+    // and measure glitches only after attaching the actual first stage.
+    let st2_list = synthesize_stage2(&dec, adjustment);
     if st2_list.is_empty() {
         return None;
     }
@@ -455,6 +531,9 @@ pub fn compose_carry_stage(
         return compose_carry_stage(targets, flag_index, flow_lim);
     }
 
+    if limits.rank == RankMode::GlitchFree {
+        ranked.match_delays();
+    }
     ranked.best.map(|(_, design)| design)
 }
 #[cfg(test)]
@@ -470,7 +549,7 @@ mod tests {
             let res = compose_carry_stage(&[t0.clone(), t1.clone()], 1, Constraints::default())
                 .unwrap_or_else(|| panic!("expected 2D composed design for {a} + {b}"));
             assert!(ports_valid(&res.layout, false));
-            assert!(check_and_time(&res.layout, &[t0, t1]).is_ok());
+            assert!(crate::settled::check_and_time(&res.layout, &[t0, t1]).is_ok());
         }
     }
 
@@ -511,7 +590,9 @@ mod tests {
                 let g = Grid::new(&d.layout).unwrap();
                 assert!(g.size.1 <= 4);
                 assert!(ports_valid(&d.layout, limits.flow));
-                assert!(check_and_time(&d.layout, &[t0.clone(), t1.clone()]).is_ok());
+                assert!(
+                    crate::settled::check_and_time(&d.layout, &[t0.clone(), t1.clone()]).is_ok()
+                );
                 eprintln!(
                     "{a}/{b} [{label}]: devs={} depth={} size={:?} mean={:.3} peak={}",
                     d.devices,

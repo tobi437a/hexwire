@@ -45,6 +45,8 @@ public class Probe {
         final List<Rail> rails = new ArrayList<>();
         boolean wireDriven, threeInput;
         int count, repeaters, constants, failures, lastWrong, worst, total;
+        int glitchTrials, extraChanges, changes;
+        int[] start, previous;
         final List<Integer> delays = new ArrayList<>();
 
         Build(String name) {
@@ -224,7 +226,8 @@ public class Probe {
             int first = read(world,0);
             int idx = (cin > 0 ? 256 : 0) + 16*x + y;
             int x1 = slice1A(x, y, row), y1 = slice1B(x, y, row);
-            boolean ok = switch (name.startsWith("auto_") ? name.substring(5) : name) {
+            String function = name.startsWith("low_") ? name.substring(4) : name;
+            boolean ok = switch (function.startsWith("auto_") ? function.substring(5) : function) {
                 case "min", "old_min", "v1_min", "wire_min" -> first == Math.min(x,y);
                 case "max", "old_max", "stack_max" -> first == Math.max(x,y);
                 case "abs", "old_abs", "v1_abs", "stack_abs", "wire_abs" -> first == Math.abs(x-y);
@@ -267,9 +270,28 @@ public class Probe {
             measure(world, x, y, cin, elapsed, ok);
         }
 
+        void beginTrial(ServerLevel world) {
+            lastWrong = -1;
+            changes = 0;
+            if (start == null) {
+                start = new int[pads.size()];
+                previous = new int[pads.size()];
+            }
+            for (int i=0; i<pads.size(); i++) start[i] = previous[i] = read(world,i);
+        }
+
         void measure(ServerLevel world, int x, int y, int cin, int elapsed, boolean ok) {
+            for (int i=0; i<pads.size(); i++) {
+                int value = read(world,i);
+                if (previous[i] != value) changes++;
+                previous[i] = value;
+            }
             if (!ok) lastWrong=elapsed;
             if (elapsed==WINDOW-1) {
+                // Allow one change per pad whose endpoints differ, regardless of skew.
+                for (int i=0; i<pads.size(); i++) if (start[i] != previous[i]) changes--;
+                if (changes > 0) glitchTrials++;
+                extraChanges += changes;
                 if (!ok && ++failures <= 4)
                     System.out.printf("HEXWIRE %s mismatch %d,%d,c=%d got %d,%d%n",name,x,y,cin,read(world,0),
                             pads.size()>1 ? read(world,1) : -1);
@@ -399,7 +421,7 @@ public class Probe {
             int digits = build.a.size();
             int mask = (1 << (4 * digits)) - 1;
             if (elapsed == 0) {
-                build.lastWrong = -1;
+                build.beginTrial(world);
                 for (int i=0; i<digits; i++) {
                     build.drive(world,List.of(build.a.get(i)),(a >> (4*i)) & 15);
                     build.drive(world,List.of(build.b.get(i)),(b >> (4*i)) & 15);
@@ -598,7 +620,8 @@ public class Probe {
                 {68,244}, {84,244}, {100,244}, {116,244}, {132,244}, {148,244}, {164,244}, {180,244},
                 {68,276}, {92,276}, {116,276}, {140,276}, {164,276},
                 {68,308}, {88,308}, {108,308}, {128,308}, {152,308}, {176,308}, {200,308}, {224,308},
-                {68,180}, {88,180}, {108,180}, {128,180}, {148,180}, {168,180}
+                {68,180}, {88,180}, {108,180}, {128,180}, {148,180}, {168,180},
+                {190,180}, {214,180}, {238,180}, {184,276}, {208,276}
             };
             String[] extraIds = {
                 "full_adder", "full_subtractor", "full_carry", "full_borrow",
@@ -610,7 +633,8 @@ public class Probe {
                 "stack_full_subtractor", "wire_full_subtractor",
                 "tile_carry", "tile_half_adder", "tile_full_adder", "tile_full_subtractor",
                 "tiled2_carry", "tiled2_abs", "tiled2_full_adder", "tiled2_full_subtractor",
-                "auto_wire_min", "auto_wire_sort", "auto_wire_carry", "auto_wire_sat_add", "auto_sat_add", "auto_full_carry"
+                "auto_wire_min", "auto_wire_sort", "auto_wire_carry", "auto_wire_sat_add", "auto_sat_add", "auto_full_carry",
+                "low_adder", "low_full_adder", "low_stack_full_adder", "low_stack_full_subtractor", "low_carry"
             };
             for (int idx = 0; idx < extraIds.length; idx++) {
                 String id = extraIds[idx];
@@ -635,7 +659,7 @@ public class Probe {
                 int y = build.threeInput ? y3 : y2;
                 int cin = build.threeInput ? c3 : 0;
                 if (elapsed==0) {
-                    build.lastWrong=-1;
+                    if (!record) build.beginTrial(world);
                     if (build.name.startsWith("tiled2_")) {
                         build.drive(world,List.of(build.a.get(0)),x);
                         build.drive(world,List.of(build.b.get(0)),y);
@@ -661,8 +685,8 @@ public class Probe {
             }
             int errors=0;
             for (Build b:builds) {
-                System.out.printf(Locale.ROOT,"HEXWIRE %s failures=%d/%d worst=%d mean=%.3f game ticks%n",
-                        b.name,b.failures,order.size(),b.worst,(double)b.total/order.size());
+                System.out.printf(Locale.ROOT,"HEXWIRE %s failures=%d/%d worst=%d mean=%.3f game ticks glitch_trials=%d extra_changes=%d%n",
+                        b.name,b.failures,order.size(),b.worst,(double)b.total/order.size(),b.glitchTrials,b.extraChanges);
                 errors+=b.failures;
             }
             if (errors==0 && CCA) {
@@ -681,6 +705,11 @@ public class Probe {
                 compare("compact_subtractor","shallow_subtractor");
                 compare("v1_shallow_subtractor","shallow_subtractor");
                 compare("full_adder","stack_full_adder");
+                compare("adder","low_adder");
+                compare("carry","low_carry");
+                compare("full_adder","low_full_adder");
+                compare("stack_full_adder","low_stack_full_adder");
+                compare("stack_full_subtractor","low_stack_full_subtractor");
                 compare("full_adder","wire_full_adder");
                 compare("full_adder","flow_full_adder");
                 compare("wire_full_adder","flow_full_adder");

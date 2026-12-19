@@ -3,9 +3,9 @@
 //! or perimeter input wire.
 use crate::{
     circuit::{A, B, C, FULL, INPUTS, Mode},
-    design::{Cell, Constraints, Design, InputMode, Output, RankMode},
+    design::{Cell, Constraints, Design, InputMode, Output, RankMode, Score},
     layout::{Block, Dir, Footprint, Layout, Pos},
-    settled::{Timing, check_and_time, driver, wire},
+    settled::{Timing, driver, rank_layout, wire},
     tile::{TileAxis, TileSpec, check_unchained},
 };
 use Block::*;
@@ -337,8 +337,6 @@ impl Graph {
     }
 }
 
-type Score = (u32, u32, u32, u32, u32, u32);
-
 fn score_of(
     rank: RankMode,
     devices: usize,
@@ -347,19 +345,7 @@ fn score_of(
     non_direct: u32,
     blocks: usize,
 ) -> Score {
-    let (d, w, t, a, nd, b) = (
-        devices as u32,
-        u32::from(timing.worst),
-        timing.total,
-        area as u32,
-        non_direct,
-        blocks as u32,
-    );
-    match rank {
-        RankMode::Latency => (d, w, t, a, nd, b),
-        RankMode::Compact => (d, a, w, t, nd, b),
-        RankMode::Fast => (w, t, d, a, nd, b),
-    }
+    rank.score(timing, devices, [area as u32, non_direct, blocks as u32])
 }
 
 fn non_direct_diodes(layout: &Layout) -> u32 {
@@ -396,6 +382,7 @@ pub struct Placer<'a> {
     pub barrel_c: bool,
     pub rank: RankMode,
     pub fuel_per_offer: usize,
+    remaining: usize,
     best_score: Score,
     pub spatial: Option<spatial::Search>,
 }
@@ -447,12 +434,15 @@ impl<'a> Placer<'a> {
             rank,
             fuel_per_offer: if three_in { 600_000 } else { usize::MAX },
             spatial: None,
-            best_score: (u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX),
+            // Without logical timing cutoffs, bound the planar pass just
+            // like the spatial router and spread it over multiple graphs.
+            remaining: if rank == RankMode::GlitchFree {
+                5_000_000
+            } else {
+                usize::MAX
+            },
+            best_score: crate::design::MAX_SCORE,
         }
-    }
-
-    pub fn best_score(&self) -> Score {
-        self.best_score
     }
 
     fn fits(&self, w: i32, h: i32) -> bool {
@@ -476,8 +466,22 @@ impl<'a> Placer<'a> {
             self.spatial = Some(space);
             return;
         }
+        // Logical schedules can overestimate glitches when diode priorities
+        // change. Use an optimistic bound until the placed board is compiled.
+        let timing = if self.rank == RankMode::GlitchFree {
+            Timing::default()
+        } else {
+            timing
+        };
+        if self.remaining == 0 {
+            return;
+        }
         let three_in = self.targets.iter().any(|t| t.len() == 512);
-        let total_fuel = self.fuel_per_offer;
+        let total_fuel = if self.rank == RankMode::GlitchFree {
+            self.fuel_per_offer.min(120_000)
+        } else {
+            self.fuel_per_offer
+        };
         if three_in || total_fuel != usize::MAX {
             let per_pass = (total_fuel / 6).max(6_000);
             for long_turns in [0u8, 1, 2] {
@@ -800,9 +804,10 @@ impl Routing<'_> {
     }
 
     fn walk(&mut self, i: usize, bounds: [i32; 4], long_turns: u8, best: &mut Placer) {
-        if *self.fuel == 0 {
+        if *self.fuel == 0 || best.remaining == 0 {
             return;
         }
+        best.remaining -= 1;
         *self.fuel -= 1;
         let [x, x1, z, z1] = bounds;
         let (w, h) = (x1 - x + 1, z1 - z + 1);
@@ -1177,7 +1182,9 @@ impl Routing<'_> {
         {
             return;
         }
-        let Ok((depth, phys_timing)) = check_and_time(&layout, best.targets) else {
+        let Ok((depth, phys_timing)) =
+            rank_layout(&layout, best.targets, best.rank == RankMode::GlitchFree)
+        else {
             return;
         };
         if depth != self.depth {

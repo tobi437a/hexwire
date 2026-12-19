@@ -3,7 +3,7 @@
 //! traversal direction, so the hot loop only translates and tests positions.
 use super::{DIRS, Edge, Graph, Node, Placer, Port};
 use crate::{
-    design::{Cell, Design, Output, RankMode},
+    design::{Cell, Design, Output, RankMode, Score},
     layout::{
         Block::{self, *},
         Dir::{self, *},
@@ -15,7 +15,6 @@ use crate::{
 };
 
 const ORIGIN: Pos = Pos(0, 0, 0);
-type Score = [u32; 6];
 
 pub(crate) fn score(
     rank: RankMode,
@@ -25,19 +24,22 @@ pub(crate) fn score(
     height: i32,
     blocks: usize,
 ) -> Score {
-    let (d, peak, total, a, volume, n) = (
-        devices as u32,
-        t.worst as u32,
-        t.total,
-        area as u32,
-        (area * height) as u32,
-        blocks as u32,
-    );
-    match rank {
-        RankMode::Latency => [d, peak, total, volume, a, n],
-        RankMode::Compact => [d, a, volume, peak, total, n],
-        RankMode::Fast => [peak, total, d, volume, a, n],
+    let a = area as u32;
+    let volume = (area * height) as u32;
+    if rank == RankMode::Compact {
+        return (
+            Default::default(),
+            [
+                devices as u32,
+                a,
+                volume,
+                t.worst as u32,
+                t.total,
+                blocks as u32,
+            ],
+        );
     }
+    rank.score(t, devices, [volume, a, blocks as u32])
 }
 
 pub(crate) struct Search {
@@ -61,10 +63,11 @@ impl Search {
             worst: if changes > 0 { 2 } else { 0 },
             total: 2 * changes as u32,
             trials: 512,
+            glitches: Default::default(),
         };
         Self {
             height,
-            best: [u32::MAX; 6],
+            best: crate::design::MAX_SCORE,
             floor,
             remaining: 5_000_000,
             last_devs: 0,
@@ -717,18 +720,13 @@ impl Router<'_, '_> {
             return;
         }
         debug_assert_eq!(compiled.grid.size.1, h);
-        let key = |t| {
-            score(
-                self.placer.rank,
-                self.devices,
-                t,
-                w * l,
-                h,
-                compiled.grid.cells.len(),
-            )
-        };
-        let Ok(timing) = compiled.check_bounded(self.placer.targets, |t| key(t) < self.space.best)
-        else {
+        let blocks = compiled.grid.cells.len();
+        let key = |t| score(self.placer.rank, self.devices, t, w * l, h, blocks);
+        let Ok(timing) = compiled.ranked(
+            self.placer.targets,
+            self.placer.rank == RankMode::GlitchFree,
+            |t| key(t) < self.space.best,
+        ) else {
             return;
         };
         self.space.best = key(timing);

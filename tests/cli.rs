@@ -115,6 +115,32 @@ fn exported_structures_match_examples() {
         (&["design", "--2d", "abs"][..], "abs"),
         (&["design", "--2d", "carry"][..], "carry"),
         (&["design", "--2d", "carry", "--fast"][..], "fast_carry"),
+        (
+            &["design", "--2d", "carry", "--glitch-free"][..],
+            "low_carry",
+        ),
+        (
+            &["design", "--2d", "wrap", "carry", "--glitch-free"][..],
+            "low_adder",
+        ),
+        (
+            &["design", "--2d", "full-sum", "full-carry", "--glitch-free"][..],
+            "low_full_adder",
+        ),
+        (
+            &["design", "--3d", "full-sum", "full-carry", "--glitch-free"][..],
+            "low_stack_full_adder",
+        ),
+        (
+            &[
+                "design",
+                "--3d",
+                "full-diff",
+                "full-borrow",
+                "--glitch-free",
+            ][..],
+            "low_stack_full_subtractor",
+        ),
         (&["design", "min", "max"][..], "sort"),
         (
             &["design", "--2d", "carry", "--table", "examples/over16.hex"][..],
@@ -360,6 +386,7 @@ fn exported_structures_match_examples() {
         command.args(args).arg("--nbt").arg(&path);
         let svg = path.with_extension("svg");
         let with_svg = name.starts_with("auto_")
+            || name.starts_with("low_")
             || name == "cca4"
             || args[0] == "design"
                 && matches!(
@@ -440,6 +467,29 @@ fn legacy_solver_still_reproduces_the_comparison_builds() {
 }
 
 #[test]
+fn glitch_ranking_spends_a_device_only_when_allowed() {
+    for (max, expected, warning) in [
+        ("4", "37/512 transitions, 74 extra output changes", true),
+        ("5", "0/512 transitions, 0 extra output changes", false),
+    ] {
+        let out = cli()
+            .args(["design", "carry", "--2d", "--glitch-free", "--max", max])
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        assert!(out.status.success());
+        assert!(stdout.contains(&format!("{max} devices,")));
+        assert!(stdout.contains(expected), "{stdout}");
+        assert_eq!(
+            String::from_utf8(out.stderr)
+                .unwrap()
+                .contains("glitches remain"),
+            warning
+        );
+    }
+}
+
+#[test]
 fn design_rejects_bad_constraints_and_impossible_floors() {
     for args in [
         &["cca", "--slices", "0"][..],
@@ -454,6 +504,8 @@ fn design_rejects_bad_constraints_and_impossible_floors() {
         &["design", "max", "--depth", "25"],
         &["design", "max", "--inputs", "invalid"],
         &["design", "max", "--fast", "--compact"],
+        &["design", "max", "--fast", "--glitch-free"],
+        &["design", "max", "--glitch-free", "--compact"],
         &["design", "min", "max", "--internal-flag"],
         &["design", "carry", "--internal-flag"],
         &["design", "min", "--depth", "1"],

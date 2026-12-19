@@ -239,6 +239,13 @@ fn compile_device(
 }
 
 impl Compiled {
+    /// Keep vanilla priority classes and external input order, but let
+    /// downstream diodes win remaining ties instead of upstream diodes.
+    pub(crate) fn reverse_depth_ties(&mut self) {
+        self.events
+            .sort_by_key(|e| (e.priority, e.input, std::cmp::Reverse(e.level)));
+    }
+
     pub fn build(board: &Layout, expected_pads: usize) -> Result<Self, String> {
         let grid = Grid::new(board)?;
         let links = connections(&grid)?;

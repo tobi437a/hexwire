@@ -331,7 +331,7 @@ impl<const W: usize> Branches<W> {
                 placer.fuel_per_offer = 150_000;
                 offer_sorted(&mut placer, candidates, limits.rank);
             }
-            if placer.best.is_some() && limits.rank != RankMode::Fast {
+            if placer.best.is_some() && limits.rank.devices_first() {
                 return placer.best;
             }
         }
@@ -469,31 +469,21 @@ fn offer_sorted<const N: usize>(
     mut candidates: Vec<Candidate<N>>,
     rank: RankMode,
 ) {
-    candidates.sort_by_key(|(_, _, d, devs, t)| match rank {
-        RankMode::Latency | RankMode::Compact => {
-            (*devs as u32, u32::from(t.worst), t.total, *d as u32)
-        }
-        RankMode::Fast => (u32::from(t.worst), t.total, *devs as u32, *d as u32),
-    });
+    candidates.sort_by_key(|(_, _, d, devs, t)| rank.score(*t, *devs, [0, *d as u32, 0]));
     candidates.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
     for (cells, pads, d, devs, timing) in candidates {
         // Early stop once no remaining candidate can beat the best found score.
-        if placer.spatial.is_some() {
+        if placer.spatial.is_some() || rank == RankMode::GlitchFree {
             // Logical timing orders the candidates. Only device count is a
             // safe early stop here, since physical diode priority can differ.
-            if rank != RankMode::Fast && placer.best.as_ref().is_some_and(|b| devs > b.devices) {
+            if rank.devices_first() && placer.best.as_ref().is_some_and(|b| devs > b.devices) {
                 break;
             }
-        } else if placer.best.is_some() {
-            let best = placer.best_score();
-            let can_beat = match rank {
-                RankMode::Latency => {
-                    (devs as u32, u32::from(timing.worst), timing.total) <= (best.0, best.1, best.2)
-                }
-                RankMode::Compact => (devs as u32) <= best.0,
-                RankMode::Fast => {
-                    (u32::from(timing.worst), timing.total, devs as u32) <= (best.0, best.1, best.2)
-                }
+        } else if let Some(best) = &placer.best {
+            let can_beat = if rank == RankMode::Compact {
+                devs <= best.devices
+            } else {
+                rank.score(timing, devs, [0; 3]) <= rank.score(best.timing, best.devices, [0; 3])
             };
             if !can_beat {
                 break;
@@ -715,26 +705,7 @@ fn append_with_cse<const W: usize>(
         *slot = i;
     }
     for (k, (&c, &sig)) in src_cells.iter().zip(src_signals).enumerate() {
-        let remap = |id: Id| map[id];
-        let remapped = match c {
-            Cell::Read(r) => Cell::Read(r),
-            Cell::Boost(r) => Cell::Boost(remap(r)),
-            Cell::Buffer(r, loss) => Cell::Buffer(remap(r), loss),
-            Cell::Logic(g) => Cell::Logic(Gate {
-                rear: remap(g.rear),
-                side: remap(g.side),
-                ..g
-            }),
-            Cell::Dual(g, o) => Cell::Dual(
-                Gate {
-                    rear: remap(g.rear),
-                    side: remap(g.side),
-                    ..g
-                },
-                remap(o),
-            ),
-            Cell::Merge(a, b) => Cell::Merge(remap(a), remap(b)),
-        };
+        let remapped = c.map_inputs(|id| map[id]);
         if share_cse
             && let Some(pos) = signals.iter().position(|&existing| existing == sig)
             && !matches!(cells[pos], Cell::Merge(..))

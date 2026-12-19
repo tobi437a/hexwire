@@ -26,7 +26,7 @@ const HELP: &str = "Hexwire | Java Edition 1.21.1 analog logic
   hexwire solve --table <file> [--max N] [--nbt PATH]
   hexwire design <target> [<target>] [--max N] [--depth N] [--size WxL]
                  [--inputs barrel|wire] [--flow] [--tile z:P|y:P] [--slices N]
-                 [--fast|--compact] [--internal-flag]
+                 [--fast|--compact|--glitch-free] [--internal-flag]
                  [--2d | --3d | --height H] [--svg PATH] [--nbt PATH]
   hexwire cca [--slices 1..4] [--svg PATH] [--nbt PATH]
   hexwire adder [--nbt PATH]
@@ -49,6 +49,8 @@ Vertical tiling uses spatial search with the pitch as its default height limit.
 cca synthesizes a carry-cancel wire adder (default 4 digits, vertical pitch 4).
 For design, --slices N exports N tiled copies (1..16) into the --nbt structure (with --tile).
 --fast optimizes simulated game ticks across device counts up to --max.
+--glitch-free minimizes simulated glitch trials, then extra pad changes, devices and ticks.
+              Best effort over 512 transitions. Check the reported residual glitches.
 --compact prioritizes floor area ahead of simulated ticks at minimum devices.
 --max limits devices (design: 1..24, default 24; solve: 0..6, default 4). --depth limits device chain (1..24).
 --internal-flag allows an interior flag pad in staged designs.";
@@ -125,17 +127,16 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
             }
             "--internal-flag" => limits.internal_flag = true,
             "--flow" => limits.flow = true,
-            "--fast" => {
-                if limits.rank == RankMode::Compact {
-                    return Err("cannot combine --fast and --compact".into());
+            "--fast" | "--compact" | "--glitch-free" => {
+                let rank = match arg.as_str() {
+                    "--fast" => RankMode::Fast,
+                    "--compact" => RankMode::Compact,
+                    _ => RankMode::GlitchFree,
+                };
+                if limits.rank != RankMode::Latency && limits.rank != rank {
+                    return Err("choose only one of --fast, --compact or --glitch-free".into());
                 }
-                limits.rank = RankMode::Fast;
-            }
-            "--compact" => {
-                if limits.rank == RankMode::Fast {
-                    return Err("cannot combine --fast and --compact".into());
-                }
-                limits.rank = RankMode::Compact;
+                limits.rank = rank;
             }
             "--inputs" => {
                 limits.inputs = match args.next().as_deref() {
@@ -215,6 +216,20 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     };
     let rows = targets[0].len();
     println!("{d}\nVerified all {rows} input states on the placed layout.");
+    if limits.rank == RankMode::GlitchFree {
+        println!(
+            "Glitch counts use the worse of two simulated update orders. Latency uses the normal order."
+        );
+        if d.timing.glitches.trials != 0 {
+            eprintln!(
+                "Warning: simulated glitches remain. Wait for outputs to settle before sampling."
+            );
+        } else {
+            println!(
+                "No simulated glitches in this sample. Other transitions and in-game update order can differ."
+            );
+        }
+    }
     let mut carry_port = None;
     if let Some(spec) = limits.tile {
         if let Some(flag_idx) = carry_flag

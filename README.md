@@ -6,6 +6,7 @@ Hexwire synthesizes planar and 3D analog redstone circuits for Minecraft Java Ed
 
 ```sh
 cargo run --release -- design min --inputs wire --flow --svg auto_wire_min.svg --nbt auto_wire_min.nbt
+cargo run --release -- design full-sum full-carry --glitch-free --nbt low_stack_full_adder.nbt
 cargo run --release -- cca --slices 4 --svg cca4.svg --nbt cca4.nbt
 cargo run --release -- design max --compact --max 2 --svg stack_max.svg --nbt stack_max.nbt
 cargo run --release -- design abs --inputs wire --max 4 --svg wire_abs.svg --nbt wire_abs.nbt
@@ -14,7 +15,7 @@ cargo run --release -- design full-sum full-carry --inputs wire --flow --svg flo
 cargo run --release -- design full-sum full-carry --inputs wire --tile y:4 --slices 2 --svg tile_full_adder.svg --nbt tiled2_full_adder.nbt
 ```
 
-The new [wire minimum](examples/auto_wire_min.svg) uses two comparators instead of three on the same 4 × 3 floor. It settled sooner on 441 of 512 trials and tied on the rest. The [wire sorter](examples/auto_wire_sort.svg) cuts peak delay from six to four game ticks. Both are flat.
+**[Glitch-aware ranking](docs/glitches.md)** reduced transitions with extra output changes from 1,326 to 955 out of 2,016 on the [3D full adder](examples/low_stack_full_adder.nbt). One extra comparator fits in the same 11 × 3 × 9 space. Peak delay stayed at 20 game ticks and mean delay rose from 14.047 to 14.274. `--glitch-free` ranks candidates and reports remaining glitches. Keep sampling after settling.
 
 **Four-digit addition** now peaks at **18 game ticks** with [carry-cancel](examples/cca4.nbt), down from 46 for [ripple](examples/tiled4_full_adder.nbt) on the same 2,016 transitions. The carry-cancel build uses 110 devices versus 92 and fits on a 16 × 7 floor versus 10 × 12. [Wiring and measurements](docs/cca.md)
 

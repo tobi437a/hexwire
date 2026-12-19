@@ -59,6 +59,8 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
             shutil.copyfile(ROOT / "examples" / (name + ".nbt"), data / "structure" / (name + ".nbt"))
             shutil.copyfile(ROOT / "verification/before" / (name + ".nbt"), data / "structure" / ("old_" + name + ".nbt"))
         for name in ("split_add.nbt", "sort.nbt", "overflow.nbt",
+                     "low_adder.nbt", "low_full_adder.nbt", "low_stack_full_adder.nbt",
+                     "low_stack_full_subtractor.nbt", "low_carry.nbt",
                      "compact_adder.nbt", "subtractor.nbt", "compact_subtractor.nbt", "shallow_subtractor.nbt",
                      "fast_adder.nbt", "fast_carry.nbt", "full_adder.nbt", "full_subtractor.nbt",
                      "full_carry.nbt", "full_borrow.nbt", "wire_sat_add.nbt", "wire_split_add.nbt",

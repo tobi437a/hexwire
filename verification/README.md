@@ -10,7 +10,7 @@ The runner uses JDK 25 and Python 3.11+ with a temporary world under `target/` a
 - **Half adder reference (`8 × 9`, 11 cmp, 1 rep, 7.172/10):** Reconstruction of [mrcgamer and Cferliga's two-branch method](https://www.reddit.com/r/redstone/comments/rvzxjy/) and [dust-subtracted masking](https://www.reddit.com/r/redstone/comments/1ubth9x/very_small_hex_half_adder/), using three barrels per input and end portal frames for strength 15.
 - **Outside benchmark:** [Stackable carry-in adders](https://www.reddit.com/r/redstone/comments/1ll9jpi/) and the [LRA 16-digit carry-cancel adder](https://mattbatwings.github.io/lra/archives/ADD012-Hexadecimal-Carry-Cancel-Adder-hex-cca-16nibbles/) target multi-digit 3D/tiled buses.
 
-Original player builds may differ from our reconstructions. All 71 benchmark configurations passed both **512 standard** and **2,016 stress** trials (`0` errors each).
+Original player builds may differ from our reconstructions. All 76 benchmark configurations passed both **512 standard** and **2,016 stress** trials with zero final errors. [Output glitches and five paired comparisons](../docs/glitches.md) cover changes before settling.
 
 ## Standard results (512 trials, game ticks)
 
@@ -88,12 +88,12 @@ Run `python verification/run.py --cca` and add `--stress` for 2,016 trials. This
 
 ## Reproduce
 ```sh
-python verification/run.py            # 71 builds, 512 standard trials (add --stress for 2,016)
+python verification/run.py            # 76 builds, 512 standard trials (add --stress for 2,016)
 python verification/run.py --3d       # 10 mechanics trace probes (add --stress for 4,644,864 readings)
 python verification/run.py --check target/custom.nbt examples/borrow.hex examples/tolerance.hex
 ```
 
-The probe drives all builds in the same ticks and alternates drive order over 36-tick windows. Two-input builds run two shuffled passes in standard and 2,016 stress trials. Three-input builds run all 512 `(A, B, C)` states in standard and 2,016 in stress, including `C` toggles at carry/borrow boundaries. Two-slice tests drive both slices simultaneously with distinct inputs and carry/borrow-propagate pairs.
+The probe drives all builds in the same ticks and alternates drive order over 36-tick windows. It reads pads before each drive and every game tick. Each pad gets one allowed change if its endpoints differ. `extra_changes` counts all remaining changes and `glitch_trials` counts trials with any extras. Standard trials cover two shuffled passes for two inputs or all 512 `(A, B, C)` states. Stress adds boundary cases including `C` toggles. Two-slice tests use distinct inputs and carry/borrow-propagate pairs.
 
 ## 3D signal traces
 

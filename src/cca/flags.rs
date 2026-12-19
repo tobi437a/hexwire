@@ -5,7 +5,7 @@ use crate::{
     design::{Cell, Constraints, Design, InputMode, Output},
     fabric::Placer,
     grid::Grid,
-    settled::{check_and_time, time_network},
+    settled::{rank_layout, time_network},
     stages::depth,
     tile::check_unchained,
 };
@@ -129,7 +129,12 @@ pub fn place_flags(targets: &[Vec<u8>], limits: Constraints) -> Option<Design> {
     if let Some(tile) = limits.tile {
         check_unchained(&board, tile).ok()?;
     }
-    let (depth, timing) = check_and_time(&board, targets).ok()?;
+    let (depth, timing) = rank_layout(
+        &board,
+        targets,
+        limits.rank == crate::design::RankMode::GlitchFree,
+    )
+    .ok()?;
     (depth <= limits.depth).then_some(Design {
         layout: board,
         depth,
