@@ -42,6 +42,8 @@ impl Symbol {
             Source(ONE) => ("1", "#ebd0ad", None, "Composter, level 1"),
             FullBarrel => ("15", "#ebd0ad", None, "Full barrel"),
             Solid | Conductor(_) => ("##", "#c5ceda", None, "Smooth stone"),
+            Torch => ("T", "#ff947c", None, "Redstone torch, standing"),
+            TopSlab => ("TS", "#a9bacd", None, "Smooth stone top slab"),
             Glass => ("GL", "#b2eafa", None, "Glass"),
             Wire => ("..", "#ffb6b0", None, "Redstone dust"),
             Pad => ("O", "#fbd463", None, "Output"),
@@ -93,6 +95,14 @@ pub fn ascii(block: Block, first: bool) -> String {
         label.push(arrow(d).0);
     }
     label
+}
+
+pub fn device_count(count: usize) -> String {
+    if count == 1 {
+        "1 device".into()
+    } else {
+        format!("{count} devices")
+    }
 }
 
 // Names come only from the built-in target list or the literal "table".
@@ -164,8 +174,8 @@ pub fn svg(layout: &Layout, count: usize, depth: usize, names: &[String]) -> Str
     }
     key.sort_by_key(|s| {
         [
-            "A", "B", "Ci", "O1", "O2", "O3", "O4", "O5", "C", "S", "R", "..", "##", "GL", "15",
-            "1",
+            "A", "B", "Ci", "O1", "O2", "O3", "O4", "O5", "C", "S", "R", "T", "..", "##", "GL",
+            "TS", "15", "1",
         ]
         .iter()
         .position(|&k| k == s.label)
@@ -189,13 +199,14 @@ pub fn svg(layout: &Layout, count: usize, depth: usize, names: &[String]) -> Str
     } else {
         "North is up. Arrows point out. Use smooth stone under unmarked parts."
     };
+    let devices = device_count(count);
     let mut svg = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
 <title>{title}</title>
 <rect width="100%" height="100%" fill="#f7fafc"/>
 <g font-family="Arial, sans-serif" fill="#163045" font-size="16">
 <text x="32" y="45" font-weight="bold" font-size="24">Hexwire</text>
-<text x="{}" y="44" text-anchor="end">{dimensions} blocks    ·    {count} devices    ·    depth {depth}</text>
+<text x="{}" y="44" text-anchor="end">{dimensions} blocks    ·    {devices}    ·    depth {depth}</text>
 <path d="M32 64 H{}" stroke="#cedae4"/>
 <g transform="translate({} {})">
 {board}</g>

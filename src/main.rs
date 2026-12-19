@@ -27,7 +27,7 @@ const HELP: &str = "Hexwire | Java Edition 1.21.1 analog logic
   hexwire design <target> [<target>] [--max N] [--depth N] [--size WxL]
                  [--inputs barrel|wire] [--flow] [--tile z:P|y:P] [--slices N]
                  [--fast|--compact|--glitch-free] [--internal-flag]
-                 [--2d | --3d | --height H] [--svg PATH] [--nbt PATH]
+                 [--2d | --3d | --height H] [--torches] [--svg PATH] [--nbt PATH]
   hexwire cca [--slices 1..4] [--svg PATH] [--nbt PATH]
   hexwire adder [--nbt PATH]
   hexwire split-add [--nbt PATH]
@@ -40,6 +40,7 @@ Tables contain 256 (A, B) or 512 (C=0 then C=15) hex digits. Whitespace is ignor
 design compares planar and spatial searches by default (up to 4 blocks including supports).
 --2d runs only the planar search. --3d runs only the spatial search, which can return flat layouts.
 --height H runs the spatial search with a height limit of 2..48 including supports.
+--torches allows standing redstone torches in spatial search. Burnout is not simulated.
 Vertical tiling uses spatial search with the pitch as its default height limit.
 --inputs wire uses perimeter input stones instead of input barrels.
 --flow puts all inputs on the west edge and all outputs on the east edge.
@@ -96,6 +97,7 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
                     limits.depth = n;
                 }
             }
+            "--torches" => limits.torches = true,
             "--2d" => planar_only = true,
             "--3d" => {
                 limits.height.get_or_insert(design::DEFAULT_HEIGHT);
@@ -187,6 +189,9 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     if planar_only && limits.height.is_some() {
         return Err("cannot combine --2d with --3d, --height or --tile y:P".into());
     }
+    if planar_only && limits.torches {
+        return Err("--torches requires spatial search, remove --2d".into());
+    }
     specs::align_tables(&mut targets);
     let carry_flag = (targets.len() == 2 && targets[0].len() == 512)
         .then(|| {
@@ -216,6 +221,11 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     };
     let rows = targets[0].len();
     println!("{d}\nVerified all {rows} input states on the placed layout.");
+    if d.layout.0.iter().any(|&(_, b)| b == layout::Block::Torch) {
+        println!(
+            "Standing torches output 15 at zero input. Burnout from rapid switching is not simulated."
+        );
+    }
     if limits.rank == RankMode::GlitchFree {
         println!(
             "Glitch counts use the worse of two simulated update orders. Latency uses the normal order."
@@ -268,9 +278,15 @@ fn save(path: String, layout: layout::Layout, inputs: InputMode) -> Result<(), S
     let structure = nbt::structure(&[layout])?;
     let [w, h, l] = structure.size;
     fs::write(&path, structure.data).map_err(|e| format!("{path}: {e}"))?;
+    let quantity = |n, singular, plural| {
+        let noun = if n == 1 { singular } else { plural };
+        format!("{n} {noun}")
+    };
     println!(
-        "Saved {path} ({w} x {h} x {l}, {} comparators, {} repeaters).",
-        structure.comparators, structure.repeaters
+        "Saved {path} ({w} x {h} x {l}, {}, {}, {}).",
+        quantity(structure.comparators, "comparator", "comparators"),
+        quantity(structure.repeaters, "repeater", "repeaters"),
+        quantity(structure.torches, "torch", "torches")
     );
     match inputs {
         InputMode::Barrel => {

@@ -44,7 +44,7 @@ public class Probe {
         int tracePads;
         final List<Rail> rails = new ArrayList<>();
         boolean wireDriven, threeInput;
-        int count, repeaters, constants, failures, lastWrong, worst, total;
+        int count, repeaters, torches, constants, failures, lastWrong, worst, total;
         int glitchTrials, extraChanges, changes;
         int[] start, previous;
         final List<Integer> delays = new ArrayList<>();
@@ -88,10 +88,16 @@ public class Probe {
                 BlockState floor = world.getBlockState(pos.below());
                 if (trace != null) {
                     String kind = state.is(Blocks.COMPARATOR) ? "c" : state.is(Blocks.REPEATER) ? "r"
+                        : state.is(Blocks.REDSTONE_TORCH) ? "t"
+                        : state.is(Blocks.SMOOTH_STONE_SLAB) ? "s"
                         : state.is(Blocks.REDSTONE_WIRE) ? (floor.is(Blocks.GOLD_BLOCK) ? "p" : "w") : null;
                     if (kind != null) {
-                        if (!signals.isEmpty()) trace.append(' ');
-                        signals.add(pos);
+                        if (!trace.isEmpty()) trace.append(' ');
+                        if (state.is(Blocks.SMOOTH_STONE_SLAB)) {
+                            if (!state.getValue(SlabBlock.TYPE).getSerializedName().equals("top")
+                                    || state.getValue(SlabBlock.WATERLOGGED))
+                                throw new AssertionError("Expected a dry top slab at " + pos);
+                        } else signals.add(pos);
                         trace.append(kind).append(',').append(x).append(',').append(y).append(',').append(z);
                         if (state.is(Blocks.REDSTONE_WIRE)) {
                             for (var arm : List.of(RedstoneWireBlock.NORTH, RedstoneWireBlock.SOUTH,
@@ -102,6 +108,7 @@ public class Probe {
                 }
                 if (state.is(Blocks.COMPARATOR)) count++;
                 if (state.is(Blocks.REPEATER)) repeaters++;
+                if (state.is(Blocks.REDSTONE_TORCH)) torches++;
                 if (state.is(Blocks.REDSTONE_WIRE) && floor.is(Blocks.GOLD_BLOCK))
                     pads.add(pos);
                 if (state.is(Blocks.BARREL)) {
@@ -152,8 +159,8 @@ public class Probe {
             } else if (!CCA && !name.startsWith("old_") && !name.startsWith("reference") && !name.equals("v2_adder")
                     && (a.size()>1 || b.size()>1 || c.size()>1))
                 throw new AssertionError("Expected one shared input per variable");
-            System.out.printf("HEXWIRE %s %dx%dx%d comparators=%d repeaters=%d inputs=%d/%d/%d%s full barrels=%d pads=%s%n",
-                    name,w,h,l,count,repeaters,a.size(),b.size(),c.size(),wireDriven ? "(wire)" : "",constants,pads);
+            System.out.printf("HEXWIRE %s %dx%dx%d comparators=%d repeaters=%d torches=%d inputs=%d/%d/%d%s full barrels=%d pads=%s%n",
+                    name,w,h,l,count,repeaters,torches,a.size(),b.size(),c.size(),wireDriven ? "(wire)" : "",constants,pads);
         }
 
         void load(ServerLevel world, BlockPos origin) {
@@ -216,6 +223,7 @@ public class Probe {
                 for (BlockPos pos : signals) {
                     BlockState state = world.getBlockState(pos);
                     int value = state.is(Blocks.REDSTONE_WIRE) ? state.getValue(BlockStateProperties.POWER)
+                            : state.is(Blocks.REDSTONE_TORCH) ? (state.getValue(BlockStateProperties.LIT) ? 15 : 0)
                             : world.getSignal(pos, state.getValue(ComparatorBlock.FACING));
                     trace.append(Character.forDigit(value, 16));
                 }
@@ -543,7 +551,10 @@ public class Probe {
         if (time==-60 && CCA) {
             for (int cx=4;cx<=16;cx++) world.setChunkForced(cx,4,true);
         } else if (time==-60 && record) {
-            for (int cx=4;cx<=16;cx++) world.setChunkForced(cx,4,true);
+            try {
+                int count = Files.readAllLines(Path.of("probes.txt")).size();
+                for (int i=0; i<count; i++) world.setChunkForced(4+i,4,true);
+            } catch (IOException e) { throw new IllegalStateException(e); }
         } else if (time==-60) {
             for (int cx=4;cx<=16;cx++) {
                 world.setChunkForced(cx,4,true);

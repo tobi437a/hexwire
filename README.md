@@ -15,13 +15,15 @@ cargo run --release -- design full-sum full-carry --inputs wire --flow --svg flo
 cargo run --release -- design full-sum full-carry --inputs wire --tile y:4 --slices 2 --svg tile_full_adder.svg --nbt tiled2_full_adder.nbt
 ```
 
+**3D placement** can use top slabs for one-way dust steps. Add `--torches` to try standing redstone torches. The [A ≤ B circuit](examples/torch_le.svg) uses one subtract comparator and one torch in 3 × 4 × 2 blocks. The [four-step attenuator](examples/slab_loss4.svg) fits a 3 × 1 floor and stands six blocks tall including supports. [Commands and limits](docs/guide.md#3d-layouts)
+
 **[Glitch-aware ranking](docs/glitches.md)** reduced transitions with extra output changes from 1,326 to 955 out of 2,016 on the [3D full adder](examples/low_stack_full_adder.nbt). One extra comparator fits in the same 11 × 3 × 9 space. Peak delay stayed at 20 game ticks and mean delay rose from 14.047 to 14.274. `--glitch-free` ranks candidates and reports remaining glitches. Keep sampling after settling.
 
 **Four-digit addition** now peaks at **18 game ticks** with [carry-cancel](examples/cca4.nbt), down from 46 for [ripple](examples/tiled4_full_adder.nbt) on the same 2,016 transitions. The carry-cancel build uses 110 devices versus 92 and fits on a 16 × 7 floor versus 10 × 12. [Wiring and measurements](docs/cca.md)
 
 ![Four layers of the 3 × 4 × 1 maximum circuit, including supports](examples/stack_max.svg)
 
-The stacked maximum above uses three floor cells instead of five, with identical delay and a larger bounding volume (12 vs 10). All 4,644,864 stress readings from [ten mechanics tests](verification/README.md#3d-signal-traces) matched vanilla Java 26.4.1.
+The stacked maximum above uses three floor cells instead of five, with identical delay and a larger bounding volume (12 vs 10). All 7,475,328 stress readings from [17 mechanics tests](verification/README.md#3d-signal-traces) matched vanilla Java 26.4.1.
 
 ## Measured in Minecraft (Java 26.4.1)
 

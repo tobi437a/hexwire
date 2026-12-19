@@ -519,6 +519,7 @@ fn eval_matches(cells: &[Cell], pads: &[Output; 2], targets: &[Signal<8>]) -> bo
     for (i, &c) in cells.iter().enumerate() {
         sigs[INPUTS + i] = match c {
             Cell::Read(r) => sigs[r],
+            Cell::Torch(r) => sigs[r].torch(),
             Cell::Boost(r) => sigs[r].boost(),
             Cell::Buffer(r, loss) => sigs[r].apply(&constants[loss as usize], Mode::Sub),
             Cell::Logic(g) => sigs[g.rear].apply(&sigs[g.side], g.mode),
@@ -547,6 +548,7 @@ pub(super) fn synthesize_stage1(dec: &Decomposition, limits: Constraints) -> Vec
         size: limits.size,
         height: limits.height,
         internal_flag: false,
+        torches: limits.torches,
         inputs: limits.inputs,
         flow: false,
         tile: None,

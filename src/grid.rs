@@ -19,11 +19,11 @@ impl Block {
     }
 
     fn supports(self) -> bool {
-        self.conductive() || matches!(self, Glass | Source(FULL))
+        self.conductive() || matches!(self, Glass | TopSlab | Source(FULL))
     }
 
     pub fn needs_floor(self) -> bool {
-        !matches!(self, Solid | Conductor(_) | Glass | Source(FULL))
+        !matches!(self, Solid | Conductor(_) | Glass | TopSlab | Source(FULL))
     }
 
     pub fn can_rest_on(self, floor: Block) -> bool {
@@ -64,7 +64,7 @@ impl Grid {
         let (mut min, mut size) = board.bounds();
         let planar = size.1 == 1;
         // Flat designs keep their original, complete footprint of floor tiles.
-        // In a stack, structural stone and glass can be suspended over air.
+        // In a stack, stone, glass and top slabs can be suspended over air.
         let needs_floor = |b: Block| planar || b.needs_floor();
         if board.0.iter().any(|&(p, b)| p.1 == min.1 && needs_floor(b)) {
             min = min.below();
@@ -147,8 +147,13 @@ impl Grid {
                 && b.is_some_and(Block::supports)
                 && self.at(q.above()).is_some_and(Block::dust)
             {
-                Arm::Up
-            } else if matches!(b, Some(Wire | Pad | Source(FULL) | Comparator(..)))
+                // A top slab supports dust but has no full vertical face.
+                if b == Some(TopSlab) {
+                    Arm::Side
+                } else {
+                    Arm::Up
+                }
+            } else if matches!(b, Some(Wire | Pad | Torch | Source(FULL) | Comparator(..)))
                 // Repeaters only connect along their axis. Comparator sides
                 // also turn dust, which can remove weak power straight ahead.
                 || matches!(b, Some(Repeater(f)) if f == d || f == d.opposite())
@@ -196,7 +201,14 @@ mod tests {
     #[test]
     fn never_overwrite_a_diode_a_marker_or_a_second_block() {
         let p = Pos(0, 1, 0);
-        for b in [Wire, Comparator(East, Compare), Glass, Source(A)] {
+        for b in [
+            Wire,
+            Comparator(East, Compare),
+            Torch,
+            Glass,
+            TopSlab,
+            Source(A),
+        ] {
             let board = Layout(vec![(p, Pad), (p.below(), b)]);
             assert!(check(&board, &[[0; 256]]).is_err());
             assert!(nbt::structure(&[board]).is_err());

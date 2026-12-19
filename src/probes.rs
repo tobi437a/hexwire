@@ -1,12 +1,13 @@
-//! Small, hand-placed structures with independently specified pad functions.
-//! GameTest records every dust and diode, including internal signals.
+//! Small, fixed and synthesized structures with independently specified pad functions.
+//! GameTest records every dust, diode and torch, including internal signals.
 use crate::{
     circuit::{
         A, B, C,
         Mode::{Compare, Sub},
     },
+    design::{self, Constraints, InputMode},
     grid::Arm,
-    layout::{Block::*, Dir::*, Layout, Pos},
+    layout::{Block::*, Dir::*, Footprint, Layout, Pos},
     nbt,
     physical::Compiled,
     search::{Signal, table, table3},
@@ -56,6 +57,77 @@ fn fixtures() -> Vec<Probe> {
     vec![
         step("stairs", Solid, None),
         step("glass_step", Glass, None),
+        step("slab_step", TopSlab, None),
+        Probe {
+            name: "slab_ladder",
+            board: Layout(vec![
+                (Pos(-2, 0, 0), Source(A)),
+                (Pos(-1, 0, 0), Comparator(West, Compare)),
+                (Pos(0, 0, 0), Pad),
+                (Pos(1, 0, 0), TopSlab),
+                (Pos(1, 1, 0), Wire),
+                (Pos(0, 1, 0), TopSlab),
+                (Pos(0, 2, 0), Wire),
+                (Pos(1, 2, 0), TopSlab),
+                (Pos(1, 3, 0), Wire),
+                (Pos(2, 3, 0), Comparator(East, Compare)),
+                (Pos(3, 3, 0), Source(B)),
+                (Pos(1, 3, 1), Pad),
+            ]),
+            targets: vec![
+                table(|a, _| a).to_vec(),
+                table(|a, b| b.max(a.saturating_sub(3)).saturating_sub(1)).to_vec(),
+            ],
+        },
+        Probe {
+            name: "torch_tower",
+            board: Layout(vec![
+                (Pos(-2, 0, 0), Source(A)),
+                (Pos(-1, 0, 0), Comparator(West, Compare)),
+                (Pos(0, 0, 0), Solid),
+                (Pos(0, 1, 0), Torch),
+                (Pos(0, 1, 1), Pad),
+                (Pos(0, 2, 0), Solid),
+                (Pos(0, 3, 0), Torch),
+                (Pos(0, 4, 0), Solid),
+                (Pos(0, 5, 0), Pad),
+            ]),
+            targets: vec![
+                table(|a, _| 15 * u8::from(a == 0)).to_vec(),
+                table(|a, _| 15 * u8::from(a != 0)).to_vec(),
+            ],
+        },
+        Probe {
+            name: "torch_weak",
+            board: Layout(vec![
+                (Pos(-2, 0, 0), Source(A)),
+                (Pos(-1, 0, 0), Comparator(West, Compare)),
+                (Pos(0, 0, 0), Wire),
+                (Pos(1, 0, 0), Solid),
+                (Pos(1, 1, 0), Torch),
+                (Pos(2, 1, 0), Repeater(West)),
+                (Pos(3, 1, 0), Pad),
+            ]),
+            targets: vec![table(|a, _| 15 * u8::from(a == 0)).to_vec()],
+        },
+        Probe {
+            name: "torch_constant",
+            board: Layout(vec![
+                (Pos(0, 0, 0), TopSlab),
+                (Pos(0, 1, 0), Torch),
+                (Pos(1, 1, 0), Comparator(West, Sub)),
+                (Pos(2, 1, 0), Pad),
+                (Pos(1, 1, -1), Comparator(North, Compare)),
+                (Pos(1, 1, -2), Source(A)),
+                // The torch feeds the east comparator's rear. The west comparator ignores it on the side.
+                (Pos(-1, 1, -2), Source(B)),
+                (Pos(-1, 1, -1), Comparator(North, Compare)),
+                (Pos(-1, 1, 0), Comparator(North, Sub)),
+                (Pos(-1, 1, 1), Solid),
+                (Pos(-1, 2, 1), Pad),
+            ]),
+            targets: vec![table(|a, _| 15 - a).to_vec(), table(|_, b| b).to_vec()],
+        },
         step("cut_step", Solid, Some(Solid)),
         step("glass_ceiling", Solid, Some(Glass)),
         Probe {
@@ -173,6 +245,50 @@ fn fixtures() -> Vec<Probe> {
     ]
 }
 
+// Exercise the actual router as well as the hand-placed mechanics probes.
+// Keep the expected functions independent of the exported example tables.
+fn routed() -> Result<Vec<Probe>, String> {
+    let mut probes = vec![];
+    for (name, target, required, limits) in [
+        (
+            "torch_le",
+            table(|a, b| 15 * u8::from(a <= b)),
+            Torch,
+            Constraints {
+                budget: 2,
+                inputs: InputMode::Wire,
+                flow: true,
+                torches: true,
+                height: Some(4),
+                ..Default::default()
+            },
+        ),
+        (
+            "slab_loss4",
+            table(|a, _| a.saturating_sub(4)),
+            TopSlab,
+            Constraints {
+                budget: 1,
+                size: Some(Footprint(3, 1)),
+                height: Some(6),
+                ..Default::default()
+            },
+        ),
+    ] {
+        let targets = vec![target.to_vec()];
+        let board = design::search(&targets, limits)?.layout;
+        if !board.0.iter().any(|&(_, b)| b == required) {
+            return Err(format!("{name} no longer exercises {required:?}"));
+        }
+        probes.push(Probe {
+            name,
+            board,
+            targets,
+        });
+    }
+    Ok(probes)
+}
+
 impl Probe {
     fn validate(&self) -> Result<(), String> {
         check_and_time(&self.board, &self.targets).map_err(|e| format!("{}: {e}", self.name))?;
@@ -192,6 +308,8 @@ impl Probe {
                     Wire => "w",
                     Comparator(..) => "c",
                     Repeater(_) => "r",
+                    Torch => "t",
+                    TopSlab => "s",
                     _ => return None,
                 };
                 Some((p, i, kind))
@@ -218,6 +336,8 @@ impl Probe {
             })
             .collect::<Vec<_>>()
             .join(" ");
+        // Slabs are structural header entries, not sampled signals.
+        probes.retain(|&(_, _, kind)| kind != "s");
         let mut lines = text.lines();
         let actual = lines.next().unwrap_or_default();
         if actual != header {
@@ -314,7 +434,7 @@ pub fn run(dir: &Path, check: Option<&str>) -> Result<(), String> {
     if trials.is_none() {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    for probe in fixtures() {
+    for probe in fixtures().into_iter().chain(routed()?) {
         probe.validate()?;
         let name = probe.name;
         if let Some(count) = trials {
@@ -347,7 +467,7 @@ mod tests {
 
     #[test]
     fn verify_stacks_in_all_horizontal_orientations() {
-        for mut probe in fixtures() {
+        for mut probe in fixtures().into_iter().chain(routed().unwrap()) {
             let original = probe.board.0.clone();
             // The wire subtractor has two pads on the same layer. Track
             // their identities when a transform reverses row-major order.

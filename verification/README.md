@@ -89,12 +89,12 @@ Run `python verification/run.py --cca` and add `--stress` for 2,016 trials. This
 ## Reproduce
 ```sh
 python verification/run.py            # 76 builds, 512 standard trials (add --stress for 2,016)
-python verification/run.py --3d       # 10 mechanics trace probes (add --stress for 4,644,864 readings)
+python verification/run.py --3d       # 17 mechanics trace probes (add --stress for 7,475,328 readings)
 python verification/run.py --check target/custom.nbt examples/borrow.hex examples/tolerance.hex
 ```
 
 The probe drives all builds in the same ticks and alternates drive order over 36-tick windows. It reads pads before each drive and every game tick. Each pad gets one allowed change if its endpoints differ. `extra_changes` counts all remaining changes and `glitch_trials` counts trials with any extras. Standard trials cover two shuffled passes for two inputs or all 512 `(A, B, C)` states. Stress adds boundary cases including `C` toggles. Two-slice tests use distinct inputs and carry/borrow-propagate pairs.
 
 ## 3D signal traces
-
-`--3d` exports [probes.rs](../src/probes.rs) into a temporary datapack, records all 64 dust/diode strengths and dust arms every tick in vanilla Java 26.4.1, and replays them in Rust. Fixtures: `stairs`, `glass_step`, `cut_step`, `glass_ceiling`, `strong_fork`, `weak_tap`, `side_turn`, `wire_subtractor`, `read_through`, `crossover`. All ten passed with **0 discrepancies** across 1,179,648 standard and 4,644,864 stress readings; other update orders and arbitrary layouts still need in-game checks.
+`--3d` exports [15 fixed and two synthesized builds](../src/probes.rs) into a temporary datapack. The harness checks positions, dust arms and dry top slabs after loading in vanilla Java 26.4.1. Rust compares 103 dust, diode and torch signals every game tick, including transients. **0 discrepancies** across 1,898,496 standard and 7,475,328 stress readings (includes standard).
+The ten original probes are joined by `slab_step` and `slab_ladder` (upward loss and reverse isolation), `torch_tower` (vertical strong power), `torch_weak` (dust-driven support) and `torch_constant` (rear and side behavior). The router also regenerates [torch_le](../examples/torch_le.svg) and [slab_loss4](../examples/slab_loss4.svg) from independent truth tables. Both NBT examples passed 512 `--check` trials with no extra pad changes. Mean/peak delay was 2.039/4 and 1.727/2 game ticks respectively. The 36-tick drive interval does not test burnout. Other update orders still need in-game checks.

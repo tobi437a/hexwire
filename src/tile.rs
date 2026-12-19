@@ -240,10 +240,9 @@ pub fn detect_carry_port(
         if q == rep {
             continue;
         }
-        if single
-            .at(q)
-            .is_some_and(|b| b.dust() || matches!(b, Comparator(..) | Repeater(_) | Source(_)))
-        {
+        if single.at(q).is_some_and(|b| {
+            b.dust() || matches!(b, Comparator(..) | Repeater(_) | Torch | Source(_))
+        }) {
             return Err("Cout pad has extra neighbor coupling".into());
         }
     }

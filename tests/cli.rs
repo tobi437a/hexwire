@@ -45,6 +45,35 @@ fn unpack(bytes: &[u8]) -> Vec<u8> {
 #[test]
 fn exported_structures_match_examples() {
     for (args, name) in [
+        (
+            &[
+                "design",
+                "--table",
+                "examples/torch_le.hex",
+                "--3d",
+                "--torches",
+                "--inputs",
+                "wire",
+                "--flow",
+                "--max",
+                "2",
+            ][..],
+            "torch_le",
+        ),
+        (
+            &[
+                "design",
+                "--table",
+                "examples/slab_loss4.hex",
+                "--height",
+                "6",
+                "--size",
+                "3x1",
+                "--max",
+                "1",
+            ][..],
+            "slab_loss4",
+        ),
         (&["cca", "--slices", "1"][..], "cca1"),
         (&["cca", "--slices", "2"][..], "cca2"),
         (&["cca", "--slices", "3"][..], "cca3"),
@@ -392,6 +421,8 @@ fn exported_structures_match_examples() {
                 && matches!(
                     name,
                     "sort"
+                        | "torch_le"
+                        | "slab_loss4"
                         | "adder"
                         | "fast_adder"
                         | "subtractor"
@@ -509,6 +540,7 @@ fn design_rejects_bad_constraints_and_impossible_floors() {
         &["design", "min", "max", "--internal-flag"],
         &["design", "carry", "--internal-flag"],
         &["design", "min", "--depth", "1"],
+        &["design", "max", "--2d", "--torches"],
         &["design", "max", "--2d", "--3d"],
         &["design", "max", "--height", "2", "--2d"],
         &["design", "max", "--2d", "--tile", "y:4"],

@@ -94,11 +94,13 @@ impl Dir {
 pub enum Block {
     Comparator(Dir, Mode),
     Repeater(Dir),
+    Torch,
     Source(Id),
     InputWire(Id),
     FullBarrel,
     Solid,
     Glass,
+    TopSlab,
     Conductor(Dir),
     Wire,
     Pad,
@@ -137,7 +139,7 @@ impl Layout {
     pub fn devices(&self) -> usize {
         self.0
             .iter()
-            .filter(|(_, b)| matches!(b, Block::Comparator(..) | Block::Repeater(_)))
+            .filter(|(_, b)| matches!(b, Block::Comparator(..) | Block::Repeater(_) | Block::Torch))
             .count()
     }
 

@@ -1,6 +1,6 @@
 //! Independent verification and discrete-tick timing of placed physical layouts.
 //! Evaluates all 256 (or 512 with binary C) input states in bit-parallel and
-//! simulates 512 transitions at 2 game ticks per comparator/repeater stage.
+//! simulates 512 transitions at 2 game ticks per timed device.
 use crate::{
     circuit::{INPUTS, Mode},
     design::{Cell, Output},
@@ -203,6 +203,7 @@ pub(crate) fn time_network<const W: usize>(
     for (i, &cell) in cells.iter().enumerate() {
         settled[INPUTS + i] = match cell {
             Cell::Read(r) => settled[r],
+            Cell::Torch(r) => settled[r].torch(),
             Cell::Boost(r) => settled[r].boost(),
             Cell::Buffer(r, loss) => settled[r].apply(&constants[loss as usize], Mode::Sub),
             Cell::Logic(g) => settled[g.rear].apply(&settled[g.side], g.mode),
@@ -243,6 +244,7 @@ pub(crate) fn time_network<const W: usize>(
     let eval_cell = |cell: Cell, vals: &[Signal<8>]| -> Signal<8> {
         match cell {
             Cell::Read(r) => vals[r],
+            Cell::Torch(r) => vals[r].torch(),
             Cell::Boost(r) => vals[r].boost(),
             Cell::Buffer(r, loss) => vals[r].apply(&const8[loss as usize], Mode::Sub),
             Cell::Logic(g) => vals[g.rear].apply(&vals[g.side], g.mode),
@@ -483,6 +485,25 @@ mod tests {
             check(&b, &[[0; 256]]),
             Err("feedback through a device".into())
         );
+    }
+
+    #[test]
+    fn torch_feedback_is_cut_by_an_insulating_support() {
+        let mut board = Layout(vec![
+            (Pos(0, 0, 0), Solid),
+            (Pos(0, 1, 0), Torch),
+            (Pos(1, 1, 0), Pad),
+            (Pos(1, 0, 1), Wire),
+            (Pos(1, 0, 2), Wire),
+            (Pos(0, 0, 2), Wire),
+            (Pos(0, 0, 1), Repeater(South)),
+        ]);
+        assert_eq!(
+            check(&board, &[[15; 256]]),
+            Err("feedback through a device".into())
+        );
+        board.0[0].1 = TopSlab;
+        assert_eq!(check(&board, &[[15; 256]]), Ok(2));
     }
 
     #[test]

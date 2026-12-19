@@ -97,6 +97,11 @@ fn state(grid: &Grid, pos: Pos, block: Block) -> State {
         }
         Block::Source(_) => unreachable!("zero wires are eliminated by synthesis"),
         Block::Solid | Block::Conductor(_) => State(stone, vec![]),
+        Block::Torch => State("redstone_torch", vec![("lit", "true")]),
+        Block::TopSlab => State(
+            "smooth_stone_slab",
+            vec![("type", "top"), ("waterlogged", "false")],
+        ),
         Block::Glass => State("glass", vec![]),
         Block::InputWire(_) => State("smooth_stone", vec![]),
         Block::Pad | Block::Wire => {
@@ -129,6 +134,7 @@ pub struct Structure {
     pub size: [i32; 3],
     pub comparators: usize,
     pub repeaters: usize,
+    pub torches: usize,
 }
 
 pub fn structure(layouts: &[Layout]) -> Result<Structure, String> {
@@ -137,6 +143,7 @@ pub fn structure(layouts: &[Layout]) -> Result<Structure, String> {
     let (mut width, mut height, mut length) = (0, 0, 0);
     let mut comparators = 0;
     let mut repeaters = 0;
+    let mut torches = 0;
     for layout in layouts {
         let grid = Grid::new(layout)?;
         let Pos(x0, y0, z0) = grid.min;
@@ -149,6 +156,7 @@ pub fn structure(layouts: &[Layout]) -> Result<Structure, String> {
         let mut emit = |pos @ Pos(x, y, z): Pos, block| {
             comparators += usize::from(matches!(block, Block::Comparator(..)));
             repeaters += usize::from(matches!(block, Block::Repeater(..)));
+            torches += usize::from(block == Block::Torch);
             let label = match block {
                 Block::Source(A) => Some("A"),
                 Block::Source(B) => Some("B"),
@@ -229,5 +237,6 @@ pub fn structure(layouts: &[Layout]) -> Result<Structure, String> {
         size,
         comparators,
         repeaters,
+        torches,
     })
 }

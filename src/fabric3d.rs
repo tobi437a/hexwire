@@ -189,19 +189,27 @@ fn compile(graph: &Graph) -> Vec<Step> {
                         *p = translate(*p, dest);
                     }
                 }
-                let source = if matches!(graph.nodes[e.from], Node::Device(_)) {
+                let source = if matches!(graph.nodes[e.from], Node::Device(_))
+                    && !matches!(graph.nodes[e.from], Node::Device(Cell::Torch(_)))
+                {
                     first.opposite()
                 } else {
                     West
                 };
-                for target in e.port.options(last.opposite()) {
+                // Standing torches have no horizontal orientation.
+                let target_port = if matches!(graph.nodes[e.to], Node::Device(Cell::Torch(_))) {
+                    Port::Any
+                } else {
+                    e.port
+                };
+                for target in target_port.options(last.opposite()) {
                     let (start_dir, facing) = if forward {
                         (source, target)
                     } else {
                         (target, source)
                     };
                     moves[start_dir as usize].push(Move { dest, facing, via });
-                    if matches!(e.port, Port::Any) {
+                    if matches!(target_port, Port::Any) {
                         break;
                     }
                 }
@@ -216,13 +224,59 @@ fn compile(graph: &Graph) -> Vec<Step> {
 }
 
 // The first and last directions describe horizontal diode ports only.
-// A purely vertical end is always passive, so its direction is immaterial.
+// Vertical ends and standing torches have no horizontal facing.
 fn routes(g: &Graph, e: Edge, mut add: impl FnMut(Dir, Dir, Pos, [Option<(Pos, Block)>; 2])) {
     let (src, dst) = (g.nodes[e.from], g.nodes[e.to]);
     let input = matches!(src, Node::Passive(InputWire(_)) | Node::Fork(_));
     let device = matches!(src, Node::Device(_));
     let dust = matches!(src, Node::Passive(Wire | Pad));
     let out = matches!(dst, Node::Passive(Wire | Pad));
+    let torch = matches!(src, Node::Device(Cell::Torch(_)));
+    if matches!(dst, Node::Device(Cell::Torch(_))) {
+        // A powered input stone or an insulated constant base is already
+        // the support. A diode or dust line must power a separate block.
+        if input || matches!(src, Node::Passive(TopSlab)) {
+            add(West, West, ORIGIN.above(), [None, None]);
+        } else if torch {
+            add(
+                West,
+                West,
+                ORIGIN.above().above(),
+                [Some((ORIGIN.above(), Solid)), None],
+            );
+        } else if device || dust {
+            for d in DIRS {
+                let base = ORIGIN.step(d);
+                add(d, d, base.above(), [Some((base, Solid)), None]);
+            }
+        }
+        return;
+    }
+    if torch {
+        let cap = ORIGIN.above();
+        let stone = [Some((cap, Solid)), None];
+        if matches!(dst, Node::Fork(_)) {
+            add(West, West, cap, [None, None]);
+            return;
+        }
+        if out {
+            add(West, West, cap.above(), stone);
+        }
+        for d in DIRS {
+            let q = ORIGIN.step(d);
+            if out || matches!(e.port, Port::Rear) {
+                add(d, d, q, [None, None]);
+                add(d, d, cap.step(d), stone);
+            }
+            // Comparator sides need the dust tap even beside a lit torch.
+            if matches!(dst, Node::Device(_)) {
+                for f in [d, d.sides()[0], d.sides()[1]] {
+                    add(d, f, q.step(f), [Some((q, Wire)), None]);
+                }
+            }
+        }
+        return;
+    }
     let loss = g.links.contains(&(e.from, e.to));
     for d in DIRS {
         let q = ORIGIN.step(d);
@@ -232,6 +286,11 @@ fn routes(g: &Graph, e: Edge, mut add: impl FnMut(Dir, Dir, Pos, [Option<(Pos, B
         if loss {
             for r in [q.above(), q.below()] {
                 add(d, d, r, [None, None]);
+            }
+            // A top slab permits a one-way rise, including two-column
+            // ladders where the next support sits above the lower dust.
+            if matches!(dst, Node::Passive(Wire)) {
+                add(d, d, q.above(), [Some((q, TopSlab)), None]);
             }
         }
         if matches!(src, Node::Passive(Source(_) | FullBarrel)) {

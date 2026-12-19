@@ -61,6 +61,7 @@ impl RankMode {
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Cell {
+    Torch(Id),
     Read(Id),
     Logic(Gate),
     Boost(Id),
@@ -75,6 +76,7 @@ pub enum Cell {
 impl Cell {
     pub fn map_inputs(self, mut map: impl FnMut(Id) -> Id) -> Self {
         match self {
+            Self::Torch(r) => Self::Torch(map(r)),
             Self::Read(r) => Self::Read(map(r)),
             Self::Boost(r) => Self::Boost(map(r)),
             Self::Buffer(r, loss) => Self::Buffer(map(r), loss),
@@ -101,7 +103,7 @@ impl Cell {
 
     pub fn inputs(self) -> (Id, Option<Id>, Option<Id>) {
         match self {
-            Self::Read(r) | Self::Boost(r) | Self::Buffer(r, _) => (r, None, None),
+            Self::Read(r) | Self::Torch(r) | Self::Boost(r) | Self::Buffer(r, _) => (r, None, None),
             Self::Logic(g) => (g.rear, Some(g.side), None),
             Self::Dual(g, other) => (g.rear, Some(g.side), Some(other)),
             Self::Merge(a, b) => (a, Some(b), None),
@@ -196,6 +198,7 @@ pub struct Constraints {
     pub size: Option<Footprint>,
     pub height: Option<i32>,
     pub internal_flag: bool,
+    pub torches: bool,
     pub inputs: InputMode,
     pub flow: bool,
     pub tile: Option<crate::tile::TileSpec>,
@@ -212,6 +215,7 @@ impl Default for Constraints {
             size: None,
             height: None,
             internal_flag: false,
+            torches: false,
             inputs: InputMode::Barrel,
             flow: false,
             tile: None,
@@ -232,6 +236,7 @@ struct Search<'a, const W: usize> {
     placer: Placer<'a>,
     branches: Option<crate::stages::Branches<W>>,
     max_depth: usize,
+    torches: bool,
     input_mode: InputMode,
 }
 
@@ -297,6 +302,7 @@ impl<const W: usize> Search<'_, W> {
         let signal = match cell {
             Cell::Read(r) => self.signals[r],
             Cell::Logic(g) => self.signals[r].apply(&self.signals[g.side], g.mode),
+            Cell::Torch(r) => self.signals[r].torch(),
             Cell::Boost(r) => self.signals[r].boost(),
             Cell::Dual(..) | Cell::Buffer(..) | Cell::Merge(..) => {
                 unreachable!("only used to join branches")
@@ -348,6 +354,9 @@ impl<const W: usize> Search<'_, W> {
             return;
         }
         let vars: &[Id] = if W == 8 { &[A, B, C] } else { &[A, B] };
+        if self.torches && count == 0 {
+            self.try_cell(Cell::Torch(ZERO), count, left, sinks);
+        }
         for &input in vars {
             self.try_cell(Cell::Read(input), count, left, sinks);
         }
@@ -357,6 +366,9 @@ impl<const W: usize> Search<'_, W> {
             &[]
         };
         for side in wire_sides.iter().copied().chain(INPUTS..INPUTS + count) {
+            if self.torches {
+                self.try_cell(Cell::Torch(side), count, left, sinks);
+            }
             if side != C {
                 // C is already 0 or 15 so boost(C) == C.
                 self.try_cell(Cell::Boost(side), count, left, sinks);
@@ -511,6 +523,7 @@ fn search_width<const W: usize>(
         placer: Placer::for_limits(targets, constraints),
         branches: None,
         max_depth: depth,
+        torches: constraints.torches && constraints.height.is_some(),
         input_mode: inputs,
     };
     let has_binary = targets
@@ -626,8 +639,8 @@ impl std::fmt::Display for Design {
         };
         writeln!(
             f,
-            "{} devices, depth {}, est. {:.3} mean / {} peak game ticks, {w} x {l} floor, {} occupied",
-            self.devices,
+            "{}, depth {}, est. {:.3} mean / {} peak game ticks, {w} x {l} floor, {} occupied",
+            crate::plan::device_count(self.devices),
             self.depth,
             self.timing.mean(),
             self.timing.worst,
@@ -646,6 +659,7 @@ impl std::fmt::Display for Design {
             write!(f, "  {} = ", name(INPUTS + i))?;
             match cell {
                 Cell::Read(r) => writeln!(f, "read({})", name(r))?,
+                Cell::Torch(r) => writeln!(f, "torch({})", name(r))?,
                 Cell::Boost(r) => writeln!(f, "repeat({})", name(r))?,
                 Cell::Buffer(r, loss) => writeln!(f, "buffer({} - {loss} via dust)", name(r))?,
                 Cell::Merge(a, b) => writeln!(f, "max({}, {}) via dust", name(a), name(b))?,
@@ -699,7 +713,7 @@ impl std::fmt::Display for Design {
         }
         write!(
             f,
-            "C compare, S subtract, R repeater, ## stone, .. dust, O output"
+            "C compare, S subtract, R repeater, T standing torch, TS top slab, ## stone, .. dust, O output"
         )
     }
 }
@@ -708,6 +722,42 @@ impl std::fmt::Display for Design {
 mod tests {
     use super::*;
     use crate::{layout::Block, search::table, settled::check, specs::builtin};
+
+    #[test]
+    fn spatial_torch_distinguishes_zero_from_every_powered_strength() {
+        let limits = Constraints {
+            height: Some(4),
+            inputs: InputMode::Wire,
+            budget: 1,
+            torches: true,
+            ..Default::default()
+        };
+        let zero = [table(|a, _| if a == 0 { 15 } else { 0 }).to_vec()];
+        assert!(
+            search(
+                &zero,
+                Constraints {
+                    torches: false,
+                    ..limits
+                }
+            )
+            .is_err()
+        );
+        let d = search(&zero, limits).unwrap();
+        assert_eq!(d.cells, [Cell::Torch(A)]);
+        assert_eq!((d.layout.devices(), d.depth, d.timing.worst), (1, 1, 2));
+        let constant = search(&[vec![15; 256]], limits).unwrap();
+        assert_eq!(constant.cells, [Cell::Torch(ZERO)]);
+        let p = constant
+            .layout
+            .0
+            .iter()
+            .find(|&&(_, b)| b == Block::Torch)
+            .unwrap()
+            .0;
+        assert_eq!(constant.layout.at(p.below()), Some(Block::TopSlab));
+        assert_eq!(constant.timing.worst, 0);
+    }
 
     #[test]
     fn dust_can_replace_logic_or_turn_around_a_corner() {

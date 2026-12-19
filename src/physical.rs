@@ -1,4 +1,4 @@
-//! Compile local Java redstone rules into passive paths and horizontal diodes.
+//! Compile local Java redstone rules into passive paths and timed devices.
 //! Geometry is resolved once, outside the bit-parallel simulation loop.
 use crate::{
     circuit::{A, B, C, FULL, INPUTS, Mode},
@@ -38,7 +38,7 @@ impl Dust {
 struct Device {
     fanout: Vec<usize>,
     id: usize,
-    mode: Option<Mode>,
+    block: Block,
     rear: Vec<usize>,
     through: Option<usize>,
     side: Vec<usize>,
@@ -61,8 +61,11 @@ impl Device {
                 .unwrap_or_default()
         };
         let mut rear = read(&self.rear);
-        let Some(mode) = self.mode else {
-            return rear.boost();
+        let mode = match self.block {
+            Torch => return rear.torch(),
+            Repeater(_) => return rear.boost(),
+            Comparator(_, mode) => mode,
+            _ => unreachable!(),
         };
         if let Some(k) = self.through {
             // A container beyond stone overrides rear power below 15 only.
@@ -116,9 +119,13 @@ fn connections(grid: &Grid) -> Result<Vec<Links>, String> {
         if let InputWire(_) = b {
             links[i].strong.push(i);
         }
-        if let Comparator(d, _) | Repeater(d) = b
-            && let Some(j) = grid.id(p.step(d.opposite()))
-        {
+        // A standing torch strongly powers only the block above it.
+        let output = match b {
+            Comparator(d, _) | Repeater(d) => Some(p.step(d.opposite())),
+            Torch => Some(p.above()),
+            _ => None,
+        };
+        if let Some(j) = output.and_then(|q| grid.id(q)) {
             let target = grid.cells[j].1;
             if matches!(target, InputWire(_)) {
                 return Err("input block backfed by internal driver".into());
@@ -130,7 +137,9 @@ fn connections(grid: &Grid) -> Result<Vec<Links>, String> {
         if !b.dust() {
             continue;
         }
-        if let Some(j) = grid.id(p.below()) {
+        if let Some(j) = grid.id(p.below())
+            && grid.cells[j].1.conductive()
+        {
             links[j].weak.push(i);
         }
         for (d, arm) in DIRS.into_iter().zip(grid.arms(p)) {
@@ -152,7 +161,9 @@ fn connections(grid: &Grid) -> Result<Vec<Links>, String> {
         let mut add = |q, direction: Option<Dir>| {
             if let Some(j) = grid.id(q) {
                 let other = grid.cells[j].1;
-                if other == Source(FULL) || direction.is_some_and(|d| driver(other, d)) {
+                if matches!(other, Source(FULL) | Torch)
+                    || direction.is_some_and(|d| driver(other, d))
+                {
                     links[i].strong.push(j);
                 } else if other.conductive() {
                     let sources = links[j].strong.clone();
@@ -194,26 +205,40 @@ fn connections(grid: &Grid) -> Result<Vec<Links>, String> {
     Ok(links)
 }
 
-fn compile_device(
-    grid: &Grid,
-    links: &[Links],
-    id: usize,
-    p: Pos,
-    d: Dir,
-    mode: Option<Mode>,
-) -> Result<Device, String> {
+fn compile_device(grid: &Grid, links: &[Links], id: usize) -> Result<Device, String> {
+    let (p, block) = grid.cells[id];
     let mut device = Device {
         fanout: vec![],
         id,
-        mode,
+        block,
         rear: vec![],
         side: vec![],
         through: None,
     };
+    let (d, mode) = match block {
+        Torch => {
+            // Read support power, never its analog container contents.
+            let j = grid.id(p.below()).ok_or("missing torch support")?;
+            if grid.cells[j].1 == Source(FULL) {
+                device.rear.push(j);
+            } else {
+                device.rear.extend(&links[j].strong);
+                device.rear.extend(&links[j].weak);
+            }
+            return Ok(device);
+        }
+        Comparator(d, mode) => (d, Some(mode)),
+        Repeater(d) => (d, None),
+        _ => unreachable!(),
+    };
     let q = p.step(d);
     if let Some(j) = grid.id(q) {
         let b = grid.cells[j].1;
-        if b.dust() || driver(b, d) || b == Source(FULL) || (mode.is_some() && analog(b)) {
+        if b.dust()
+            || driver(b, d)
+            || matches!(b, Source(FULL) | Torch)
+            || (mode.is_some() && analog(b))
+        {
             device.rear.push(j);
         } else if b.conductive() {
             device.rear.extend(&links[j].strong);
@@ -254,12 +279,11 @@ impl Compiled {
         let mut dust = vec![];
         let mut seen = vec![usize::MAX; grid.cells.len()];
         let mut queue = VecDeque::new();
-        for (i, &(p, b)) in grid.cells.iter().enumerate() {
+        for (i, &(_, b)) in grid.cells.iter().enumerate() {
             match b {
-                Comparator(d, mode) => {
-                    devices.push(compile_device(&grid, &links, i, p, d, Some(mode))?)
+                Comparator(..) | Repeater(_) | Torch => {
+                    devices.push(compile_device(&grid, &links, i)?)
                 }
-                Repeater(d) => devices.push(compile_device(&grid, &links, i, p, d, None)?),
                 Wire | Pad => {
                     if b == Pad {
                         pads.push(i);
@@ -357,11 +381,10 @@ impl Compiled {
             for &j in group {
                 let dev = &devices[j];
                 let (p, b) = grid.cells[dev.id];
-                let (Comparator(d, _) | Repeater(d)) = b else {
-                    unreachable!()
+                let direct = |d: Dir| {
+                    let out = d.opposite();
+                    matches!(grid.at(p.step(out)), Some(Comparator(f, _) | Repeater(f)) if f != out)
                 };
-                let out = d.opposite();
-                let direct = matches!(grid.at(p.step(out)), Some(Comparator(f, _) | Repeater(f)) if f != out);
                 let input = dev.inputs().map(|i| input_order[i]).min().unwrap_or(INPUTS);
                 let mut push = |priority| {
                     events.push(Event {
@@ -371,14 +394,15 @@ impl Compiled {
                         level,
                     })
                 };
-                match (dev.mode, direct) {
-                    (None, true) => push(Priority::DirectRepeater),
-                    (None, false) => {
+                match b {
+                    Repeater(d) if direct(d) => push(Priority::DirectRepeater),
+                    Repeater(_) => {
                         push(Priority::FallingRepeater);
                         push(Priority::High);
                     }
-                    (Some(_), true) => push(Priority::High),
-                    (Some(_), false) => push(Priority::Normal),
+                    Comparator(d, _) if direct(d) => push(Priority::High),
+                    Comparator(..) | Torch => push(Priority::Normal),
+                    _ => unreachable!(),
                 }
             }
         }
@@ -477,10 +501,10 @@ impl Compiled {
                         *pending &= !fired;
                     }
                 }
-                // Comparators re-read at firing. A scheduled minimum-delay
+                // Comparators and torches re-read at firing. A scheduled minimum-delay
                 // repeater still emits a pulse if its rear has just fallen.
                 let mut new = d.eval(&vals);
-                if d.mode.is_none() {
+                if matches!(d.block, Repeater(_)) {
                     new = new.max(&Signal::constant(15).apply(&vals[d.id], Mode::Sub));
                 }
                 vals[d.id] = new.select(&vals[d.id], &mask);
@@ -502,7 +526,7 @@ impl Compiled {
 /// When `carry_handoff` is `Some((rep_local, cin_local))`, slice `s - 1`'s
 /// carry-out repeater at `rep_local + (s - 1) * delta` substitutes for slice `s`'s
 /// `InputWire(C)` at `cin_local + s * delta`. Every other link, dust arm, and
-/// diode port must match `single` identically with zero cross-slice coupling.
+/// device input must match `single` identically with zero cross-slice coupling.
 pub fn check_slice_isolation(
     single: &Grid,
     tiled: &Grid,
@@ -566,23 +590,15 @@ pub fn check_slice_isolation(
         if b.dust() && tiled.arms(p) != single.arms(p_local) {
             return Err("adjacent slice reshapes dust arms".into());
         }
-        let mode = match b {
-            Comparator(_, m) => Some(Some(m)),
-            Repeater(_) => Some(None),
-            _ => None,
-        };
-        if let Some(mode) = mode {
-            let (Comparator(d, _) | Repeater(d)) = b else {
-                unreachable!()
-            };
-            let s_dev = compile_device(single, &s_links, si, p_local, d, mode)?;
-            let t_dev = compile_device(tiled, &t_links, ti, p, d, mode)?;
+        if matches!(b, Comparator(..) | Repeater(_) | Torch) {
+            let s_dev = compile_device(single, &s_links, si)?;
+            let t_dev = compile_device(tiled, &t_links, ti)?;
             if map_sources(&t_dev.rear, slice)? != single_sources(&s_dev.rear)
                 || map_sources(&t_dev.side, slice)? != single_sources(&s_dev.side)
                 || map_sources(t_dev.through.as_slice(), slice)?
                     != single_sources(s_dev.through.as_slice())
             {
-                return Err("cross-slice diode input".into());
+                return Err("cross-slice device input".into());
             }
         }
     }

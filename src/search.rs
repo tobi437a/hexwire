@@ -115,6 +115,11 @@ impl<const W: usize> Signal<W> {
     }
 
     #[inline]
+    pub(crate) fn torch(&self) -> Self {
+        Self([self.boost().0[0].map(|word| !word); 4])
+    }
+
+    #[inline]
     pub(crate) fn diff_mask(&self, other: &Self) -> [u64; W] {
         std::array::from_fn(|w| {
             (0..4).fold(0u64, |acc, bit| acc | (self.0[bit][w] ^ other.0[bit][w]))

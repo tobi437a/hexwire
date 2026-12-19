@@ -31,6 +31,7 @@ impl Node {
             Self::Passive(b) => b,
             Self::Fork(_) => Conductor(d),
             Self::Device(Cell::Read(_) | Cell::Buffer(..)) => Comparator(d, Mode::Compare),
+            Self::Device(Cell::Torch(_)) => Torch,
             Self::Device(Cell::Boost(_)) => Repeater(d),
             Self::Device(Cell::Logic(g) | Cell::Dual(g, _)) => Comparator(d, g.mode),
             Self::Device(Cell::Merge(..)) => unreachable!("merges become passive wire/pad nodes"),
@@ -274,7 +275,10 @@ impl Graph {
             let (r, s, t) = c.inputs();
             for (id, port) in [(Some(r), Port::Rear), (s, Port::Side), (t, Port::Side)] {
                 let Some(id) = id else { continue };
-                let mut from = if id < INPUTS {
+                let mut from = if c == Cell::Torch(crate::circuit::ZERO) {
+                    // An insulated floor keeps this source lit.
+                    graph.add(TopSlab)
+                } else if id < INPUTS {
                     graph.source(id, mode, barrel_c)
                 } else {
                     taps[id - INPUTS]
