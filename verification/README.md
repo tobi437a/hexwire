@@ -10,7 +10,7 @@ The runner uses JDK 25 and Python 3.11+ with a temporary world under `target/` a
 - **Half adder reference (`8 × 9`, 11 cmp, 1 rep, 7.172/10):** Reconstruction of [mrcgamer and Cferliga's two-branch method](https://www.reddit.com/r/redstone/comments/rvzxjy/) and [dust-subtracted masking](https://www.reddit.com/r/redstone/comments/1ubth9x/very_small_hex_half_adder/), using three barrels per input and end portal frames for strength 15.
 - **Outside benchmark:** [Stackable carry-in adders](https://www.reddit.com/r/redstone/comments/1ll9jpi/) and the [LRA 16-digit carry-cancel adder](https://mattbatwings.github.io/lra/archives/ADD012-Hexadecimal-Carry-Cancel-Adder-hex-cca-16nibbles/) target multi-digit 3D/tiled buses.
 
-Original player builds may differ from our reconstructions. All 78 benchmark configurations passed both **512 standard** and **2,016 stress** trials with zero final errors. [Output glitches and five paired comparisons](../docs/glitches.md) cover changes before settling.
+Original player builds may differ from our reconstructions. All 84 benchmark configurations passed both **512 standard** and **2,016 stress** trials with zero final errors. See [six selector builds and their timings](../docs/selectors.md) and [output glitches](../docs/glitches.md) for changes before settling.
 
 ## Standard results (512 trials, game ticks)
 | Build | Footprint | Cmp / Rep | Inputs | Mean | Peak | Stress mean |
@@ -87,7 +87,7 @@ Run `python verification/run.py --cca` and add `--stress` for 2,016 trials. This
 ## Reproduce
 [Export commands](exports.txt) list the fixture name, expected files and arguments after `hexwire`. Append `--nbt FILE` and, for `nbt+svg`, `--svg FILE`. [CLI tests](../tests/cli.rs) compare fresh plans and decompressed structures. The runner copies the structures from [examples](../examples/) or [fixtures](fixtures/), plus [earlier baselines](before/). GameTest requires every build in the selected suite.
 ```sh
-python verification/run.py            # 78 builds, 512 standard trials (add --stress for 2,016)
+python verification/run.py            # 84 builds, 512 standard trials (add --stress for 2,016)
 python verification/run.py --3d       # 20 mechanics probes (add --stress for 8,854,272 readings)
 python verification/run.py --check examples/sort.nbt examples/tables/min.hex examples/tables/max.hex
 ```

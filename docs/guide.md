@@ -20,6 +20,7 @@ Use stable Rust from the repository root. Start with `cargo run --release --lock
 | --- | --- |
 | Half adder with a carry output | `design wrap carry` |
 | Capped sum and the amount above 15 | `design sat-add excess` |
+| Switch between capped subtraction and addition | `design --table examples/tables/select_sat.hex --inputs wire --3d --max 4` |
 | Half subtractor with a borrow output | `design wrap-sub borrow` |
 | Full adder on a west-to-east bus | `design full-sum full-carry --3d --inputs wire --flow` |
 | Two stacked full adders with ripple carry | `design full-sum full-carry --inputs wire --tile y:4 --slices 2 --nbt ripple.nbt` |
@@ -28,6 +29,8 @@ Use stable Rust from the repository root. Start with `cargo run --release --lock
 | [Slab attenuator](../examples/slab_loss4.svg) | `design --table examples/tables/slab_loss4.hex --height 6 --size 3x1 --max 1` |
 
 For a custom output, write 16 rows of 16 hex digits. **A selects the row and B the column**, starting at zero. For example, [min.hex](../examples/tables/min.hex) has `0123333333333333` on the A = 3 row. For binary C, append a second table for C = 15 after the C = 0 table. Use `--table FILE` once per custom output, in pad order. Whitespace is ignored.
+
+For [two selectable operations](selectors.md), give both halves in one file and choose `--inputs wire`. C is the mode input. The first half runs at C = 0 and the second at C = 15. Use `--3d` for the larger composed examples. The solver checks the complete layout on all 512 states.
 
 ### Flags
 

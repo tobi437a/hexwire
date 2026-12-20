@@ -721,7 +721,7 @@ fn append_with_cse<const W: usize>(
     Some(map[base_len + src_cells.len() - 1])
 }
 
-fn merge_branches<const W: usize>(
+pub(crate) fn merge_branches<const W: usize>(
     c1: &[Cell],
     s1: &[Signal<W>],
     c2: &[Cell],

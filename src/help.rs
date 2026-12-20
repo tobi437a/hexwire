@@ -17,6 +17,8 @@ Each target names an output pad, in order. Use --table FILE for a custom pad.
               wrap-sub borrow generate propagate cancel
   A, B, C     full-sum full-carry full-diff full-borrow
   --table     256 hex digits (B changes fastest) or 512 (C=0 then C=15)
+              Use C as a mode switch with --inputs wire. For example,
+              design --table examples/tables/select_sat.hex --inputs wire --3d
 
 Build
   --nbt FILE          Save a Java structure

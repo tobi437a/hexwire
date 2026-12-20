@@ -382,6 +382,7 @@ pub struct Placer<'a> {
     pub seam_free_a: bool,
     pub same_edge_inputs: bool,
     pub same_edge_outputs: bool,
+    pub input_pitch: Option<u32>,
     pub perimeter_inputs: bool,
     pub barrel_c: bool,
     pub rank: RankMode,
@@ -403,6 +404,7 @@ impl<'a> Placer<'a> {
         placer.tile = limits.tile;
         placer.same_edge_inputs = limits.same_edge_inputs;
         placer.same_edge_outputs = limits.same_edge_outputs;
+        placer.input_pitch = limits.input_pitch;
         if let Some(height) = limits.height {
             placer.spatial = Some(spatial::Search::new(height, targets));
             placer.size = limits.size.unwrap_or(Footprint(48, 48));
@@ -433,6 +435,7 @@ impl<'a> Placer<'a> {
             seam_free_a: false,
             same_edge_inputs: false,
             same_edge_outputs: false,
+            input_pitch: None,
             perimeter_inputs: input_mode == InputMode::Wire,
             barrel_c: false,
             rank,
@@ -1164,6 +1167,18 @@ impl Routing<'_> {
                 first = first.rotate();
             }
             let (_, Pos(fw, _, fh)) = layout.bounds();
+            if let Some(pitch) = best.input_pitch {
+                let mut z = layout
+                    .0
+                    .iter()
+                    .filter_map(|(p, b)| matches!(b, InputWire(_)).then_some(p.2));
+                if z.next()
+                    .zip(z.next())
+                    .is_none_or(|(a, b)| a.abs_diff(b) != pitch)
+                {
+                    return;
+                }
+            }
             if !best.fits(fw, fh) {
                 return;
             }

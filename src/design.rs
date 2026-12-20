@@ -10,6 +10,7 @@ use crate::{
 };
 
 mod delay;
+mod select;
 const SLOTS: usize = INPUTS + LIMIT;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -204,6 +205,7 @@ pub struct Constraints {
     pub tile: Option<crate::tile::TileSpec>,
     pub(crate) same_edge_inputs: bool,
     pub(crate) same_edge_outputs: bool,
+    pub(crate) input_pitch: Option<u32>,
     pub rank: RankMode,
 }
 
@@ -221,6 +223,7 @@ impl Default for Constraints {
             tile: None,
             same_edge_inputs: false,
             same_edge_outputs: false,
+            input_pitch: None,
             rank: RankMode::Latency,
         }
     }
@@ -235,6 +238,7 @@ struct Search<'a, const W: usize> {
     goals: Vec<Goal<W>>,
     placer: Placer<'a>,
     branches: Option<crate::stages::Branches<W>>,
+    select: Option<select::Parts<W>>,
     max_depth: usize,
     torches: bool,
     input_mode: InputMode,
@@ -243,6 +247,12 @@ struct Search<'a, const W: usize> {
 impl<const W: usize> Search<'_, W> {
     fn match_outputs(&mut self, count: usize, sinks: u32) {
         let cells = &self.cells[..count];
+        if let Some(parts) = &mut self.select {
+            if sinks.count_ones() == 1 {
+                parts.consider(cells, &self.signals[..INPUTS + count]);
+            }
+            return;
+        }
         if let Some(branches) = &mut self.branches {
             if sinks.count_ones() == 1 {
                 branches.consider(cells, &self.signals, &self.constants);
@@ -291,7 +301,7 @@ impl<const W: usize> Search<'_, W> {
         let next = (sinks & !used) | (1 << id);
         // A cell can retire at most two sinks and creates one. Each pad
         // can take at most two drivers.
-        let terminals = if self.branches.is_some() {
+        let terminals = if self.branches.is_some() || self.select.is_some() {
             1
         } else {
             2 * self.goals.len()
@@ -522,6 +532,7 @@ fn search_width<const W: usize>(
         goals: targets.iter().map(|t| Goal::new(t)).collect(),
         placer: Placer::for_limits(targets, constraints),
         branches: None,
+        select: None,
         max_depth: depth,
         torches: constraints.torches && constraints.height.is_some(),
         input_mode: inputs,
@@ -613,9 +624,21 @@ fn search_width<const W: usize>(
             }
         }
     }
+    if W == 8
+        && targets.len() == 1
+        && !has_binary
+        && inputs == InputMode::Wire
+        && budget >= 4
+        && let Some(winner) = search
+            .select_value(targets, constraints)
+            .or_else(|| crate::compose::compose_select(targets, constraints))
+        && let Some(done) = accept(winner)
+    {
+        return Ok(done);
+    }
     best.ok_or_else(|| {
         format!(
-            "no routable design found under these constraints (up to {} devices in the flat search, up to {budget} for staged designs with a binary output)",
+            "no routable design found under these constraints (up to {} devices in the flat search, up to {budget} for supported staged designs)",
             budget.min(flat_cap)
         )
     })

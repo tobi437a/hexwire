@@ -26,6 +26,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 mod binary;
 mod outputs;
 mod ports;
+mod select;
+pub(crate) use select::compose_select;
 mod stages;
 mod tiled;
 

@@ -554,6 +554,7 @@ pub(super) fn synthesize_stage1(dec: &Decomposition, limits: Constraints) -> Vec
         tile: None,
         same_edge_inputs: limits.flow,
         same_edge_outputs: false,
+        input_pitch: None,
         rank: limits.rank,
     };
     let push_uniq = |out: &mut Vec<(Design, bool)>, d: Design, inv: bool| {

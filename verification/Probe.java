@@ -128,6 +128,8 @@ public class Probe {
                 }
             }
             boolean tiled2 = !CCA && name.startsWith("tiled2_");
+            if (name.startsWith("select_") && (!wireDriven || a.size()!=1 || b.size()!=1 || c.size()!=1))
+                throw new AssertionError("Expected three single wire inputs on " + name);
             threeInput = !c.isEmpty() || (!tables.isEmpty() && tables.get(0).length() == 512)
                     || name.startsWith("full_") || name.contains("full_");
             boolean twoOutputs = name.endsWith("adder") || name.endsWith("subtractor") || name.endsWith("split_add")
@@ -236,6 +238,11 @@ public class Probe {
             int x1 = slice1A(x, y, row), y1 = slice1B(x, y, row);
             String function = name.startsWith("low_") ? name.substring(4) : name;
             boolean ok = switch (function.startsWith("auto_") ? function.substring(5) : function) {
+                case "select_mux" -> first == (cin==0 ? x : y);
+                case "select_abs" -> first == (cin==0 ? Math.max(0,x-y) : Math.abs(x-y));
+                case "select_min" -> first == (cin==0 ? Math.min(x,y) : Math.max(x,y));
+                case "select_sat", "select_sat_free" -> first == (cin==0 ? Math.max(0,x-y) : Math.min(15,x+y));
+                case "select_wrap" -> first == Math.floorMod(cin==0 ? x+y : x-y,16);
                 case "min", "old_min", "v1_min", "wire_min" -> first == Math.min(x,y);
                 case "max", "old_max", "stack_max" -> first == Math.max(x,y);
                 case "abs", "old_abs", "v1_abs", "stack_abs", "wire_abs" -> first == Math.abs(x-y);
@@ -563,6 +570,7 @@ public class Probe {
                 world.setChunkForced(cx,11,true);
                 world.setChunkForced(cx,12,true);
                 world.setChunkForced(cx,13,true);
+                if (cx<=10) world.setChunkForced(cx,14,true);
                 if (cx<=11) world.setChunkForced(cx,15,true);
                 if (cx<=13) { world.setChunkForced(cx,17,true); world.setChunkForced(cx,18,true); }
                 if (cx<=15) { world.setChunkForced(cx,19,true); world.setChunkForced(cx,20,true); }
@@ -631,7 +639,8 @@ public class Probe {
                 {68,276}, {92,276}, {116,276}, {140,276}, {164,276},
                 {68,308}, {88,308}, {108,308}, {128,308}, {152,308}, {176,308}, {200,308}, {224,308},
                 {68,180}, {88,180}, {108,180}, {128,180}, {148,180}, {168,180},
-                {190,180}, {214,180}, {238,180}, {184,276}, {208,276}, {208,160}, {224,160}
+                {190,180}, {214,180}, {238,180}, {184,276}, {208,276}, {208,160}, {224,160},
+                {68,225}, {88,225}, {108,225}, {128,225}, {148,225}, {168,225}
             };
             String[] extraIds = {
                 "full_adder", "full_subtractor", "full_carry", "full_borrow",
@@ -645,7 +654,8 @@ public class Probe {
                 "tiled2_carry", "tiled2_abs", "tiled2_full_adder", "tiled2_full_subtractor",
                 "auto_wire_min", "auto_wire_sort", "auto_wire_carry", "auto_wire_sat_add", "auto_sat_add", "auto_full_carry",
                 "low_adder", "low_full_adder", "low_stack_full_adder", "low_stack_full_subtractor", "low_carry",
-                "v1_fast_adder", "v1_low_carry"
+                "v1_fast_adder", "v1_low_carry",
+                "select_mux", "select_abs", "select_min", "select_sat", "select_wrap", "select_sat_free"
             };
             for (int idx = 0; idx < extraIds.length; idx++) {
                 Build build = new Build(extraIds[idx]);
@@ -702,6 +712,7 @@ public class Probe {
                 compare("tiled4_full_adder","cca4");
             }
             if (errors==0 && !CCA) {
+                compare("select_sat","select_sat_free");
                 for (String id : List.of("wire_min","wire_sort","wire_carry","wire_sat_add","sat_add","full_carry"))
                     compare(id,"auto_"+id);
                 for (String name : List.of("reference","old_sat_add","v2_sat_add")) compare(name,"sat_add");

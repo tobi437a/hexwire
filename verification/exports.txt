@@ -29,6 +29,12 @@ max                        nbt      design max
 min                        nbt      design --2d min
 overflow                   nbt      design --2d carry --table examples/tables/over16.hex
 sat_add                    nbt      design --2d sat-add
+select_abs                 nbt+svg  design --table examples/tables/select_abs.hex --inputs wire --flow --3d
+select_min                 nbt+svg  design --table examples/tables/select_min.hex --inputs wire --flow --3d
+select_mux                 nbt+svg  design --table examples/tables/select_mux.hex --inputs wire --flow --3d
+select_sat                 nbt+svg  design --table examples/tables/select_sat.hex --inputs wire --flow --3d
+select_sat_free            nbt+svg  design --table examples/tables/select_sat.hex --inputs wire --3d --max 4
+select_wrap                nbt+svg  design --table examples/tables/select_wrap.hex --inputs wire --flow --3d
 shallow_subtractor         nbt+svg  design --2d wrap-sub borrow
 shallow_subtractor         nbt+svg  design --2d wrap-sub borrow --depth 4
 slab_loss4                 nbt+svg  design --table examples/tables/slab_loss4.hex --height 6 --size 3x1 --max 1

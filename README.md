@@ -10,6 +10,7 @@ Hexwire turns analog redstone logic into build plans and loadable Minecraft Java
 | --- | --- | --- | ---: |
 | [Sorter](examples/sort.nbt) | Outputs the smaller and larger inputs | [5 × 4 floor](examples/sort.svg) | 3.918 / 6 |
 | [Half adder](examples/spatial_adder.nbt) | Adds two hex digits and outputs the carry | [6 × 7 floor](examples/spatial_adder.svg) | 6.945 / 10 |
+| [Selectable arithmetic](verification/fixtures/select_sat_free.nbt) | C = 0 subtracts, C = 15 adds, clamped to 0–15 | [4 × 4 floor](verification/fixtures/select_sat_free.svg) | 2.660 / 6 |
 | [Torch comparison](examples/torch_le.nbt) | Outputs 15 when A ≤ B, otherwise 0 | [3 × 2 floor](examples/torch_le.svg) | 2.039 / 4 |
 | [Slab attenuator](examples/slab_loss4.nbt) | Reduces A by four, stopping at zero | [3 × 1 floor](examples/slab_loss4.svg) | 1.727 / 2 |
 | [Four-digit adder](examples/cca4.nbt) | Adds two 16-bit numbers with carry-in | [16 × 7 floor](examples/cca4.svg) | 17.023 / 18 |
@@ -29,6 +30,8 @@ cargo run --release --locked -- design --help
 ```
 
 Choose [one or two outputs](docs/guide.md#built-in-targets) or supply [hex tables](examples/tables/). Add `--inputs wire --flow` for west-to-east connections. The report lists the pads, estimated game ticks and any simulated glitches.
+
+Use a third input to [switch between two operations](docs/selectors.md). Hexwire can infer shared logic from a single 512-row table, including a wrapping adder/subtractor.
 
 ## Measured in Minecraft
 
