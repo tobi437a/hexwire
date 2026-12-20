@@ -12,6 +12,8 @@ use crate::{
 };
 use std::collections::VecDeque;
 
+pub(crate) mod rewrite;
+
 struct Dust {
     id: usize,
     // At most one path per driver, with the smallest number of dust hops.

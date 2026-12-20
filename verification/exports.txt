@@ -1,4 +1,6 @@
 alu_mix                    nbt      design alu-mix --3d --inputs wire --flow
+alu_mix_opt                nbt      design alu-mix --3d --inputs wire --flow --optimize
+alu_mix_low                nbt      design alu-mix --3d --inputs wire --flow --optimize --glitch-free
 alu_small                  nbt+svg  design alu4 --inputs wire --3d --max 5
 alu_low                    nbt+svg  design alu4 --inputs wire --3d --glitch-free --max 8
 alu_bus                    nbt+svg  design --table examples/tables/alu_bus.hex --inputs wire --3d --max 2

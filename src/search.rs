@@ -1,5 +1,8 @@
 use crate::circuit::{A, B, C, Circuit, D, FULL, Gate, INPUTS, Mode, ONE, ZERO};
 
+pub mod beam;
+pub mod sat;
+
 pub const LIMIT: usize = 6;
 const SLOTS: usize = INPUTS + LIMIT;
 pub type Spec = [u8; 256];
@@ -232,10 +235,7 @@ pub fn synthesize(spec: &Spec, max_gates: usize) -> (Option<Circuit>, Stats) {
         best_depth: usize::MAX,
         stats: Stats::default(),
     };
-    s.signals[A] = Signal::pack(&table(|a, _| a));
-    s.signals[B] = Signal::pack(&table(|_, b| b));
-    s.signals[FULL] = Signal::constant(15);
-    s.signals[ONE] = Signal::constant(1);
+    s.signals[..INPUTS].copy_from_slice(&crate::settled::inputs_for::<4>());
     if let Some(id) = s.signals[..INPUTS].iter().position(|x| *x == s.target) {
         return (
             Some(Circuit {

@@ -77,6 +77,66 @@ fn reads_custom_table() {
     );
 }
 
+#[test]
+fn logical_search_distinguishes_proof_from_a_beam_miss() {
+    let sat = cli()
+        .args(["solve", "sat-add", "--sat", "--max", "2"])
+        .output()
+        .unwrap();
+    assert!(!sat.status.success());
+    assert!(String::from_utf8_lossy(&sat.stdout).contains("SAT lower bound: 3"));
+    let miss = cli()
+        .args(["solve", "min", "--beam", "--max", "1"])
+        .output()
+        .unwrap();
+    assert!(!miss.status.success());
+    assert!(String::from_utf8_lossy(&miss.stderr).contains("no lower bound"));
+    for mode in ["--sat", "--beam"] {
+        let out = cli().args(["solve", "sat-add", mode]).output().unwrap();
+        assert!(out.status.success());
+        assert!(String::from_utf8_lossy(&out.stdout).contains("Verified all 256"));
+    }
+}
+
+#[test]
+fn pareto_selection_exports_the_requested_row() {
+    let file = std::env::temp_dir().join(format!("hexwire-front-{}.nbt", std::process::id()));
+    for (row, n) in [("1", 4), ("2", 5)] {
+        let out = cli()
+            .args([
+                "design", "carry", "--2d", "--pareto", "--pick", row, "--nbt",
+            ])
+            .arg(&file)
+            .output()
+            .unwrap();
+        let report = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && report.contains("fewest glitches"),
+            "{report}"
+        );
+        assert!(report.contains(&format!("{n} devices, depth")), "{report}");
+        let data = unpack(&fs::read(&file).unwrap());
+        fs::remove_file(&file).unwrap();
+        let reference = if row == "1" { "carry" } else { "fast_carry" };
+        assert_eq!(
+            data,
+            unpack(&fs::read(format!("verification/fixtures/{reference}.nbt")).unwrap())
+        );
+    }
+    for args in [
+        &["design", "carry", "--pick", "1"][..],
+        &["design", "carry", "--2d", "--pareto", "--pick", "99"],
+        &["design", "carry", "--tile", "z:3", "--optimize"],
+        &["solve", "min", "--sat", "--beam"],
+        &["solve", "min", "--beam", "--max", "13"],
+    ] {
+        assert!(
+            !cli().args(args).output().unwrap().status.success(),
+            "{args:?}"
+        );
+    }
+}
+
 fn unpack(bytes: &[u8]) -> Vec<u8> {
     let mut result = Vec::new();
     GzDecoder::new(bytes).read_to_end(&mut result).unwrap();

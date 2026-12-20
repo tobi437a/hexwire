@@ -5,3 +5,4 @@ edition = "2024"
 
 [dependencies]
 flate2 = "1.1.11"
+varisat = "0.2.2"

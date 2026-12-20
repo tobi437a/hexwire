@@ -72,10 +72,6 @@ impl Timing {
     }
 }
 
-pub fn wire(b: Block) -> bool {
-    b.dust()
-}
-
 pub fn driver(b: Block, d: Dir) -> bool {
     matches!(b, Comparator(f, _) | Repeater(f) if f == d)
 }
@@ -285,14 +281,7 @@ fn time_network_batch<const W: usize>(
     settle_dust(&mut cur);
 
     // Compute topological level of each cell for same-tick priority-cascade order.
-    let mut cell_lvl = vec![0usize; INPUTS + cells.len()];
-    for (i, &cell) in cells.iter().enumerate() {
-        let (r, s, t) = cell.inputs();
-        let m = cell_lvl[r]
-            .max(s.map_or(0, |x| cell_lvl[x]))
-            .max(t.map_or(0, |x| cell_lvl[x]));
-        cell_lvl[INPUTS + i] = if cell.is_device() { m + 1 } else { m };
-    }
+    let cell_lvl = crate::stages::levels(cells);
     let eval_cell = |cell: Cell, vals: &[Signal<8>]| -> Signal<8> { cell.eval(vals, &const8) };
 
     let mut wrong = Vec::with_capacity(depth + 1);

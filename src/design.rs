@@ -25,6 +25,7 @@ pub enum RankMode {
     #[default]
     Latency,
     Compact,
+    Floor,
     Fast,
     GlitchFree,
 }
@@ -49,6 +50,7 @@ impl RankMode {
         let rest = match self {
             Self::Latency | Self::GlitchFree => [d, w, t, a, b, c],
             Self::Compact => [d, a, w, t, b, c],
+            Self::Floor => [a, d, w, t, b, c],
             Self::Fast => [w, t, d, a, b, c],
         };
         let glitches = if self == Self::GlitchFree {
@@ -212,6 +214,7 @@ impl<const W: usize> Goal<W> {
     }
 }
 
+#[derive(Clone)]
 pub struct Design {
     pub layout: Layout,
     pub depth: usize,
@@ -510,7 +513,7 @@ pub fn search(targets: &[Vec<u8>], constraints: Constraints) -> Result<Design, S
 pub const DEFAULT_HEIGHT: i32 = 4;
 
 impl Design {
-    fn physical_score(&self, rank: RankMode) -> Score {
+    pub(crate) fn physical_score(&self, rank: RankMode) -> Score {
         let grid = crate::grid::Grid::new(&self.layout).expect("verified layout");
         let Pos(w, h, l) = grid.size;
         crate::fabric::spatial::score(rank, self.devices, self.timing, w * l, h, grid.cells.len())

@@ -278,62 +278,83 @@ pub(super) fn route<const W: usize>(targets: &[Vec<u8>], limits: Constraints) ->
         else {
             continue;
         };
-        // Low bits request readers for A and B. The next two bits
-        // allow a separate reader on each branch of the same input.
-        for readers in [0, 1, 2, 3, 5, 10, 7, 11, 15] {
-            if limits.inputs == InputMode::Barrel && readers & 3 != 3 {
-                continue;
+        variants(&lib.cells, &roots, limits, &mut options);
+    }
+    place(options, targets, limits)
+}
+
+pub(super) fn route_circuit(
+    c: &crate::circuit::Circuit,
+    targets: &[Vec<u8>],
+    limits: Constraints,
+) -> Option<Design> {
+    let cells: Vec<_> = c.gates.iter().copied().map(Cell::Logic).collect();
+    let mut options = vec![];
+    variants(&cells, &c.outputs, limits, &mut options);
+    place(options, targets, limits)
+}
+
+type OptionNet = (usize, Vec<Cell>, Vec<Output>);
+
+fn variants(cells: &[Cell], roots: &[Id], limits: Constraints, options: &mut Vec<OptionNet>) {
+    // Low bits request readers for A and B. The next two bits
+    // allow a separate reader on each branch of the same input.
+    for readers in [0, 1, 2, 3, 5, 10, 7, 11, 15] {
+        if limits.inputs == InputMode::Barrel && readers & 3 != 3 {
+            continue;
+        }
+        let mut net = Net {
+            lib: cells,
+            cells: vec![],
+            map: HashMap::new(),
+            readers,
+        };
+        let mut pads = vec![];
+        for &root in roots {
+            let mut driver = net.emit(root);
+            if driver < INPUTS {
+                let c = match driver {
+                    ZERO => Cell::Level(0),
+                    x => Cell::Read(x),
+                };
+                driver = INPUTS + net.cells.len();
+                net.cells.push(c);
             }
-            let mut net = Net {
-                lib: &lib.cells,
-                cells: vec![],
-                map: HashMap::new(),
-                readers,
-            };
-            let mut pads = vec![];
-            for &root in &roots {
-                let mut driver = net.emit(root);
-                if driver < INPUTS {
-                    let c = match driver {
-                        ZERO => Cell::Level(0),
-                        x => Cell::Read(x),
-                    };
-                    driver = INPUTS + net.cells.len();
-                    net.cells.push(c);
-                }
-                pads.push(Output {
-                    driver,
-                    merge: None,
-                    loss: 0,
-                });
-            }
-            let cells = net.cells;
-            let n = cells.iter().filter(|c| c.is_device()).count();
-            if cells.len() > MAX_DEVICES || n > limits.budget || depth(&cells) > limits.depth {
-                continue;
-            }
-            if cells.iter().any(|c| matches!(c, Cell::Loss(..))) && n < limits.budget {
-                let buffered: Vec<_> = cells
-                    .iter()
-                    .map(|&c| {
-                        if let Cell::Loss(r, n) = c {
-                            Cell::Buffer(r, n)
-                        } else {
-                            c
-                        }
-                    })
-                    .collect();
-                let count = buffered.iter().filter(|c| c.is_device()).count();
-                if count <= limits.budget && depth(&buffered) <= limits.depth {
-                    options.push((count, buffered, pads.clone()));
-                }
-            }
-            let item = (n, cells, pads);
-            if !options.contains(&item) {
-                options.push(item);
+            pads.push(Output {
+                driver,
+                merge: None,
+                loss: 0,
+            });
+        }
+        let cells = net.cells;
+        let n = cells.iter().filter(|c| c.is_device()).count();
+        if cells.len() > MAX_DEVICES || n > limits.budget || depth(&cells) > limits.depth {
+            continue;
+        }
+        if cells.iter().any(|c| matches!(c, Cell::Loss(..))) && n < limits.budget {
+            let buffered: Vec<_> = cells
+                .iter()
+                .map(|&c| {
+                    if let Cell::Loss(r, n) = c {
+                        Cell::Buffer(r, n)
+                    } else {
+                        c
+                    }
+                })
+                .collect();
+            let count = buffered.iter().filter(|c| c.is_device()).count();
+            if count <= limits.budget && depth(&buffered) <= limits.depth {
+                options.push((count, buffered, pads.clone()));
             }
         }
+        let item = (n, cells, pads);
+        if !options.contains(&item) {
+            options.push(item);
+        }
     }
+}
+
+fn place(mut options: Vec<OptionNet>, targets: &[Vec<u8>], limits: Constraints) -> Option<Design> {
     options.sort_by_key(|v| v.0);
     let mut placer = Placer::for_limits(targets, limits);
     placer.fuel_per_offer = 120_000;

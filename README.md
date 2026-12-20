@@ -31,6 +31,8 @@ cargo run --release --locked -- design --help
 
 Choose [one or two outputs](docs/guide.md#built-in-targets) or supply [hex tables](examples/tables/). Add `--inputs wire --flow` for west-to-east connections. The report lists the pads, estimated game ticks and any simulated glitches.
 
+Try `design carry --2d --pareto` to [compare designs](docs/optimization.md). Add `--pick 2 --nbt carry.nbt` to save the second choice. Use `--optimize` to shrink a single build.
+
 Use a third input to [switch between two operations](docs/selectors.md), or two control bits for a [four-operation ALU](docs/alu.md). Run `cargo run --release --locked -- design alu4 --inputs wire --3d --glitch-free --nbt alu.nbt` for subtraction, clear, capped addition and pass B.
 
 ## From comparisons to lookup tables
@@ -40,6 +42,8 @@ Use a third input to [switch between two operations](docs/selectors.md), or two 
 Try `design within:2 --inputs wire --3d --torches` or `design alu-mix --inputs wire --3d` for capped addition, clamped subtraction, minimum and maximum. The [synthesis guide](docs/synthesis.md) covers custom tables and the automatic lookup fallback. It can build any pair of 256-row outputs with unrestricted ports and enough space. The 4 × 4-bit multiplier takes 6,002 devices and peaked at 228 game ticks.
 
 ## Measured in Minecraft
+
+The [mixed ALU](docs/alu.md#combining-arithmetic-and-comparisons) went from 158 devices to [102](verification/fixtures/alu_mix_opt.nbt) and from 60 to 46 peak game ticks. Glitch trials rose from 659 to 1,689 out of 4,352. The [124-device alternative](verification/fixtures/alu_mix_low.nbt) kept the 46-tick peak and reduced glitch trials to 551.
 
 On 4,352 transitions the [six-comparator ALU](verification/fixtures/alu_low.nbt) glitched on **120 trials** versus **941** for the [five-comparator version](verification/fixtures/alu_small.nbt). Both peaked at six game ticks. The extra comparator increased mean delay from 3.157 to 3.538 ticks. [Plans, wiring and results](docs/alu.md)
 

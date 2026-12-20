@@ -247,7 +247,7 @@ public class Probe {
                     case 2 -> Math.min(15,x+y);
                     default -> y;
                 };
-                case "alu_mix" -> first == switch (cin) {
+                case "alu_mix", "alu_mix_opt", "alu_mix_low" -> first == switch (cin) {
                     case 0 -> Math.min(15,x+y);
                     case 1 -> Math.max(0,x-y);
                     case 2 -> Math.min(x,y);
@@ -438,7 +438,9 @@ public class Probe {
 
     static final boolean ROM = Files.exists(Path.of("rom.txt"));
     static final boolean ALU = Files.exists(Path.of("alu.txt"));
-    static final List<String> ALUS = List.of("alu_small","alu_low","alu_bus","alu_arith","alu_arith_low","alu_mix");
+    static final List<String> ALUS = List.of("alu_small","alu_low","alu_bus","alu_arith","alu_arith_low","alu_mix","alu_mix_opt","alu_mix_low");
+    // The mixed ALUs span two chunks, as can the external drivers.
+    static int aluX(int index) { return 68 + 16 * (index + Math.max(0, index - 5)); }
     static final boolean CCA = Files.exists(Path.of("cca.txt"));
     static final int WINDOW = ROM ? 240 : CCA || ALU ? 72 : 36;
     // Independently check both glass ladders against the live repeater
@@ -605,10 +607,10 @@ public class Probe {
         if (time==-300 && ROM) {
             for (int cx=4;cx<=18;cx++) for (int cz=4;cz<=7;cz++) world.setChunkForced(cx,cz,true);
         } else if (time==-60 && ALU) {
-            for (int cx=4;cx<=5+ALUS.size();cx++) for (int cz=4;cz<=5;cz++) world.setChunkForced(cx,cz,true);
-            if (Files.exists(Path.of("custom.hex")))
-                for (int cx=5+ALUS.size();cx<=8+ALUS.size();cx++)
-                    for (int cz=4;cz<=7;cz++) world.setChunkForced(cx,cz,true);
+            boolean custom = Files.exists(Path.of("custom.hex"));
+            int end = aluX(ALUS.size()) + (custom ? 50 : -1);
+            for (int cx=4;cx<=end/16;cx++)
+                for (int cz=4;cz<=(custom ? 7 : 5);cz++) world.setChunkForced(cx,cz,true);
         } else if (time==-60 && CCA) {
             for (int cx=4;cx<=16;cx++) world.setChunkForced(cx,4,true);
         } else if (time==-60 && record) {
@@ -646,7 +648,7 @@ public class Probe {
             if (Files.exists(Path.of("custom.hex"))) names.add("custom");
             for (String id : names) {
                 Build build = new Build(id);
-                build.load(world,new BlockPos(68+16*builds.size()+(id.equals("custom") ? 16 : 0),64,67));
+                build.load(world,new BlockPos(aluX(builds.size()),64,67));
                 builds.add(build);
             }
         } else if (time==-40 && CCA) {
@@ -787,6 +789,9 @@ public class Probe {
             if (errors==0 && ALU) {
                 compare("alu_small","alu_low");
                 compare("alu_arith","alu_arith_low");
+                compare("alu_mix","alu_mix_opt");
+                compare("alu_mix","alu_mix_low");
+                compare("alu_mix_opt","alu_mix_low");
             } else if (errors==0 && !CCA && !ROM) {
                 compare("select_sat","select_sat_free");
                 for (String id : List.of("wire_min","wire_sort","wire_carry","wire_sat_add","sat_add","full_carry"))

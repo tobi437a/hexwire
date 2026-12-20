@@ -88,12 +88,12 @@ Run `python verification/run.py --cca` and add `--stress` for 2,016 trials. This
 ```sh
 python verification/run.py            # 89 builds, 512 standard trials (add --stress for 2,016)
 python verification/run.py --3d       # 20 mechanics probes (add --stress for 8,854,272 readings)
-python verification/run.py --alu      # six builds, 1,024 states (add --stress for 4,352 trials)
+python verification/run.py --alu      # eight builds, 1,024 states (add --stress for 4,352 trials)
 python verification/run.py --check examples/sort.nbt examples/tables/min.hex examples/tables/max.hex
 ```
 The general probe drives all builds in the same ticks and alternates drive order over 36-tick windows. It reads pads before each drive and every game tick. Each pad gets one allowed change if its endpoints differ. `extra_changes` counts all remaining changes and `glitch_trials` counts trials with any extras. Standard trials cover two shuffled passes for two inputs or all 512 `(A, B, C)` states. Stress adds boundary cases including `C` toggles. Two-slice tests use distinct inputs and carry/borrow-propagate pairs.
 
-The [ALU suite](../docs/alu.md) uses 72 ticks and checks independent mode formulas. A `--check` with one 1,024-digit table selects it automatically. Run `python verification/run.py --rom` for the [240-tick lookup tests](../docs/synthesis.md), also available with `--stress` or `--check FILE.nbt FIRST.hex [SECOND.hex]`. Run `python verification/coverage.py` for anonymous table synthesis without Minecraft.
+The [ALU suite](../docs/alu.md) uses 72 ticks and checks independent mode formulas. All eight passed both runs, including the [three mixed ALUs](../docs/alu.md#combining-arithmetic-and-comparisons) compared side by side. A `--check` with one 1,024-digit table selects it automatically. Run `python verification/run.py --rom` for the [240-tick lookup tests](../docs/synthesis.md), also available with `--stress` or `--check FILE.nbt FIRST.hex [SECOND.hex]`. Run `python verification/coverage.py` for anonymous table synthesis without Minecraft.
 ## 3D signal traces
 Run `cargo run --locked -- probes-3d target/probes` to inspect the probe structures without launching Minecraft. `--3d` exports [18 fixed and two synthesized builds](../src/probes.rs) into a temporary datapack. Vanilla Java 26.4.1 checks positions, dust arms and dry top slabs. Rust compares 122 dust, diode and torch signals every game tick. **0 discrepancies** in 2,248,704 standard and 8,854,272 stress readings (includes standard). The 36-tick drive interval does not test torch burnout.
 Three regression tests cover queued updates that survive a temporary input change (`pending_compare`), equal-priority scheduling order (`queue_order`) and two branches from one powered stone (`dust_fork`). Absolute coordinates can still change dust update order. Test critical circuits where you plan to use them.

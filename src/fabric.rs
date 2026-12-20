@@ -5,7 +5,7 @@ use crate::{
     circuit::{A, B, C, D, FULL, INPUTS, Mode},
     design::{Cell, Constraints, Design, InputMode, Output, RankMode, Score},
     layout::{Block, Dir, Footprint, Layout, Pos},
-    settled::{Timing, driver, rank_layout, wire},
+    settled::{Timing, driver, rank_layout},
     tile::{TileAxis, TileSpec, check_unchained},
 };
 use Block::*;
@@ -652,7 +652,7 @@ impl Routing<'_> {
                     Some(r) == shared_owner
                         || !self.at(r).is_some_and(|u| {
                             driver(u, d)
-                                || wire(u)
+                                || u.dust()
                                 || matches!(u, Solid | Conductor(_) | InputWire(_))
                         })
                 });
@@ -664,7 +664,7 @@ impl Routing<'_> {
         if let Comparator(d, _) | Repeater(d) = b {
             let out = p.step(d.opposite());
             if matches!(self.at(out), Some(InputWire(_)))
-                || (self.at(out).is_some_and(wire)
+                || (self.at(out).is_some_and(Block::dust)
                     && DIRS
                         .iter()
                         .any(|&d2| matches!(self.at(out.step(d2)), Some(InputWire(_)))))
@@ -675,7 +675,7 @@ impl Routing<'_> {
         if matches!(b, Conductor(_))
             && DIRS.iter().any(|&d| {
                 let q = p.step(d);
-                self.at(q).is_some_and(wire)
+                self.at(q).is_some_and(Block::dust)
                     && DIRS
                         .iter()
                         .any(|&d2| matches!(self.at(q.step(d2)), Some(InputWire(_))))
@@ -689,13 +689,13 @@ impl Routing<'_> {
                 self.at(q).is_some_and(|v| {
                     driver(v, d)
                         || v == Pad
-                        || (wire(v)
+                        || (v.dust()
                             && DIRS.iter().any(|&d2| {
                                 let r = q.step(d2);
                                 r != p
                                     && self.at(r).is_some_and(|u| {
                                         driver(u, d2)
-                                            || wire(u)
+                                            || u.dust()
                                             || matches!(u, Conductor(_) | InputWire(_))
                                     })
                             }))
@@ -704,7 +704,7 @@ impl Routing<'_> {
         {
             return false;
         }
-        if (wire(b) || b == Solid)
+        if (b.dust() || b == Solid)
             && DIRS.iter().any(|&d| {
                 let q = p.step(d);
                 let Some(v) = self.at(q) else {
@@ -720,18 +720,18 @@ impl Routing<'_> {
                         r != q
                             && self.at(r).is_some_and(|u| {
                                 driver(u, d2)
-                                    || wire(u)
+                                    || u.dust()
                                     || matches!(u, Solid | Conductor(_) | InputWire(_))
                             })
                     });
                 }
-                if wire(v) && wire(b) {
+                if v.dust() && b.dust() {
                     return !self.graph.links.iter().any(|&(a, c)| {
                         (node == Some(a) && self.poses[c].is_some_and(|(x, _)| x == q))
                             || (node == Some(c) && self.poses[a].is_some_and(|(x, _)| x == q))
                     });
                 }
-                wire(v) || (wire(b) && v == Solid)
+                v.dust() || (b.dust() && v == Solid)
             })
         {
             return false;
@@ -1045,7 +1045,7 @@ impl Routing<'_> {
             let taps = dir
                 .sides()
                 .into_iter()
-                .filter(|&d| self.at(p.step(d)).is_some_and(|b| wire(b) || driver(b, d)))
+                .filter(|&d| self.at(p.step(d)).is_some_and(|b| b.dust() || driver(b, d)))
                 .count();
             let expected = match cell {
                 Cell::Dual(..) => 2,
@@ -1098,7 +1098,7 @@ impl Routing<'_> {
                         let r = q.step(f);
                         r != p
                             && self.at(r).is_some_and(|b| {
-                                wire(b) || matches!(b, Solid | Conductor(_) | InputWire(_))
+                                b.dust() || matches!(b, Solid | Conductor(_) | InputWire(_))
                             })
                     })
                 {

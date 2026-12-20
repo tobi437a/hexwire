@@ -473,7 +473,7 @@ fn offer_sorted<const N: usize>(
     candidates.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
     for (cells, pads, d, devs, timing) in candidates {
         // Early stop once no remaining candidate can beat the best found score.
-        if placer.spatial.is_some() || rank == RankMode::GlitchFree {
+        if placer.spatial.is_some() || matches!(rank, RankMode::GlitchFree | RankMode::Floor) {
             // Logical timing orders the candidates. Only device count is a
             // safe early stop here, since physical diode priority can differ.
             if rank.devices_first() && placer.best.as_ref().is_some_and(|b| devs > b.devices) {
@@ -817,6 +817,10 @@ fn combine_merged<const W: usize>(
 }
 
 pub fn depth(cells: &[Cell]) -> usize {
+    *levels(cells).iter().max().unwrap()
+}
+
+pub(crate) fn levels(cells: &[Cell]) -> [usize; INPUTS + MAX_DEVICES + 4] {
     let mut d = [0usize; INPUTS + MAX_DEVICES + 4];
     for (i, c) in cells.iter().enumerate() {
         let (r, s, t) = c.inputs();
@@ -829,7 +833,7 @@ pub fn depth(cells: &[Cell]) -> usize {
             .unwrap();
         d[INPUTS + i] = if c.is_device() { 1 + max_in } else { max_in };
     }
-    *d.iter().max().unwrap()
+    d
 }
 
 // The two searches number their devices independently. Share identical signals

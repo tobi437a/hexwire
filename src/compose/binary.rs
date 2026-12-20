@@ -448,7 +448,7 @@ pub(super) fn route_c_bus_goal(
                 for s in drv_dir.sides() {
                     if grid
                         .at(cmp.step(s))
-                        .is_some_and(|b| wire(b) || driver(b, s))
+                        .is_some_and(|b| b.dust() || driver(b, s))
                     {
                         return None;
                     }

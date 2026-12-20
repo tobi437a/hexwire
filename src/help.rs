@@ -39,6 +39,10 @@ Build
 Search first tries compact layouts, normally up to four blocks high.
 Expanded builds can reach 48 layers and thousands of devices.
   --rom               Direct lookup for 256-row targets, without --flow
+  --optimize          Try wider logic and shrink connected sections in place
+  --pareto            Compare verified trade-offs, including optimized layouts
+  --pick N            Select a numbered --pareto row for display and export
+                      Optimization and Pareto search require untiled builds
   --2d | --3d         Run only one search
   --height H          Use spatial search with 2..48 layers including supports
   --max N, --depth N  Limit device count or longest chain (positive integers)
@@ -57,9 +61,11 @@ pub const CCA_HELP: &str = "hexwire cca [--slices 1..4] [--svg FILE] [--nbt FILE
 Build a carry-cancel adder with wire inputs. Each slice adds one hex digit.
 The default is four digits (16 bits). The lowest digit goes at the bottom.";
 
-pub const SOLVE_HELP: &str = "hexwire solve TARGET [--max N]
+pub const SOLVE_HELP: &str = "hexwire solve TARGET [--max N] [--sat | --beam]
 Use a two-input target from design --help or --table FILE (256 hex digits).
-Search 0..6 logical comparators (default limit 4).
+Enumerate 0..6 logical comparators (default limit 4).
+  --sat   Prove the minimum count or rule out counts through the bound (0..6)
+  --beam  Heuristic search with a larger bound (0..12), no minimality proof
 Use design for physical builds, timing and SVG plans.";
 
 pub const PROBE_HELP: &str = "hexwire probes-3d DIR [--check|--stress]";

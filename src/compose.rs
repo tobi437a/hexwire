@@ -17,7 +17,7 @@ use crate::{
         Footprint, Layout, Pos,
     },
     search::{Signal, table3},
-    settled::{driver, rank_layout, time_network, wire},
+    settled::{driver, rank_layout, time_network},
     stages::depth,
     tile::{TileAxis, TileSpec, check_chained},
 };
@@ -247,7 +247,7 @@ fn join(
     if let Some((pos, dir, _)) = coupler
         && dir.sides().into_iter().any(|side| {
             let p = pos.step(side);
-            p != value && grid.at(p).is_some_and(|b| wire(b) || driver(b, side))
+            p != value && grid.at(p).is_some_and(|b| b.dust() || driver(b, side))
         })
     {
         return None;

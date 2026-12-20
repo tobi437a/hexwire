@@ -85,8 +85,7 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let mut verbose = false;
     let mut slices = 1usize;
     let mut explicit_height = None;
-    let mut planar_only = false;
-    let mut rom = false;
+    let mut options = synthesis::optimize::Options::default();
     let mut max = None;
     let mut depth = None;
     let mut limits = Constraints::default();
@@ -106,9 +105,19 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
                     limits.depth = n.min(stages::MAX_DEVICES);
                 }
             }
-            "--rom" => rom = true,
+            "--rom" => options.rom = true,
+            "--optimize" => options.optimize = true,
+            "--pareto" => options.pareto = true,
+            "--pick" => {
+                options.pick = Some(
+                    args.next()
+                        .and_then(|n| n.parse().ok())
+                        .filter(|&n| n > 0)
+                        .ok_or("expected a positive --pick row")?,
+                )
+            }
             "--torches" => limits.torches = true,
-            "--2d" => planar_only = true,
+            "--2d" => options.planar = true,
             "--3d" => {
                 limits.height.get_or_insert(design::DEFAULT_HEIGHT);
             }
@@ -196,10 +205,10 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
         }
         limits.height = Some(limits.height.map_or(spec.pitch, |h| h.min(spec.pitch)));
     }
-    if planar_only && limits.height.is_some() {
+    if options.planar && limits.height.is_some() {
         return Err("cannot combine --2d with --3d, --height or --tile y:P".into());
     }
-    if planar_only && limits.torches {
+    if options.planar && limits.torches {
         return Err("--torches requires spatial search, remove --2d".into());
     }
     if targets.len() > 1 && targets.iter().any(|t| t.len() == 1024) {
@@ -222,21 +231,10 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let expanded = Constraints {
         budget: max.unwrap_or(usize::MAX),
         depth: depth.unwrap_or(usize::MAX),
-        height: (!planar_only).then_some(explicit_height.unwrap_or(48)),
+        height: (!options.planar).then_some(explicit_height.unwrap_or(48)),
         ..limits
     };
-    let d = if rom {
-        synthesis::lookup(&targets, expanded)?
-    } else {
-        let compact = if planar_only || limits.height.is_some() {
-            design::search(&targets, limits)
-        } else {
-            design::search_auto(&targets, limits)
-        };
-        compact.or_else(|err| {
-            synthesis::fallback(&targets, limits, expanded).map_err(|why| format!("{err}. {why}"))
-        })?
-    };
+    let d = options.build(&targets, limits, expanded)?;
     let rows = targets[0].len();
     if rows == 1024 {
         println!("Select mode 0, 1, 2 or 3 with C (low bit) and D (high bit), each 0 or 15.");
@@ -267,7 +265,7 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
             "Standing torches output 15 at zero input. Burnout from rapid switching is not simulated."
         );
     }
-    if limits.rank == RankMode::GlitchFree {
+    if limits.rank == RankMode::GlitchFree || options.optimize || options.pareto {
         println!(
             "Glitch counts use the worse of two simulated update orders. Latency uses the normal order."
         );
@@ -365,25 +363,50 @@ fn run_solve(mut args: impl Iterator<Item = String>) -> Result<(), String> {
         None => return Err(SOLVE_HELP.into()),
     };
     let mut max = 4;
+    let mut sat = false;
+    let mut beam = false;
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--max" => {
                 max = args
                     .next()
                     .and_then(|s| s.parse().ok())
-                    .filter(|&n| n <= LIMIT)
-                    .ok_or("expected --max 0..6")?
+                    .ok_or("expected a nonnegative --max")?
             }
-            "--nbt" => return Err("use design for physical exports".into()),
+            "--sat" => sat = true,
+            "--beam" => beam = true,
             _ => return Err(format!("unknown solve option {flag}")),
         }
     }
-    let (solution, stats) = synthesize(&target, max);
-    println!(
-        "{} gate trials, {} duplicate signals pruned",
-        stats.candidates, stats.duplicates
-    );
-    let circuit = solution.ok_or_else(|| format!("no solution with at most {max} comparators"))?;
+    if sat && beam {
+        return Err("choose --sat or --beam".into());
+    }
+    let limit = if beam { search::beam::MAX } else { LIMIT };
+    if max > limit {
+        return Err(format!("expected --max 0..{limit}"));
+    }
+    let solution = if beam {
+        search::beam::solve(&target, max)
+    } else if sat {
+        let found = search::sat::solve(&target, max)?;
+        let bound = found.as_ref().map_or(max + 1, |c| c.gates.len());
+        println!("SAT lower bound: {bound} logical comparators (lossless edges, free fan-out).");
+        found
+    } else {
+        let (solution, stats) = synthesize(&target, max);
+        println!(
+            "{} gate trials, {} duplicate signals pruned",
+            stats.candidates, stats.duplicates
+        );
+        solution
+    };
+    let circuit = solution.ok_or_else(|| {
+        if beam {
+            format!("beam search found no circuit within --max {max}, no lower bound established")
+        } else {
+            format!("no solution with at most {max} comparators")
+        }
+    })?;
     specs::verify(&circuit, &[target])?;
     println!("{circuit}\nVerified all 256 input pairs.");
     Ok(())

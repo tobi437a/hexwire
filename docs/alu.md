@@ -47,7 +47,15 @@ The solver accepts one 1,024-row wire target without tiling. It tries the shared
 
 `design alu-mix --inputs wire --3d --flow` selects capped A+B, clamped A−B, minimum or maximum in that order. The [stacked selector](../src/synthesis/modes.rs) searches for a common input pitch and shares A, B, C and D across four planes. Two side inputs on each final subtractor silence that plane whenever either mode bit disagrees. The surviving value rises to the east pad. Each plane has its own arithmetic circuit. The [17 × 11 × 23 build](../verification/fixtures/alu_mix.nbt) uses 126 comparators and 32 repeaters.
 
-Rust verifies all 24 permutations of these four planes. Vanilla tests the order above. Across 1,024 standard trials it settled in 47.648 mean / 60 peak game ticks and glitched on 554 trials. On 4,352 stress trials it took 38.962 / 60 and glitched on 659. The simulator counted one fewer standard glitch trial.
+Rust verifies all 24 permutations of these four planes. Vanilla tests the order above. The [optimizer](optimization.md) replaces groups of diodes along the signal paths with dust, stone and shorter diode chains. All three builds use the same ports and dimensions.
+
+| Add to the command above | Comparators + repeaters | Standard mean / peak | Stress mean / peak | Glitch trials, standard / stress | Extra changes, stress |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Original](../verification/fixtures/alu_mix.nbt) | 126 + 32 | 47.648 / 60 | 38.962 / 60 | 554 / 659 | 727 |
+| [`--optimize`](../verification/fixtures/alu_mix_opt.nbt) | 85 + 17 | 38.877 / 46 | 29.394 / 46 | 638 / 1,689 | 2,623 |
+| [`--optimize --glitch-free`](../verification/fixtures/alu_mix_low.nbt) | 104 + 20 | 39.605 / 46 | 33.281 / 46 | 551 / 551 | 586 |
+
+All three passed every trial. The 102-device version made 37 replacements and settled sooner than the original on 3,911 stress trials, tied on 326 and took longer on 115. The 124-device version made 34 replacements, won 3,912 and tied 440 with no losses. It glitched less often than the original, though it still needs settling time. Simulated glitch counts can differ from vanilla. For example, the 102-device build estimated 655 standard glitch trials across two update orders and measured 638 at the test position.
 
 ## Vanilla Java 26.4.1 results
 
@@ -63,7 +71,7 @@ Each pair ran side by side in 72-game-tick windows, alternating which build was 
 
 All five had **zero final errors**. Delaying D settled sooner on 655 stress trials, tied on 2,183 and took longer on 1,514. Delaying C in the arithmetic build was faster on 86, tied on 2,433 and slower on 1,833. The timings are game ticks after subtracting two ticks for the external comparator. Dimensions include supports.
 
-The probe samples the pad every game tick for 36 ticks. Delay is the first tick from which the result stays correct. A [glitch](glitches.md) is any change beyond the one needed if the starting and final values differ. **Wait for the result to settle.** The peaks and glitch counts describe these traces and positions only.
+The probe samples the pad every game tick for 72 ticks. Delay is the first tick from which the result stays correct. A [glitch](glitches.md) is any change beyond the one needed if the starting and final values differ. **Wait for the result to settle.** The peaks and glitch counts describe these traces and positions only.
 
 Reproduce the [exports](../verification/exports.txt) and run the [headless tests](../verification/README.md#reproduce) with a local Java Edition installation.
 

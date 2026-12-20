@@ -1,5 +1,6 @@
 mod dag;
 mod modes;
+pub mod optimize;
 mod rom;
 use crate::{
     design::{Constraints, Design, RankMode},

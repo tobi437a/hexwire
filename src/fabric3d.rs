@@ -26,6 +26,9 @@ pub(crate) fn score(
 ) -> Score {
     let a = area as u32;
     let volume = (area * height) as u32;
+    if rank == RankMode::Floor {
+        return rank.score(t, devices, [a, volume, blocks as u32]);
+    }
     if rank == RankMode::Compact {
         return (
             Default::default(),

@@ -62,9 +62,9 @@ fn analog_hops(
         for d in DIRS {
             let q = front.step(d);
             if q != cmp
-                && grid.at(q).is_some_and(|b| {
-                    wire(b) || driver(b, d) || matches!(b, Comparator(..) | Repeater(_))
-                })
+                && grid
+                    .at(q)
+                    .is_some_and(|b| b.dust() || matches!(b, Comparator(..) | Repeater(_)))
             {
                 return;
             }
@@ -79,7 +79,7 @@ fn analog_hops(
     };
     let powered_side = |cmp: Pos, d: Dir| {
         grid.at(cmp.step(d))
-            .is_some_and(|b| wire(b) || driver(b, d))
+            .is_some_and(|b| b.dust() || driver(b, d))
     };
     if invert {
         for side in DIRS {
@@ -300,7 +300,7 @@ pub(super) fn attach_flag_or_pad(
                 let q = pad.step(dir);
                 (q == rep
                     || !grid.at(q).is_some_and(|b| {
-                        wire(b)
+                        b.dust()
                             || driver(b, dir)
                             || matches!(b, Solid | Conductor(_) | InputWire(_))
                     }))
@@ -364,7 +364,7 @@ pub(super) fn align_input_to_west(
             && West
                 .sides()
                 .into_iter()
-                .all(|s| !grid.at(p.step(s)).is_some_and(|b| wire(b) || driver(b, s)))
+                .all(|s| !grid.at(p.step(s)).is_some_and(|b| b.dust() || driver(b, s)))
     };
     if dist == 2 {
         let cmp = Pos(west_x + 1, y, z);
@@ -384,9 +384,9 @@ pub(super) fn align_input_to_west(
                 let q = mid.step(d);
                 q != cmp1
                     && q != cmp2
-                    && grid.at(q).is_some_and(|b| {
-                        wire(b) || driver(b, d) || matches!(b, Comparator(..) | Repeater(_))
-                    })
+                    && grid
+                        .at(q)
+                        .is_some_and(|b| b.dust() || matches!(b, Comparator(..) | Repeater(_)))
             })
         {
             return None;
