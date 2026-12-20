@@ -47,20 +47,6 @@ fn exports_label_pads_and_keep_the_text_plan_on_request() {
 }
 
 #[test]
-fn standalone_models_still_report_logical_costs() {
-    for (name, count) in [("adder", 10), ("split-add", 4)] {
-        let out = cli().arg(name).output().unwrap();
-        assert!(out.status.success());
-        let report = String::from_utf8(out.stdout).unwrap();
-        assert!(
-            report.contains(&format!("{count} logical comparators")),
-            "{report}"
-        );
-        assert!(report.contains("Verified all 256 input pairs"));
-    }
-}
-
-#[test]
 fn rejects_invalid_budgets_and_unsolved_targets() {
     for budget in ["-1", "7", "NaN", "1"] {
         let out = cli()
@@ -143,34 +129,6 @@ fn exported_structures_match_examples_and_fixtures() {
 }
 
 #[test]
-fn legacy_solver_still_reproduces_the_comparison_builds() {
-    for (name, fixture) in [
-        ("sat-add", "v2_sat_add"),
-        ("min", "min"),
-        ("max", "max"),
-        ("abs", "abs"),
-        ("carry", "carry"),
-    ] {
-        let path =
-            std::env::temp_dir().join(format!("hexwire-old-{name}-{}.nbt", std::process::id()));
-        let out = cli()
-            .args(["solve", name, "--max", "5", "--nbt"])
-            .arg(&path)
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        let data = fs::read(&path).unwrap();
-        fs::remove_file(path).unwrap();
-        let old = fs::read(format!("verification/before/{fixture}.nbt")).unwrap();
-        assert_eq!(unpack(&data), unpack(&old));
-    }
-}
-
-#[test]
 fn glitch_ranking_spends_a_device_only_when_allowed() {
     for (max, expected, warning) in [
         ("4", "37/512 transitions, 74 extra output changes", true),
@@ -239,9 +197,9 @@ fn design_rejects_bad_constraints_and_impossible_floors() {
         &["design", "min", "--svg", "same", "--nbt", "same"],
         &["design", "min", "--nbt", "one", "--nbt", "two"],
         &["design", "min", "max", "abs"],
-        &["design", "max", "--max", "25"],
+        &["design", "max", "--max", "0"],
         &["design", "max", "--depth", "0"],
-        &["design", "max", "--depth", "25"],
+        &["design", "min", "alu4", "--inputs", "wire"],
         &["design", "max", "--inputs", "invalid"],
         &["design", "max", "--fast", "--compact"],
         &["design", "max", "--fast", "--glitch-free"],
@@ -433,4 +391,40 @@ fn standalone_carry_flags_match_both_pad_orders() {
         );
         assert!(String::from_utf8_lossy(&out.stdout).contains("Verified all 256"));
     }
+}
+
+#[test]
+fn lookup_fallback_respects_limits_and_rejects_bad_bounds() {
+    for args in [
+        &["design", "within:16"][..],
+        &["design", "range:8:7"],
+        &["design", "range:0:16"],
+        &["design", "range:0"],
+        &["design", "xor", "--rom", "--size", "23x48"],
+        &["design", "xor", "--rom", "--height", "47"],
+        &["design", "xor", "--rom", "--depth", "113"],
+        &["design", "xor", "--rom", "--max", "3365"],
+        &["design", "xor", "--rom", "--2d"],
+        &["design", "xor", "--rom", "--flow"],
+        &["design", "xor", "--rom", "--tile", "z:12"],
+        &["design", "alu4", "--rom", "--inputs", "wire"],
+        &["solve", "min", "--nbt", "unused.nbt"],
+    ] {
+        assert!(
+            !cli().args(args).output().unwrap().status.success(),
+            "{args:?}"
+        );
+    }
+    let out = cli()
+        .args([
+            "design", "xor", "--3d", "--inputs", "wire", "--max", "3366", "--depth", "114",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("3366 devices"));
 }

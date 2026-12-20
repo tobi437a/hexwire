@@ -102,7 +102,7 @@ pub fn place_flags(targets: &[Vec<u8>], limits: Constraints) -> Option<Design> {
         ]);
     }
     board.0.extend([
-        (Pos(6, 0, 1), FullBarrel),
+        (Pos(6, 0, 1), Barrel(15)),
         (Pos(7, 0, 1), Comparator(West, Sub)),
         (Pos(8, 0, 1), Pad),
     ]);

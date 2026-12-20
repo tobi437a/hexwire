@@ -298,7 +298,7 @@ fn routes(g: &Graph, e: Edge, mut add: impl FnMut(Dir, Dir, Pos, [Option<(Pos, B
                 add(d, d, q.above(), [Some((q, TopSlab)), None]);
             }
         }
-        if matches!(src, Node::Passive(Source(_) | FullBarrel)) {
+        if matches!(src, Node::Passive(Source(_) | Barrel(_))) {
             add(d, d, q.step(d), [Some((q, Solid)), None]);
         }
         for f in [d, d.sides()[0], d.sides()[1]] {

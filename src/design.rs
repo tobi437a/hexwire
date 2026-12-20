@@ -62,6 +62,7 @@ impl RankMode {
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Cell {
+    Level(u8),
     Torch(Id),
     Read(Id),
     Logic(Gate),
@@ -70,16 +71,39 @@ pub enum Cell {
     Dual(Gate, Id),
     // A comparator isolates the end of a dust run from its consumers.
     Buffer(Id, u8),
+    // Unbuffered dust attenuation into a consumer.
+    Loss(Id, u8),
     // Passive dust junction combining two driven signals (0 devices, 0 ticks).
     Merge(Id, Id),
 }
 
 impl Cell {
+    pub fn eval<const W: usize>(
+        self,
+        vals: &[Signal<W>],
+        constants: &[Signal<W>; 16],
+    ) -> Signal<W> {
+        match self {
+            Self::Level(n) => constants[n as usize],
+            Self::Read(r) => vals[r],
+            Self::Torch(r) => vals[r].torch(),
+            Self::Boost(r) => vals[r].boost(),
+            Self::Loss(r, loss) | Self::Buffer(r, loss) => {
+                vals[r].apply(&constants[loss as usize], Mode::Sub)
+            }
+            Self::Logic(g) => vals[g.rear].apply(&vals[g.side], g.mode),
+            Self::Dual(g, o) => vals[g.rear].apply(&vals[g.side].max(&vals[o]), g.mode),
+            Self::Merge(a, b) => vals[a].max(&vals[b]),
+        }
+    }
+
     pub fn map_inputs(self, mut map: impl FnMut(Id) -> Id) -> Self {
         match self {
+            Self::Level(_) => self,
             Self::Torch(r) => Self::Torch(map(r)),
             Self::Read(r) => Self::Read(map(r)),
             Self::Boost(r) => Self::Boost(map(r)),
+            Self::Loss(r, loss) => Self::Loss(map(r), loss),
             Self::Buffer(r, loss) => Self::Buffer(map(r), loss),
             Self::Logic(g) => Self::Logic(Gate {
                 rear: map(g.rear),
@@ -99,12 +123,17 @@ impl Cell {
     }
 
     pub fn is_device(self) -> bool {
-        !matches!(self, Self::Merge(..))
+        !matches!(self, Self::Merge(..) | Self::Loss(..))
     }
 
     pub fn inputs(self) -> (Id, Option<Id>, Option<Id>) {
         match self {
-            Self::Read(r) | Self::Torch(r) | Self::Boost(r) | Self::Buffer(r, _) => (r, None, None),
+            Self::Level(_) => (ZERO, None, None),
+            Self::Read(r)
+            | Self::Torch(r)
+            | Self::Boost(r)
+            | Self::Buffer(r, _)
+            | Self::Loss(r, _) => (r, None, None),
             Self::Logic(g) => (g.rear, Some(g.side), None),
             Self::Dual(g, other) => (g.rear, Some(g.side), Some(other)),
             Self::Merge(a, b) => (a, Some(b), None),
@@ -314,7 +343,11 @@ impl<const W: usize> Search<'_, W> {
             Cell::Logic(g) => self.signals[r].apply(&self.signals[g.side], g.mode),
             Cell::Torch(r) => self.signals[r].torch(),
             Cell::Boost(r) => self.signals[r].boost(),
-            Cell::Dual(..) | Cell::Buffer(..) | Cell::Merge(..) => {
+            Cell::Level(_)
+            | Cell::Loss(..)
+            | Cell::Dual(..)
+            | Cell::Buffer(..)
+            | Cell::Merge(..) => {
                 unreachable!("only used to join branches")
             }
         };
@@ -709,9 +742,11 @@ impl std::fmt::Display for Design {
         for (i, &cell) in self.cells.iter().enumerate() {
             write!(f, "  {} = ", name(INPUTS + i))?;
             match cell {
+                Cell::Level(n) => writeln!(f, "read({n})")?,
                 Cell::Read(r) => writeln!(f, "read({})", name(r))?,
                 Cell::Torch(r) => writeln!(f, "torch({})", name(r))?,
                 Cell::Boost(r) => writeln!(f, "repeat({})", name(r))?,
+                Cell::Loss(r, loss) => writeln!(f, "{} - {loss} via dust", name(r))?,
                 Cell::Buffer(r, loss) => writeln!(f, "buffer({} - {loss} via dust)", name(r))?,
                 Cell::Merge(a, b) => writeln!(f, "max({}, {}) via dust", name(a), name(b))?,
                 Cell::Dual(g, other) => {

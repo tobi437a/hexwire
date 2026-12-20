@@ -20,6 +20,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--3d", dest="three_d", action="store_true",
                     help="Compare every signal and tick on the Rust-generated 3D probes")
 parser.add_argument("--alu", action="store_true", help="Check all four modes and compare control delays")
+parser.add_argument("--rom", action="store_true", help="Run the longer lookup-table trials")
 parser.add_argument("--cca", action="store_true", help="Compare multi-digit carry-cancel and ripple adders")
 parser.add_argument("--stress", action="store_true", help="Add stress transitions, including every mode change in the ALU suite")
 parser.add_argument("--check", type=Path, nargs="+", metavar="FILE",
@@ -27,6 +28,8 @@ parser.add_argument("--check", type=Path, nargs="+", metavar="FILE",
 parser.add_argument("--minecraft", type=Path, default=Path(os.environ.get("APPDATA", Path.home())) / ".minecraft")
 parser.add_argument("--jdk", type=Path, default=Path(shutil.which("javac") or "javac").resolve().parents[1])
 args = parser.parse_args()
+if args.rom and (args.cca or args.three_d or args.alu):
+    parser.error("--rom is a separate suite")
 if args.cca and (args.three_d or args.check or args.alu):
     parser.error("--cca is a separate suite")
 tables = []
@@ -42,6 +45,8 @@ if args.check:
         tables.append(table)
     if len(set(map(len, tables))) > 1:
         parser.error("output tables must have the same length")
+    if args.rom and len(tables[0]) != 256:
+        parser.error("--rom checks 256-row tables")
     args.alu = args.alu or len(tables[0]) == 1024
 if args.alu and (args.three_d or (tables and (len(tables) != 1 or len(tables[0]) != 1024))):
     parser.error("--alu requires a separate suite and a single 1024-row custom table if supplied")
@@ -70,13 +75,15 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
     else:
         # Several command lines can reproduce the same fixture.
         recipes = (ROOT / "verification/exports.txt").read_text(encoding="utf-8").splitlines()
+        if args.rom:
+            (work / "rom.txt").touch()
         if args.alu:
             (work / "alu.txt").touch()
         for name in sorted({line.split()[0] for line in recipes}):
-            if name.startswith("alu_") != args.alu:
+            if name.startswith("alu_") != args.alu or name.startswith("rom_") != args.rom:
                 continue
             shutil.copyfile(fixture(name + ".nbt"), data / "structure" / (name + ".nbt"))
-        if not args.alu:
+        if not args.alu and not args.rom:
             for path in (ROOT / "verification/before").glob("*.nbt"):
                 name = path.name if path.name.startswith("v") else "old_" + path.name
                 shutil.copyfile(path, data / "structure" / name)
@@ -89,7 +96,7 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
     # Keep the vanilla tick loop running. Only the probe's own assertions determine success.
     (data / "test_instance/clock.json").write_text(json.dumps({
         "type": "minecraft:function", "environment": "minecraft:default", "function": "minecraft:always_pass",
-        "max_ticks": 1, "setup_ticks": 160000 if args.alu else 150000 if args.cca else 75000, "structure": "minecraft:empty"
+        "max_ticks": 1, "setup_ticks": 500000 if args.rom else 320000 if args.alu else 150000 if args.cca else 75000, "structure": "minecraft:empty"
     }))
     (work / "classpath.args").write_text('-cp "' + ('.' + os.pathsep + cp).replace("\\", "/") + '"')
     subprocess.run([str(bin_dir / "javac"), "-proc:none", "@classpath.args", "-d", ".",
@@ -98,7 +105,7 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
         proc = subprocess.run([str(bin_dir / "java"), "-Xmx1G", "-XX:ActiveProcessorCount=2",
                                "-Djava.awt.headless=true", "@classpath.args", "Probe",
                                *(["--stress"] if args.stress else [])],
-                              cwd=work, stdout=log, stderr=subprocess.STDOUT, timeout=240)
+                              cwd=work, stdout=log, stderr=subprocess.STDOUT, timeout=1200 if args.rom else 240)
     lines = (target / "gametest.log").read_text(errors="replace").splitlines()
     for line in lines:
         if "HEXWIRE" in line:

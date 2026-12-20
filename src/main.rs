@@ -14,6 +14,7 @@ mod search;
 mod settled;
 mod specs;
 mod stages;
+mod synthesis;
 mod tile;
 
 use design::{Constraints, InputMode, RankMode};
@@ -85,21 +86,27 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let mut slices = 1usize;
     let mut explicit_height = None;
     let mut planar_only = false;
+    let mut rom = false;
+    let mut max = None;
+    let mut depth = None;
     let mut limits = Constraints::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--max" | "--depth" => {
                 let n = args
                     .next()
-                    .and_then(|v| v.parse().ok())
-                    .filter(|n| (1..=stages::MAX_DEVICES).contains(n))
-                    .ok_or_else(|| format!("expected {arg} 1..{}", stages::MAX_DEVICES))?;
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .filter(|&n| n > 0)
+                    .ok_or_else(|| format!("expected a positive integer for {arg}"))?;
                 if arg == "--max" {
-                    limits.budget = n;
+                    max = Some(n);
+                    limits.budget = n.min(stages::MAX_DEVICES);
                 } else {
-                    limits.depth = n;
+                    depth = Some(n);
+                    limits.depth = n.min(stages::MAX_DEVICES);
                 }
             }
+            "--rom" => rom = true,
             "--torches" => limits.torches = true,
             "--2d" => planar_only = true,
             "--3d" => {
@@ -195,6 +202,9 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     if planar_only && limits.torches {
         return Err("--torches requires spatial search, remove --2d".into());
     }
+    if targets.len() > 1 && targets.iter().any(|t| t.len() == 1024) {
+        return Err("four-mode design needs one 1024-row target".into());
+    }
     specs::align_tables(&mut targets);
     let flag = targets
         .iter()
@@ -209,19 +219,35 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     if limits.internal_flag && (targets.len() != 2 || flag.is_none()) {
         return Err("--internal-flag needs two targets including a binary output (0 or 15)".into());
     }
-    let d = if planar_only || limits.height.is_some() {
-        design::search(&targets, limits)?
+    let expanded = Constraints {
+        budget: max.unwrap_or(usize::MAX),
+        depth: depth.unwrap_or(usize::MAX),
+        height: (!planar_only).then_some(explicit_height.unwrap_or(48)),
+        ..limits
+    };
+    let d = if rom {
+        synthesis::lookup(&targets, expanded)?
     } else {
-        design::search_auto(&targets, limits)?
+        let compact = if planar_only || limits.height.is_some() {
+            design::search(&targets, limits)
+        } else {
+            design::search_auto(&targets, limits)
+        };
+        compact.or_else(|err| {
+            synthesis::fallback(&targets, limits, expanded).map_err(|why| format!("{err}. {why}"))
+        })?
     };
     let rows = targets[0].len();
     if rows == 1024 {
         println!("Select mode 0, 1, 2 or 3 with C (low bit) and D (high bit), each 0 or 15.");
         if names[0] == "alu4" {
             println!("Modes in order: clamped A-B, zero, capped A+B, B.");
+        } else if names[0] == "alu-mix" {
+            println!("Modes in order: capped A+B, clamped A-B, minimum, maximum.");
         }
     }
-    if verbose || (export.svg.is_none() && export.nbt.is_none()) {
+    if verbose || (d.devices <= stages::MAX_DEVICES && export.svg.is_none() && export.nbt.is_none())
+    {
         println!("{d:#}");
     } else {
         println!("{d}");
@@ -339,7 +365,6 @@ fn run_solve(mut args: impl Iterator<Item = String>) -> Result<(), String> {
         None => return Err(SOLVE_HELP.into()),
     };
     let mut max = 4;
-    let mut export = Exports::default();
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--max" => {
@@ -349,7 +374,7 @@ fn run_solve(mut args: impl Iterator<Item = String>) -> Result<(), String> {
                     .filter(|&n| n <= LIMIT)
                     .ok_or("expected --max 0..6")?
             }
-            "--nbt" => export.parse(&flag, &mut args)?,
+            "--nbt" => return Err("use design for physical exports".into()),
             _ => return Err(format!("unknown solve option {flag}")),
         }
     }
@@ -361,11 +386,6 @@ fn run_solve(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let circuit = solution.ok_or_else(|| format!("no solution with at most {max} comparators"))?;
     specs::verify(&circuit, &[target])?;
     println!("{circuit}\nVerified all 256 input pairs.");
-    if let Some(path) = export.nbt {
-        let board = layout::Layout::place(&circuit, circuit.outputs[0])?;
-        board.check(&target)?;
-        save(path, &board, InputMode::Barrel)?;
-    }
     Ok(())
 }
 
@@ -387,27 +407,11 @@ fn run() -> Result<(), String> {
             } else {
                 ["sat-add", "excess"]
             };
-            if help {
-                println!(
-                    "hexwire {command} prints the logical model. With options it runs design {}.",
-                    names.join(" ")
-                );
-                DESIGN_HELP
-            } else if args.peek().is_some() {
+            if !help {
                 return run_design(names.map(String::from).into_iter().chain(args));
-            } else {
-                let circuit = if command == "adder" {
-                    specs::adder()
-                } else {
-                    specs::split_add()
-                };
-                specs::verify(
-                    &circuit,
-                    &[specs::builtin(names[0])?, specs::builtin(names[1])?],
-                )?;
-                println!("{circuit}\nVerified all 256 input pairs.");
-                return Ok(());
             }
+            println!("hexwire {command} runs design {}.", names.join(" "));
+            DESIGN_HELP
         }
         "probes-3d" if !help => {
             let dir = args.next().ok_or(PROBE_HELP)?;

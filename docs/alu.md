@@ -43,9 +43,15 @@ The arithmetic table uses both operands in all four modes. The solver routes an 
 
 The solver accepts one 1,024-row wire target without tiling. It tries the shared core first, then pairs partial drivers if composition fails. Search and routing are bounded. Some tables will have no result, and a successful layout has no optimality guarantee.
 
+## Combining arithmetic and comparisons
+
+`design alu-mix --inputs wire --3d --flow` selects capped A+B, clamped A−B, minimum or maximum in that order. The [stacked selector](../src/synthesis/modes.rs) searches for a common input pitch and shares A, B, C and D across four planes. Two side inputs on each final subtractor silence that plane whenever either mode bit disagrees. The surviving value rises to the east pad. Each plane has its own arithmetic circuit. The [17 × 11 × 23 build](../verification/fixtures/alu_mix.nbt) uses 126 comparators and 32 repeaters.
+
+Rust verifies all 24 permutations of these four planes. Vanilla tests the order above. Across 1,024 standard trials it settled in 47.648 mean / 60 peak game ticks and glitched on 554 trials. On 4,352 stress trials it took 38.962 / 60 and glitched on 659. The simulator counted one fewer standard glitch trial.
+
 ## Vanilla Java 26.4.1 results
 
-Each pair ran side by side, alternating which build was driven first. Standard covers all 1,024 states once in shuffled order. Stress includes standard and visits all 12 directed mode changes at each fixed A,B pair, including simultaneous changes of both bits. Each pair gets a starting state and 12 transitions, bringing the total to 4,352 trials. These tests do not cover every simultaneous change of operands and controls.
+Each pair ran side by side in 72-game-tick windows, alternating which build was driven first. Standard covers all 1,024 states once in shuffled order. Stress includes standard and visits all 12 directed mode changes at each fixed A,B pair, including simultaneous changes of both bits. Each pair gets a starting state and 12 transitions, bringing the total to 4,352 trials. These tests do not cover every simultaneous change of operands and controls.
 
 | Structure | Plan, X × Y × Z | Comparators | Standard mean / peak | Stress mean / peak | Glitch trials, standard / stress | Extra changes, stress |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |

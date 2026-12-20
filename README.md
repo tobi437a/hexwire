@@ -33,6 +33,12 @@ Choose [one or two outputs](docs/guide.md#built-in-targets) or supply [hex table
 
 Use a third input to [switch between two operations](docs/selectors.md), or two control bits for a [four-operation ALU](docs/alu.md). Run `cargo run --release --locked -- design alu4 --inputs wire --3d --glitch-free --nbt alu.nbt` for subtraction, clear, capped addition and pass B.
 
+## From comparisons to lookup tables
+
+[Equality](verification/fixtures/equal.svg) uses four comparators and a torch. Add a second pad with `design abs eq --inputs wire --3d --torches` to read both the distance and the equality flag with the same five devices.
+
+Try `design within:2 --inputs wire --3d --torches` or `design alu-mix --inputs wire --3d` for capped addition, clamped subtraction, minimum and maximum. The [synthesis guide](docs/synthesis.md) covers custom tables and the automatic lookup fallback. It can build any pair of 256-row outputs with unrestricted ports and enough space. The 4 × 4-bit multiplier takes 6,002 devices and peaked at 228 game ticks.
+
 ## Measured in Minecraft
 
 On 4,352 transitions the [six-comparator ALU](verification/fixtures/alu_low.nbt) glitched on **120 trials** versus **941** for the [five-comparator version](verification/fixtures/alu_small.nbt). Both peaked at six game ticks. The extra comparator increased mean delay from 3.157 to 3.538 ticks. [Plans, wiring and results](docs/alu.md)

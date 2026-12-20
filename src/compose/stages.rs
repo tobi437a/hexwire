@@ -517,15 +517,7 @@ fn eval_matches(cells: &[Cell], pads: &[Output; 2], targets: &[Signal<8>]) -> bo
     let mut sigs = vec![Signal::<8>::default(); INPUTS + cells.len()];
     sigs[..INPUTS].copy_from_slice(&base);
     for (i, &c) in cells.iter().enumerate() {
-        sigs[INPUTS + i] = match c {
-            Cell::Read(r) => sigs[r],
-            Cell::Torch(r) => sigs[r].torch(),
-            Cell::Boost(r) => sigs[r].boost(),
-            Cell::Buffer(r, loss) => sigs[r].apply(&constants[loss as usize], Mode::Sub),
-            Cell::Logic(g) => sigs[g.rear].apply(&sigs[g.side], g.mode),
-            Cell::Dual(g, o) => sigs[g.rear].apply(&sigs[g.side].max(&sigs[o]), g.mode),
-            Cell::Merge(a, b) => sigs[a].max(&sigs[b]),
-        };
+        sigs[INPUTS + i] = c.eval(&sigs, &constants);
     }
     pads.iter().zip(targets).all(|(pad, tgt)| {
         let mut v = sigs[pad.driver];

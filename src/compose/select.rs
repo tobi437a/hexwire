@@ -94,7 +94,7 @@ fn invert_selector(layout: Layout, targets: &[Vec<u8>], limits: Constraints) -> 
                 if id == C {
                     board.0.extend([
                         (reader, Comparator(West, Mode::Sub)),
-                        (rear, FullBarrel),
+                        (rear, Barrel(15)),
                         (reader.step(side), Wire),
                         (rear.step(side), b),
                     ]);

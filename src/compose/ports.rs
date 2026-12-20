@@ -48,7 +48,7 @@ fn analog_hops(
         let mut emit = |end: Pos, through_stone: bool| {
             let mut blocks = vec![(cmp, Comparator(facing, mode))];
             if mode == Mode::Sub {
-                blocks.push((rear, FullBarrel));
+                blocks.push((rear, Barrel(15)));
             }
             if through_stone {
                 blocks.push((front, Conductor(facing)));
@@ -92,7 +92,7 @@ fn analog_hops(
             }
             for facing in side.sides() {
                 let rear = cmp.step(facing);
-                if !in_bounds(rear) || !can_place(&grid, rear, FullBarrel) {
+                if !in_bounds(rear) || !can_place(&grid, rear, Barrel(15)) {
                     continue;
                 }
                 // During routing, avoid changing an existing comparator's reading.
@@ -134,7 +134,7 @@ pub(super) fn attach_output_inverter(
 /// `Conductor` turns / vertical fanout), staying strictly inside
 /// `(min_x, max_x, min_z, max_z)` and `max_height`.
 /// When `invert` is true, exactly one of the hops is `sub(15, wire)` using a
-/// `FullBarrel` + `Comparator(Sub)`, combining inversion and routing without
+/// `Barrel(15)` + `Comparator(Sub)`, combining inversion and routing without
 /// spending an extra comparator.
 pub(super) fn route_analog_pad(
     board: &Layout,
@@ -407,7 +407,7 @@ fn input_positions(layout: &Layout) -> Vec<Pos> {
         .collect()
 }
 
-pub(super) fn ports_valid(layout: &Layout, flow: bool) -> bool {
+pub(crate) fn ports_valid(layout: &Layout, flow: bool) -> bool {
     let (Pos(fx, _, fz), Pos(fw, _, fh)) = layout.bounds();
     let on_perim = |Pos(x, _, z): Pos| x == fx || x == fx + fw - 1 || z == fz || z == fz + fh - 1;
     let pads = layout.pads();

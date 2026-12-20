@@ -249,15 +249,7 @@ pub(crate) fn time_network<const W: usize>(
     let mut settled = vec![Signal::<W>::default(); INPUTS + cells.len()];
     settled[..INPUTS].copy_from_slice(&base);
     for (i, &cell) in cells.iter().enumerate() {
-        settled[INPUTS + i] = match cell {
-            Cell::Read(r) => settled[r],
-            Cell::Torch(r) => settled[r].torch(),
-            Cell::Boost(r) => settled[r].boost(),
-            Cell::Buffer(r, loss) => settled[r].apply(&constants[loss as usize], Mode::Sub),
-            Cell::Logic(g) => settled[g.rear].apply(&settled[g.side], g.mode),
-            Cell::Dual(g, o) => settled[g.rear].apply(&settled[g.side].max(&settled[o]), g.mode),
-            Cell::Merge(a, b) => settled[a].max(&settled[b]),
-        };
+        settled[INPUTS + i] = cell.eval(&settled, &constants);
     }
 
     plans(W * 64).iter().fold(Timing::default(), |total, p| {
@@ -278,19 +270,19 @@ fn time_network_batch<const W: usize>(
     let mut cur = vec![Signal::<8>::default(); INPUTS + cells.len()];
     cur[..INPUTS].copy_from_slice(&p.inputs);
     for (i, &cell) in cells.iter().enumerate() {
-        if !matches!(cell, Cell::Merge(..)) {
+        if cell.is_device() {
             cur[INPUTS + i] = settled[INPUTS + i].permute::<8>(&p.prev);
         }
     }
-    // Re-evaluate passive merges instantaneously.
-    let settle_merges = |vals: &mut [Signal<8>]| {
+    // Re-evaluate passive connections instantaneously.
+    let settle_dust = |vals: &mut [Signal<8>]| {
         for (i, &cell) in cells.iter().enumerate() {
-            if let Cell::Merge(a, b) = cell {
-                vals[INPUTS + i] = vals[a].max(&vals[b]);
+            if !cell.is_device() {
+                vals[INPUTS + i] = cell.eval(vals, &const8);
             }
         }
     };
-    settle_merges(&mut cur);
+    settle_dust(&mut cur);
 
     // Compute topological level of each cell for same-tick priority-cascade order.
     let mut cell_lvl = vec![0usize; INPUTS + cells.len()];
@@ -301,17 +293,7 @@ fn time_network_batch<const W: usize>(
             .max(t.map_or(0, |x| cell_lvl[x]));
         cell_lvl[INPUTS + i] = if cell.is_device() { m + 1 } else { m };
     }
-    let eval_cell = |cell: Cell, vals: &[Signal<8>]| -> Signal<8> {
-        match cell {
-            Cell::Read(r) => vals[r],
-            Cell::Torch(r) => vals[r].torch(),
-            Cell::Boost(r) => vals[r].boost(),
-            Cell::Buffer(r, loss) => vals[r].apply(&const8[loss as usize], Mode::Sub),
-            Cell::Logic(g) => vals[g.rear].apply(&vals[g.side], g.mode),
-            Cell::Dual(g, o) => vals[g.rear].apply(&vals[g.side].max(&vals[o]), g.mode),
-            Cell::Merge(a, b) => vals[a].max(&vals[b]),
-        }
-    };
+    let eval_cell = |cell: Cell, vals: &[Signal<8>]| -> Signal<8> { cell.eval(vals, &const8) };
 
     let mut wrong = Vec::with_capacity(depth + 1);
     let mut traces: Vec<_> = targets
@@ -370,7 +352,7 @@ fn time_network_batch<const W: usize>(
                 }
             }
             if touched {
-                settle_merges(&mut cur);
+                settle_dust(&mut cur);
             }
         }
     }

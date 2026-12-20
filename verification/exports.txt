@@ -1,3 +1,4 @@
+alu_mix                    nbt      design alu-mix --3d --inputs wire --flow
 alu_small                  nbt+svg  design alu4 --inputs wire --3d --max 5
 alu_low                    nbt+svg  design alu4 --inputs wire --3d --glitch-free --max 8
 alu_bus                    nbt+svg  design --table examples/tables/alu_bus.hex --inputs wire --3d --max 2
@@ -79,3 +80,11 @@ wire_sat_add               nbt+svg  design --2d sat-add --inputs wire --flow
 wire_sort                  nbt      design --2d min max --inputs wire
 wire_split_add             nbt      design --2d sat-add excess --inputs wire
 wire_subtractor            nbt+svg  design wrap-sub borrow --3d --inputs wire --internal-flag --max 6
+rom_product                nbt      design mul-lo mul-hi --inputs wire --rom
+rom_xor                    nbt      design xor --rom
+equal                      nbt+svg  design eq --inputs wire --3d --torches
+unequal                    nbt      design ne --inputs wire --3d --torches
+within_two                 nbt+svg  design within:2 --inputs wire --3d --torches
+in_range                   nbt      design range:3:9 --inputs wire --3d --torches
+abs_equal                  nbt      design abs eq --inputs wire --3d --torches
+rom_remap                  nbt      design --table examples/tables/remap.hex --inputs wire

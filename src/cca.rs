@@ -84,7 +84,7 @@ fn differences(y: i32, board: &mut Layout, slice: &Slice, generate_y: i32, trans
     let buf = Comparator(West, Compare);
     let sub = Comparator(West, Sub);
     // Fan 15-A and B out onto two decks, computing both differences in parallel.
-    put(0, 0, 0, FullBarrel);
+    put(0, 0, 0, Barrel(15));
     put(0, 0, -1, InputWire(A));
     put(1, 0, -1, Wire);
     put(1, 0, 0, sub);
@@ -157,7 +157,7 @@ fn digit(y: i32, board: &mut Layout, slice: &Slice) {
     put(13, 0, 0, Comparator(West, slice.low));
     put(14, 0, 0, Solid);
     put(14, 1, 0, Wire);
-    put(13, 1, 1, FullBarrel);
+    put(13, 1, 1, Barrel(15));
     put(14, 1, 1, Comparator(West, slice.merge));
     put(15, 1, 1, Solid);
     put(15, 1, 2, Pad);

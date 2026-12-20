@@ -1,7 +1,7 @@
 use crate::circuit::{A, B, C, Circuit, D, FULL, Gate, INPUTS, Mode, ONE, ZERO};
 
 pub const LIMIT: usize = 6;
-const SLOTS: usize = INPUTS + 2 * LIMIT;
+const SLOTS: usize = INPUTS + LIMIT;
 pub type Spec = [u8; 256];
 
 pub fn table(f: impl Fn(u8, u8) -> u8) -> Spec {
@@ -15,7 +15,7 @@ pub fn table3(f: impl Fn(u8, u8, u8) -> u8) -> Vec<u8> {
 }
 
 // Four bit planes, each carrying W * 64 input combinations (256 for A/B, doubled per control).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Signal<const W: usize = 4>(pub [[u64; W]; 4]);
 
 impl<const W: usize> Default for Signal<W> {
@@ -162,7 +162,6 @@ pub struct Stats {
 }
 
 struct Search {
-    base: usize,
     target: Signal,
     signals: [Signal; SLOTS],
     gates: [Gate; LIMIT],
@@ -176,7 +175,7 @@ impl Search {
     // 'sinks' tracks gates not yet used by another gate. In a minimum DAG
     // every one of them must eventually feed the single output.
     fn visit(&mut self, n: usize, left: usize, sinks: u32) {
-        let next = self.base + n;
+        let next = INPUTS + n;
         for rear in 0..next {
             if rear == ZERO || matches!(rear, C | D) {
                 continue;
@@ -223,15 +222,8 @@ impl Search {
 }
 
 pub fn synthesize(spec: &Spec, max_gates: usize) -> (Option<Circuit>, Stats) {
-    extend(&Circuit::default(), spec, max_gates)
-}
-
-// Keep previously synthesized gates available as free taps for the next goal.
-pub fn extend(prefix: &Circuit, spec: &Spec, max_gates: usize) -> (Option<Circuit>, Stats) {
-    let base = INPUTS + prefix.gates.len();
-    assert!(max_gates <= LIMIT && base + max_gates <= SLOTS);
+    assert!(max_gates <= LIMIT);
     let mut s = Search {
-        base,
         target: Signal::pack(spec),
         signals: [Signal::default(); SLOTS],
         gates: [Gate::default(); LIMIT],
@@ -244,14 +236,10 @@ pub fn extend(prefix: &Circuit, spec: &Spec, max_gates: usize) -> (Option<Circui
     s.signals[B] = Signal::pack(&table(|_, b| b));
     s.signals[FULL] = Signal::constant(15);
     s.signals[ONE] = Signal::constant(1);
-    for (i, g) in prefix.gates.iter().enumerate() {
-        s.signals[INPUTS + i] = s.signals[g.rear].apply(&s.signals[g.side], g.mode);
-        s.depth[INPUTS + i] = 1 + s.depth[g.rear].max(s.depth[g.side]);
-    }
-    if let Some(id) = s.signals[..base].iter().position(|x| *x == s.target) {
+    if let Some(id) = s.signals[..INPUTS].iter().position(|x| *x == s.target) {
         return (
             Some(Circuit {
-                gates: prefix.gates.clone(),
+                gates: vec![],
                 outputs: vec![id],
             }),
             s.stats,
@@ -262,8 +250,8 @@ pub fn extend(prefix: &Circuit, spec: &Spec, max_gates: usize) -> (Option<Circui
         if s.best_depth != usize::MAX {
             return (
                 Some(Circuit {
-                    gates: [prefix.gates.as_slice(), &s.best[..count]].concat(),
-                    outputs: vec![base + count - 1],
+                    gates: s.best[..count].to_vec(),
+                    outputs: vec![INPUTS + count - 1],
                 }),
                 s.stats,
             );

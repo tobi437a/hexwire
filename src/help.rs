@@ -16,8 +16,12 @@ pub const DESIGN_HELP: &str = "hexwire design TARGET [TARGET] [options]
 Each target names an output pad, in order. Use --table FILE for a custom pad.
   A, B        min max abs sub cmp complement sat-add excess wrap carry
               wrap-sub borrow generate propagate cancel
+              eq ne within:N range:LOW:HIGH (inclusive on A, bounds 0..15)
+              mul-lo mul-hi div mod avg inc dec signed-min priority
+              and or xor shl shr bit set-bit
   A, B, C     full-sum full-carry full-diff full-borrow
   A, B, C, D  alu4 (clamped A-B, zero, capped A+B, B). Use --inputs wire.
+              alu-mix (capped A+B, clamped A-B, min, max). Use --inputs wire.
   --table     256 hex digits (B changes fastest) or 512 (C=0 then C=15)
               Use C as a mode switch with --inputs wire. For example,
               design --table examples/tables/select_sat.hex --inputs wire --3d
@@ -32,10 +36,12 @@ Build
   --flow              Place inputs on the west and outputs on the east
   --size WxL          Limit the floor, up to 48x48
 
-Search both planar and spatial layouts by default, up to four blocks high.
+Search first tries compact layouts, normally up to four blocks high.
+Expanded builds can reach 48 layers and thousands of devices.
+  --rom               Direct lookup for 256-row targets, without --flow
   --2d | --3d         Run only one search
   --height H          Use spatial search with 2..48 layers including supports
-  --max N, --depth N  Limit device count or longest chain (each 1..24)
+  --max N, --depth N  Limit device count or longest chain (positive integers)
   --torches           Allow standing torches in 3D. Burnout is not simulated.
   --internal-flag     Allow a staged binary output inside the footprint
   --tile z:P|y:P      Repeat side by side or vertically at pitch P with --flow
@@ -51,9 +57,9 @@ pub const CCA_HELP: &str = "hexwire cca [--slices 1..4] [--svg FILE] [--nbt FILE
 Build a carry-cancel adder with wire inputs. Each slice adds one hex digit.
 The default is four digits (16 bits). The lowest digit goes at the bottom.";
 
-pub const SOLVE_HELP: &str = "hexwire solve TARGET [--max N] [--nbt FILE]
+pub const SOLVE_HELP: &str = "hexwire solve TARGET [--max N]
 Use a two-input target from design --help or --table FILE (256 hex digits).
-Search 0..6 logical comparators (default limit 4). Routing can duplicate inputs.
-Use design for shared inputs, timing and SVG plans.";
+Search 0..6 logical comparators (default limit 4).
+Use design for physical builds, timing and SVG plans.";
 
 pub const PROBE_HELP: &str = "hexwire probes-3d DIR [--check|--stress]";

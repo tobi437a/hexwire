@@ -116,7 +116,7 @@ public class Probe {
                     if (floor.is(Blocks.CONCRETE.orange())) b.add(pos);
                     if (floor.is(Blocks.CONCRETE.lime())) c.add(pos);
                     if (floor.is(Blocks.SMOOTH_STONE)) {
-                        if (AbstractContainerMenu.getRedstoneSignalFromBlockEntity(world.getBlockEntity(pos)) != 15)
+                        if (!ROM && !name.equals("in_range") && !name.equals("custom") && AbstractContainerMenu.getRedstoneSignalFromBlockEntity(world.getBlockEntity(pos)) != 15)
                             throw new AssertionError("Missing full barrel at " + pos);
                         constants++;
                     }
@@ -135,7 +135,7 @@ public class Probe {
                 throw new AssertionError("Expected three single wire inputs on " + name);
             threeInput = !c.isEmpty() || (!tables.isEmpty() && tables.get(0).length() == 512)
                     || name.startsWith("full_") || name.contains("full_");
-            boolean twoOutputs = name.endsWith("adder") || name.endsWith("subtractor") || name.endsWith("split_add")
+            boolean twoOutputs = name.equals("rom_product") || name.equals("abs_equal") || name.endsWith("adder") || name.endsWith("subtractor") || name.endsWith("split_add")
                     || name.endsWith("sort") || name.equals("overflow");
             int outputs = tiled2 ? (threeInput ? 3 : 2)
                     : (tables.isEmpty() ? (twoOutputs ? 2 : 1) : tables.size());
@@ -156,7 +156,7 @@ public class Probe {
                 outputs = tracePads;
                 trace.append('\n');
             }
-            if (pads.size() != outputs || (tables.isEmpty() && (a.isEmpty() || (trace == null && b.isEmpty()))))
+            if (pads.size() != outputs || (tables.isEmpty() && (a.isEmpty() || (trace == null && !name.equals("in_range") && !name.equals("rom_remap") && b.isEmpty()))))
                 throw new AssertionError("Missing I/O for " + name);
             if (tiled2) {
                 if (a.size() != 2 || b.size() != 2 || (threeInput ? c.size() != 1 : !c.isEmpty()))
@@ -164,7 +164,7 @@ public class Probe {
             } else if (!CCA && !name.startsWith("old_") && !name.startsWith("reference") && !name.equals("v2_adder")
                     && (a.size()>1 || b.size()>1 || c.size()>1))
                 throw new AssertionError("Expected one shared input per variable");
-            System.out.printf("HEXWIRE %s %dx%dx%d comparators=%d repeaters=%d torches=%d inputs=%d/%d/%d%s%s full barrels=%d pads=%s%n",
+            System.out.printf("HEXWIRE %s %dx%dx%d comparators=%d repeaters=%d torches=%d inputs=%d/%d/%d%s%s fixed barrels=%d pads=%s%n",
                     name,w,h,l,count,repeaters,torches,a.size(),b.size(),c.size(),ALU ? "/"+d.size() : "",wireDriven ? "(wire)" : "",constants,pads);
         }
 
@@ -247,6 +247,12 @@ public class Probe {
                     case 2 -> Math.min(15,x+y);
                     default -> y;
                 };
+                case "alu_mix" -> first == switch (cin) {
+                    case 0 -> Math.min(15,x+y);
+                    case 1 -> Math.max(0,x-y);
+                    case 2 -> Math.min(x,y);
+                    default -> Math.max(x,y);
+                };
                 case "alu_arith", "alu_arith_low" -> first == switch (cin) {
                     case 0 -> Math.max(0,x-y);
                     case 1 -> Math.min(15,x+y);
@@ -264,6 +270,14 @@ public class Probe {
                 case "select_min" -> first == (cin==0 ? Math.min(x,y) : Math.max(x,y));
                 case "select_sat", "select_sat_free" -> first == (cin==0 ? Math.max(0,x-y) : Math.min(15,x+y));
                 case "select_wrap" -> first == Math.floorMod(cin==0 ? x+y : x-y,16);
+                case "equal" -> first == (x==y ? 15 : 0);
+                case "unequal" -> first == (x!=y ? 15 : 0);
+                case "within_two" -> first == (Math.abs(x-y)<=2 ? 15 : 0);
+                case "in_range" -> first == (x>=3 && x<=9 ? 15 : 0);
+                case "abs_equal" -> first == Math.abs(x-y) && read(world,1) == (x==y ? 15 : 0);
+                case "rom_remap" -> first == Character.digit("0B371F95AD268E4C".charAt(x),16);
+                case "rom_product" -> first == (x*y)%16 && read(world,1) == (x*y)/16;
+                case "rom_xor" -> first == (x^y);
                 case "min", "old_min", "v1_min", "wire_min" -> first == Math.min(x,y);
                 case "max", "old_max", "stack_max" -> first == Math.max(x,y);
                 case "abs", "old_abs", "v1_abs", "stack_abs", "wire_abs" -> first == Math.abs(x-y);
@@ -422,10 +436,11 @@ public class Probe {
         return build;
     }
 
+    static final boolean ROM = Files.exists(Path.of("rom.txt"));
     static final boolean ALU = Files.exists(Path.of("alu.txt"));
-    static final List<String> ALUS = List.of("alu_small","alu_low","alu_bus","alu_arith","alu_arith_low");
+    static final List<String> ALUS = List.of("alu_small","alu_low","alu_bus","alu_arith","alu_arith_low","alu_mix");
     static final boolean CCA = Files.exists(Path.of("cca.txt"));
-    static final int WINDOW = CCA ? 72 : 36;
+    static final int WINDOW = ROM ? 240 : CCA || ALU ? 72 : 36;
     // Independently check both glass ladders against the live repeater
     // outputs, including during transitions, at game-tick resolution.
     static class Rail {
@@ -479,7 +494,7 @@ public class Probe {
     final List<Integer> order = new ArrayList<>();
     final List<Integer> order3 = new ArrayList<>();
     final boolean record = Files.exists(Path.of("probes.txt"));
-    int time=-60;
+    int time=ROM ? -300 : -60;
 
     Probe(boolean stress) {
         if (ALU) {
@@ -587,10 +602,12 @@ public class Probe {
 
     void tick(GameTestServer server) {
         var world=server.overworld();
-        if (time==-60 && ALU) {
-            for (int cx=4;cx<4+ALUS.size();cx++) world.setChunkForced(cx,4,true);
+        if (time==-300 && ROM) {
+            for (int cx=4;cx<=18;cx++) for (int cz=4;cz<=7;cz++) world.setChunkForced(cx,cz,true);
+        } else if (time==-60 && ALU) {
+            for (int cx=4;cx<=5+ALUS.size();cx++) for (int cz=4;cz<=5;cz++) world.setChunkForced(cx,cz,true);
             if (Files.exists(Path.of("custom.hex")))
-                for (int cx=4+ALUS.size();cx<=7+ALUS.size();cx++)
+                for (int cx=5+ALUS.size();cx<=8+ALUS.size();cx++)
                     for (int cz=4;cz<=7;cz++) world.setChunkForced(cx,cz,true);
         } else if (time==-60 && CCA) {
             for (int cx=4;cx<=16;cx++) world.setChunkForced(cx,4,true);
@@ -599,7 +616,7 @@ public class Probe {
                 int count = Files.readAllLines(Path.of("probes.txt")).size();
                 for (int i=0; i<count; i++) world.setChunkForced(4+i,4,true);
             } catch (IOException e) { throw new IllegalStateException(e); }
-        } else if (time==-60) {
+        } else if (time==-60 && !ROM) {
             for (int cx=4;cx<=16;cx++) {
                 world.setChunkForced(cx,4,true);
                 world.setChunkForced(cx,6,true);
@@ -616,12 +633,20 @@ public class Probe {
             if (Files.exists(Path.of("custom.hex")))
                 for (int cx=4;cx<=6;cx++) for (int cz=8;cz<=10;cz++) world.setChunkForced(cx,cz,true);
         }
-        if (time==-40 && ALU) {
+        if (time==-270 && ROM) {
+            var names = new ArrayList<>(List.of("rom_product","rom_xor","rom_remap"));
+            if (Files.exists(Path.of("custom.hex"))) names.add("custom");
+            for (String id : names) {
+                Build build = new Build(id);
+                build.load(world,new BlockPos(68+56*builds.size(),64,68));
+                builds.add(build);
+            }
+        } else if (time==-40 && ALU) {
             var names = new ArrayList<>(ALUS);
             if (Files.exists(Path.of("custom.hex"))) names.add("custom");
             for (String id : names) {
                 Build build = new Build(id);
-                build.load(world,new BlockPos(68+16*builds.size(),64,67));
+                build.load(world,new BlockPos(68+16*builds.size()+(id.equals("custom") ? 16 : 0),64,67));
                 builds.add(build);
             }
         } else if (time==-40 && CCA) {
@@ -642,7 +667,7 @@ public class Probe {
                 }
             } catch (IOException e) { throw new IllegalStateException(e); }
             if (builds.isEmpty()) throw new AssertionError("Missing 3D fixtures");
-        } else if (time==-40) {
+        } else if (time==-40 && !ROM) {
             builds.add(reference(world,new BlockPos(65,64,65)));
             for (String id : List.of("old_sat_add","sat_add","old_adder","adder")) {
                 Build build=new Build(id);
@@ -685,7 +710,8 @@ public class Probe {
                 {68,308}, {88,308}, {108,308}, {128,308}, {152,308}, {176,308}, {200,308}, {224,308},
                 {68,180}, {88,180}, {108,180}, {128,180}, {148,180}, {168,180},
                 {190,180}, {214,180}, {238,180}, {184,276}, {208,276}, {208,160}, {224,160},
-                {68,225}, {88,225}, {108,225}, {128,225}, {148,225}, {168,225}
+                {68,225}, {88,225}, {108,225}, {128,225}, {148,225}, {168,225},
+                {68,296}, {88,296}, {108,296}, {128,296}, {148,296}
             };
             String[] extraIds = {
                 "full_adder", "full_subtractor", "full_carry", "full_borrow",
@@ -700,7 +726,8 @@ public class Probe {
                 "auto_wire_min", "auto_wire_sort", "auto_wire_carry", "auto_wire_sat_add", "auto_sat_add", "auto_full_carry",
                 "low_adder", "low_full_adder", "low_stack_full_adder", "low_stack_full_subtractor", "low_carry",
                 "v1_fast_adder", "v1_low_carry",
-                "select_mux", "select_abs", "select_min", "select_sat", "select_wrap", "select_sat_free"
+                "select_mux", "select_abs", "select_min", "select_sat", "select_wrap", "select_sat_free",
+                "equal", "unequal", "within_two", "in_range", "abs_equal"
             };
             for (int idx = 0; idx < extraIds.length; idx++) {
                 Build build = new Build(extraIds[idx]);
@@ -760,7 +787,7 @@ public class Probe {
             if (errors==0 && ALU) {
                 compare("alu_small","alu_low");
                 compare("alu_arith","alu_arith_low");
-            } else if (errors==0 && !CCA) {
+            } else if (errors==0 && !CCA && !ROM) {
                 compare("select_sat","select_sat_free");
                 for (String id : List.of("wire_min","wire_sort","wire_carry","wire_sat_add","sat_add","full_carry"))
                     compare(id,"auto_"+id);

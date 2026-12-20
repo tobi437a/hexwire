@@ -28,6 +28,7 @@ pub(crate) use alu::compose_alu;
 mod binary;
 mod outputs;
 mod ports;
+pub(crate) use ports::ports_valid;
 mod select;
 pub(crate) use select::compose_select;
 mod stages;
@@ -39,7 +40,7 @@ use binary::{
 };
 use ports::{
     align_input_to_west, attach_east_flag_or_pad, attach_flag_or_pad, attach_output_inverter,
-    ports_valid, route_analog_pad, route_analog_pad_z,
+    route_analog_pad, route_analog_pad_z,
 };
 use stages::{synthesize_stage1, synthesize_stage2};
 use tiled::build_tiled_candidates;
@@ -226,7 +227,7 @@ fn join(
         };
         combined.0.push((pos, Comparator(dir, mode)));
         if let Some(fp) = full {
-            combined.0.push((fp, FullBarrel));
+            combined.0.push((fp, Barrel(15)));
         }
     }
     for &(p, b) in &second.0 {

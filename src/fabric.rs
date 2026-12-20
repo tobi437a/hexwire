@@ -30,11 +30,15 @@ impl Node {
         match self {
             Self::Passive(b) => b,
             Self::Fork(_) => Conductor(d),
-            Self::Device(Cell::Read(_) | Cell::Buffer(..)) => Comparator(d, Mode::Compare),
+            Self::Device(Cell::Level(_) | Cell::Read(_) | Cell::Buffer(..)) => {
+                Comparator(d, Mode::Compare)
+            }
             Self::Device(Cell::Torch(_)) => Torch,
             Self::Device(Cell::Boost(_)) => Repeater(d),
             Self::Device(Cell::Logic(g) | Cell::Dual(g, _)) => Comparator(d, g.mode),
-            Self::Device(Cell::Merge(..)) => unreachable!("merges become passive wire/pad nodes"),
+            Self::Device(Cell::Merge(..) | Cell::Loss(..)) => {
+                unreachable!("merges become passive wire/pad nodes")
+            }
         }
     }
 }
@@ -108,7 +112,7 @@ impl Graph {
             }
             return n;
         }
-        self.add(if id == FULL { FullBarrel } else { Source(id) })
+        self.add(if id == FULL { Barrel(15) } else { Source(id) })
     }
 
     fn join(&mut self, from: usize, to: usize) {
@@ -151,6 +155,7 @@ impl Graph {
         }
         for (i, &c) in cells.iter().enumerate() {
             let node = match c {
+                Cell::Loss(..) => Node::Passive(Wire),
                 Cell::Merge(..) => {
                     if pad_for_cell[i].is_some() {
                         Node::Passive(Pad)
@@ -168,7 +173,11 @@ impl Graph {
             .iter()
             .position(|c| c.is_device())
             .unwrap_or(pads[0].driver - INPUTS);
-        if pads[0].driver >= INPUTS && cells[pads[0].driver - INPUTS].is_device() {
+        if pads[0].driver >= INPUTS
+            && cells[pads[0].driver - INPUTS].is_device()
+            && !(matches!(cells[pads[0].driver - INPUTS], Cell::Torch(_))
+                && cells.iter().any(|c| matches!(c, Cell::Merge(..))))
+        {
             root = pads[0].driver - INPUTS;
         }
 
@@ -249,7 +258,7 @@ impl Graph {
         }
         let mut has_buffer = vec![false; cells.len()];
         for &c in cells {
-            if let Cell::Buffer(r, _) = c
+            if let Cell::Buffer(r, _) | Cell::Loss(r, _) = c
                 && r >= INPUTS
             {
                 has_buffer[r - INPUTS] = true;
@@ -275,7 +284,9 @@ impl Graph {
             let (r, s, t) = c.inputs();
             for (id, port) in [(Some(r), Port::Rear), (s, Port::Side), (t, Port::Side)] {
                 let Some(id) = id else { continue };
-                let mut from = if c == Cell::Torch(crate::circuit::ZERO) {
+                let mut from = if let Cell::Level(n) = c {
+                    graph.add(Barrel(n))
+                } else if c == Cell::Torch(crate::circuit::ZERO) {
                     // An insulated floor keeps this source lit.
                     graph.add(TopSlab)
                 } else if id < INPUTS {
@@ -283,20 +294,28 @@ impl Graph {
                 } else {
                     taps[id - INPUTS]
                 };
-                if let Cell::Buffer(_, loss) = c {
+                if let Cell::Buffer(_, loss) | Cell::Loss(_, loss) = c {
                     // Inside the fork, only consecutive pieces of dust
                     // may touch. Anchor the search in this short loop.
-                    if !matches!(graph.nodes[from], Node::Passive(Wire)) {
+                    if !matches!(graph.nodes[from], Node::Passive(Wire | Pad)) {
                         let w = graph.add(Wire);
                         graph.join(from, w);
                         from = w;
                     }
-                    root = to;
-                    for _ in 0..loss {
+                    let passive = matches!(c, Cell::Loss(..));
+                    if !passive {
+                        root = to;
+                    }
+                    for _ in u8::from(passive)..loss {
                         let next = graph.add(Wire);
                         graph.links.push((from, next));
                         graph.join(from, next);
                         from = next;
+                    }
+                    if passive {
+                        graph.links.push((from, to));
+                        graph.join(from, to);
+                        continue;
                     }
                 }
                 graph.edges.push(Edge { from, to, port });
@@ -1052,7 +1071,7 @@ impl Routing<'_> {
             DIRS.into_iter().all(|d| {
                 let rear = d.opposite();
                 !self.at(p.step(d)).is_some_and(|b| driver(b, rear))
-                    || !matches!(self.at(p.step(rear)), Some(Source(_) | FullBarrel))
+                    || !matches!(self.at(p.step(rear)), Some(Source(_) | Barrel(_)))
             })
         })
     }

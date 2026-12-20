@@ -1,10 +1,46 @@
 use crate::{
     circuit::Circuit,
-    search::{Spec, extend, table, table3},
+    search::{Spec, table, table3},
 };
 
 pub fn builtin(name: &str) -> Result<Spec, String> {
+    let level = |s: &str| {
+        s.parse::<u8>()
+            .ok()
+            .filter(|&v| v < 16)
+            .ok_or("expected a strength in 0..15")
+    };
+    if let Some(s) = name.strip_prefix("within:") {
+        let n = level(s)?;
+        return Ok(table(|a, b| 15 * u8::from(a.abs_diff(b) <= n)));
+    }
+    if let Some(s) = name.strip_prefix("range:") {
+        let (lo, hi) = s.split_once(':').ok_or("expected range:LOW:HIGH")?;
+        let (lo, hi) = (level(lo)?, level(hi)?);
+        if lo > hi {
+            return Err("range lower bound exceeds upper bound".into());
+        }
+        return Ok(table(|a, _| 15 * u8::from((lo..=hi).contains(&a))));
+    }
     Ok(match name {
+        "eq" => table(|a, b| 15 * u8::from(a == b)),
+        "ne" => table(|a, b| 15 * u8::from(a != b)),
+        "xor" => table(|a, b| a ^ b),
+        "and" => table(|a, b| a & b),
+        "or" => table(|a, b| a | b),
+        "mul-lo" => table(|a, b| a * b % 16),
+        "mul-hi" => table(|a, b| a * b / 16),
+        "div" => table(|a, b| a.checked_div(b).unwrap_or(0)),
+        "mod" => table(|a, b| a.checked_rem(b).unwrap_or(0)),
+        "avg" => table(|a, b| (a + b) / 2),
+        "inc" => table(|a, _| (a + 1).min(15)),
+        "dec" => table(|a, _| a.saturating_sub(1)),
+        "shl" => table(|a, b| a.checked_shl(b.into()).unwrap_or(0) & 15),
+        "shr" => table(|a, b| a.checked_shr(b.into()).unwrap_or(0)),
+        "bit" => table(|a, b| 15 * (a.checked_shr(b.into()).unwrap_or(0) & 1)),
+        "set-bit" => table(|a, b| a | (1u8.checked_shl(b.into()).unwrap_or(0) & 15)),
+        "priority" => table(|a, b| if a != 0 { a } else { b }),
+        "signed-min" => table(|a, b| (a ^ 8).min(b ^ 8) ^ 8),
         "sub" => table(u8::saturating_sub),
         "cmp" => table(|a, b| if a >= b { a } else { 0 }),
         "min" => table(u8::min),
@@ -25,6 +61,13 @@ pub fn builtin(name: &str) -> Result<Spec, String> {
 
 pub fn design_builtin(name: &str) -> Result<Vec<u8>, String> {
     match name {
+        "alu-mix" => Ok([
+            table(|a, b| (a + b).min(15)),
+            table(u8::saturating_sub),
+            table(u8::min),
+            table(u8::max),
+        ]
+        .concat()),
         "alu4" => Ok([
             table(u8::saturating_sub),
             table(|_, _| 0),
@@ -85,49 +128,10 @@ pub fn verify(circuit: &Circuit, specs: &[Spec]) -> Result<(), String> {
     Ok(())
 }
 
-// Provide intermediate truth tables, letting the search choose all wiring.
-pub fn split_add() -> Circuit {
-    let c = extend(&Circuit::default(), &builtin("sat-add").unwrap(), 3)
-        .0
-        .unwrap();
-    let sum = c.outputs[0];
-    let mut c = extend(&c, &builtin("excess").unwrap(), 1).0.unwrap();
-    c.outputs.insert(0, sum);
-    c
-}
-
-pub fn adder() -> Circuit {
-    let mut c = split_add();
-    let mut stage = |spec, budget| {
-        c = extend(&c, &spec, budget)
-            .0
-            .expect("adder stage within budget");
-        c.outputs[0]
-    };
-    let carry = stage(builtin("carry").unwrap(), 3);
-    stage(table(|a, b| (a + b).saturating_sub(16)), 1);
-    let sum = stage(builtin("wrap").unwrap(), 2);
-    c.outputs = vec![sum, carry];
-    c
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{circuit::B, search::synthesize};
-    #[test]
-    fn staged_adder_matches_arithmetic() {
-        verify(
-            &split_add(),
-            &[builtin("sat-add").unwrap(), builtin("excess").unwrap()],
-        )
-        .unwrap();
-        verify(
-            &adder(),
-            &[builtin("wrap").unwrap(), builtin("carry").unwrap()],
-        )
-        .unwrap();
-    }
     #[test]
     fn minimum_sizes_and_budget() {
         for (name, n) in [

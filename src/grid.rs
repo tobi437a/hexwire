@@ -14,7 +14,7 @@ impl Block {
     pub fn conductive(self) -> bool {
         matches!(
             self,
-            Solid | Conductor(_) | InputWire(_) | Source(A | B | C) | FullBarrel
+            Solid | Conductor(_) | InputWire(_) | Source(A | B | C) | Barrel(_)
         )
     }
 
@@ -85,7 +85,8 @@ impl Grid {
         };
         // Claim explicit blocks first so placement order cannot hide a collision.
         for &(p, b) in &board.0 {
-            if matches!(b, Source(id) if !matches!(id, A | B | C | FULL | ONE))
+            if matches!(b, Barrel(16..))
+                || matches!(b, Source(id) if !matches!(id, A | B | C | FULL | ONE))
                 || matches!(b, InputWire(id) if !matches!(id, A | B | C | D))
             {
                 return Err("unsupported source".into());
@@ -100,7 +101,7 @@ impl Grid {
                 None => grid.insert(p.below(), Solid)?,
                 Some(s) if b.can_rest_on(s) => (),
                 // Fixed containers can hang above a dust line without a floor.
-                Some(Wire) if matches!(b, Source(ONE) | FullBarrel) => (),
+                Some(Wire) if matches!(b, Source(ONE) | Barrel(_)) => (),
                 Some(_) => return Err(format!("invalid support or marker below {p:?}")),
             }
         }

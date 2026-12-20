@@ -6,7 +6,7 @@
 
 Copy [sort.nbt](../examples/sort.nbt) to `generated/hexwire/structure/` inside a Java **26.4.1** test world. In an empty area, set a [structure block](https://minecraft.wiki/w/Structure_Block) to Load, enter `hexwire:sort`, preview the outline and load it. For another file, replace `sort` with its filename without `.nbt`. The [examples](../examples/) and [benchmark fixtures](../verification/fixtures/) use Java structure format 3955. Testing covers the 26.4.1 runtime.
 
-- For **barrel inputs**, set A on blue concrete and B on orange. If present, set C on lime to 0 or 15. Leave barrels marked `15` full and composters marked `1` at level 1.
+- For **barrel inputs**, set A on blue concrete and B on orange. If present, set C on lime to 0 or 15. Leave numbered barrels and composters at their supplied strengths.
 - For **wire inputs**, point an external comparator into each smooth stone on blue (A), orange (B), lime (C) or magenta (D).
 - Read the **outputs** from dust on gold after settling. The plan labels them in the order you requested. Without rotation, scan from bottom to top, then north to south, then west to east.
 
@@ -14,7 +14,7 @@ Try A = 9 and B = 7 on the [half adder](../examples/spatial_adder.svg). The sum 
 
 ## Design CLI
 
-Use stable Rust from the repository root. Start with `cargo run --release --locked -- design min max` for a text plan. Add `--svg sort.svg --nbt sort.nbt` to save both files. Exports print a short report by default. Add `--verbose` to include the text plan and available gate equations.
+Use stable Rust from the repository root. Start with `cargo run --release --locked -- design min max` for a text plan. Add `--svg sort.svg --nbt sort.nbt` to save both files. Exports and builds above 24 devices print a short report by default. Add `--verbose` to include the text plan and available gate equations.
 
 | To build | Use after `cargo run --release --locked --` |
 | --- | --- |
@@ -37,9 +37,9 @@ For [four operations](alu.md), use `alu4` or one 1,024-digit table with `--input
 
 ### Flags
 
-- **Default search** tries planar and spatial layouts up to four blocks high including supports. It prefers fewer devices, then lower peak and mean game ticks. Exact ties keep the planar design.
+- **Default search** tries compact planar and spatial layouts up to four blocks high including supports. If those searches fail, [composition and lookup](synthesis.md) can use up to 48 layers. Explicit limits still apply. It prefers fewer devices, then lower peak and mean game ticks. Exact ties keep the planar design.
 - Choose `--fast` for timing first or `--compact` for the smallest floor at minimum device count. [`--glitch-free`](glitches.md) favors fewer transitions with glitches, then fewer extra changes. It may add delay buffers. Check the residual count before connecting a latch.
-- Use `--size WxL` for a floor up to 48 × 48, `--max N` for devices and `--depth N` for the longest chain including readers (both 1–24). A device is a comparator, repeater or torch. Flat logic search tries up to six devices. Staged designs can use the full budget.
+- Use `--size WxL` for a floor up to 48 × 48, `--max N` for devices and `--depth N` for the longest chain including readers (positive integers). A device is a comparator, repeater or torch. Flat logic search tries up to six devices. Small networks use up to 24 cells. Larger limits allow expanded layouts.
 - Use `--2d` for a quicker planar search or `--3d` for spatial search alone. `--height H` selects spatial search with 2–48 layers including supports. Spatial search can return a flat winner. Add `--torches` to allow standing torches.
 - Choose `--inputs barrel` (default) or `--inputs wire`. Use `--flow` for west inputs and east outputs. `--internal-flag` allows a staged binary output inside the footprint.
 - Use `--tile z:P` side by side (pitch 1–24) or `--tile y:P` vertically (pitch 2–24, spatial search). Both imply `--flow`. Vertical pitch also sets the default height limit. Chained carry or borrow needs wire inputs.
@@ -57,11 +57,13 @@ For [four operations](alu.md), use `alu4` or one 1,024-digit table with `--input
 | `carry` | `15` if `A+B ≥ 16` | `borrow` | `15` if `A < B` |
 | `generate` / `cancel` | `15` if `A+B > 15` / `A+B < 15` | `propagate` | `15` if `A+B = 15` |
 
+See [additional targets](synthesis.md#targets) for comparisons, multiplication, division, bit operations, signal remapping and `alu-mix`. Use `--rom` to go straight to lookup synthesis for one or two 256-row tables.
+
 For full arithmetic, `cin` or `bin` counts as one when C is 15. Use `design --help` for all options and [export commands](../verification/exports.txt) to reproduce a particular layout.
 
 ### Logic experiments
 
-`solve min --max 4` searches for a two-input comparator network with lossless connections and free fan-out. Its limit is 0–6 gates. Its older `--nbt` router can duplicate input barrels. Use `design` for shared inputs and simulated timing. Bare `adder` and `split-add` print staged logic models. With build options they run `design wrap carry` and `design sat-add excess` respectively. The physical result can have a different gate count.
+`solve min --max 4` searches for a two-input comparator network with lossless connections and free fan-out. Its limit is 0–6 gates. Use `design` for all physical exports. The shortcuts `adder` and `split-add` run `design wrap carry` and `design sat-add excess` respectively.
 
 ## Reading a plan
 
@@ -80,7 +82,7 @@ A standing torch (`T`) reads its support. In the [A ≤ B circuit](../examples/t
 
 - Search uses a bounded set of routes. It can miss a workable layout or a better design. If a tight floor fails, relax `--size` or allow another layer. For wire-input full adders and subtractors, try `--3d` to skip a long planar search.
 - The verifier handles feed-forward circuits and rejects feedback and repeater locking. It checks all 256, 512 or 1,024 **settled input states** per slice. Timing covers 512 **transitions**, or 1,024 for four modes. Dust update order can depend on position. Test the final assembly where you plan to use it.
-- Wire input stones and external pads need perimeter space. When stacking, leave room for the external comparators. For a multi-digit sum see the [carry-cancel wiring guide](cca.md#connecting-a-computer).
+- Wire input stones need perimeter space. Full lookup tables put the pads on the roof. When stacking, leave room for the external comparators. For a multi-digit sum see the [carry-cancel wiring guide](cca.md#connecting-a-computer).
 
 ## How synthesis and verification work
 

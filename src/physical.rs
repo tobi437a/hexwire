@@ -138,7 +138,7 @@ struct Links {
 }
 
 fn analog(b: Block) -> bool {
-    matches!(b, Source(_) | FullBarrel) && b != Source(FULL)
+    matches!(b, Source(_) | Barrel(_)) && b != Source(FULL)
 }
 
 fn connections(grid: &Grid) -> Result<Vec<Links>, String> {
@@ -480,7 +480,7 @@ impl Compiled {
             .iter()
             .map(|&(p, b)| match b {
                 Source(id) | InputWire(id) => input(p, id),
-                FullBarrel => input(p, FULL),
+                Barrel(level) => Signal::constant(level),
                 _ => Signal::default(),
             })
             .collect()

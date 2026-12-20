@@ -41,7 +41,15 @@ impl Symbol {
             InputWire(D) => ("D", "#eba0da", None, "Input stone on magenta"),
             InputWire(C) => ("Ci", "#9ce08b", None, "Input stone on lime"),
             Source(ONE) => ("1", "#ebd0ad", None, "Composter, level 1"),
-            FullBarrel => ("15", "#ebd0ad", None, "Full barrel"),
+            Barrel(15) => ("15", "#ebd0ad", None, "Full barrel"),
+            Barrel(n) => {
+                return Self {
+                    label: format!("B{n}"),
+                    color: "#ebd0ad",
+                    facing: None,
+                    description: format!("Barrel, strength {n}"),
+                };
+            }
             Solid | Conductor(_) => ("##", "#c5ceda", None, "Smooth stone"),
             Torch => ("T", "#ff947c", None, "Redstone torch, standing"),
             TopSlab => ("TS", "#a9bacd", None, "Smooth stone top slab"),
