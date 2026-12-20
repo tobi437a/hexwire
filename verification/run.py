@@ -9,6 +9,13 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "26.4.1"
+
+
+def fixture(name):
+    example = ROOT / "examples" / name
+    return example if example.is_file() else ROOT / "verification/fixtures" / name
+
+
 parser = argparse.ArgumentParser()
 parser.add_argument("--3d", dest="three_d", action="store_true",
                     help="Compare every signal and tick on the Rust-generated 3D probes")
@@ -48,7 +55,7 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
     if args.cca:
         (work / "cca.txt").touch()
         for name in ("cca1", "cca2", "cca3", "cca4", "tiled2_full_adder", "tiled4_full_adder"):
-            shutil.copyfile(ROOT / "examples" / (name + ".nbt"), data / "structure" / (name + ".nbt"))
+            shutil.copyfile(fixture(name + ".nbt"), data / "structure" / (name + ".nbt"))
     elif args.three_d:
         probes = ["cargo", "run", "--quiet", "--locked", "-j", "2", "--", "probes-3d", str(work)]
         subprocess.run(probes, cwd=ROOT, check=True)
@@ -56,7 +63,7 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
             shutil.copyfile(path, data / "structure" / path.name)
     else:
         for name in ("adder", "sat_add", "min", "max", "abs", "carry"):
-            shutil.copyfile(ROOT / "examples" / (name + ".nbt"), data / "structure" / (name + ".nbt"))
+            shutil.copyfile(fixture(name + ".nbt"), data / "structure" / (name + ".nbt"))
             shutil.copyfile(ROOT / "verification/before" / (name + ".nbt"), data / "structure" / ("old_" + name + ".nbt"))
         for name in ("split_add.nbt", "sort.nbt", "overflow.nbt",
                      "low_adder.nbt", "low_full_adder.nbt", "low_stack_full_adder.nbt",
@@ -73,14 +80,14 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
                      "stack_full_subtractor.nbt", "wire_full_subtractor.nbt",
                      "tile_carry.nbt", "tile_half_adder.nbt", "tile_full_adder.nbt", "tile_full_subtractor.nbt",
                      "tiled2_carry.nbt", "tiled2_abs.nbt", "tiled2_full_adder.nbt", "tiled2_full_subtractor.nbt"):
-            shutil.copyfile(ROOT / "examples" / name, data / "structure" / name)
+            shutil.copyfile(fixture(name), data / "structure" / name)
         if tables:
             shutil.copyfile(args.check[0], data / "structure/custom.nbt")
             (work / "custom.hex").write_text("\n".join(tables), encoding="ascii")
         for name in ("v2_adder.nbt", "v3_adder.nbt", "v4_adder.nbt", "v2_sat_add.nbt", "v1_split_add.nbt",
                      "v1_abs.nbt", "v1_sort.nbt", "v1_min.nbt",
                      "v1_shallow_subtractor.nbt", "v1_full_subtractor.nbt",
-                     "v1_wire_carry.nbt", "v2_wire_carry.nbt"):
+                     "v1_wire_carry.nbt", "v2_wire_carry.nbt", "v1_fast_adder.nbt", "v1_low_carry.nbt"):
             shutil.copyfile(ROOT / "verification/before" / name, data / "structure" / name)
     (pack / "pack.mcmeta").write_text(json.dumps({"pack": {
         "description": "Hexwire test fixtures", "min_format": 129, "max_format": 129

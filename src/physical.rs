@@ -36,7 +36,7 @@ impl Dust {
 }
 
 struct Device {
-    fanout: Vec<usize>,
+    priority: Priority,
     id: usize,
     block: Block,
     rear: Vec<usize>,
@@ -84,11 +84,40 @@ enum Priority {
     Normal,
 }
 
-struct Event {
-    device: usize,
-    priority: Priority,
-    input: usize,
-    level: usize,
+type Mask = [u64; 8];
+
+#[derive(Clone, Copy)]
+enum Update {
+    Dust(usize),
+    Check(usize),
+}
+
+fn neighbor_order(origin: Pos, Pos(x, y, z): Pos) -> (u32, u8, i32, i32, i32) {
+    // At distance one: west, east, down, up, north, south.
+    let distance = x.abs_diff(origin.0) + y.abs_diff(origin.1) + z.abs_diff(origin.2);
+    let axis = if x != origin.0 {
+        0
+    } else if y != origin.1 {
+        1
+    } else {
+        2
+    };
+    (distance, axis, x, y, z)
+}
+
+#[derive(Default)]
+struct Queue {
+    // FIFO within each priority. A device can have different queue
+    // positions across the 512 lanes, even in a single two-tick step.
+    groups: [Vec<(usize, Mask)>; 4],
+}
+
+impl Queue {
+    fn push(&mut self, priority: Priority, device: usize, mask: Mask) {
+        if mask != [0; 8] {
+            self.groups[priority as usize].push((device, mask));
+        }
+    }
 }
 
 pub(crate) struct Compiled {
@@ -96,7 +125,8 @@ pub(crate) struct Compiled {
     pub pads: Vec<usize>,
     dust: Vec<Dust>,
     devices: Vec<Device>,
-    events: Vec<Event>,
+    fanout: Vec<Vec<Update>>,
+    sources: Vec<(usize, usize)>,
     pub levels: Vec<Vec<usize>>,
 }
 
@@ -208,7 +238,18 @@ fn connections(grid: &Grid) -> Result<Vec<Links>, String> {
 fn compile_device(grid: &Grid, links: &[Links], id: usize) -> Result<Device, String> {
     let (p, block) = grid.cells[id];
     let mut device = Device {
-        fanout: vec![],
+        priority: match block {
+            Comparator(d, _) | Repeater(d) => {
+                let out = d.opposite();
+                let direct = matches!(grid.at(p.step(out)), Some(Comparator(f, _) | Repeater(f)) if f != out);
+                match (block, direct) {
+                    (Repeater(_), true) => Priority::DirectRepeater,
+                    (Repeater(_), false) | (_, true) => Priority::High,
+                    _ => Priority::Normal,
+                }
+            }
+            _ => Priority::Normal,
+        },
         id,
         block,
         rear: vec![],
@@ -263,12 +304,79 @@ fn compile_device(grid: &Grid, links: &[Links], id: usize) -> Result<Device, Str
     Ok(device)
 }
 
+fn compile_fanout(
+    grid: &Grid,
+    dust: &[Dust],
+    devices: &[Device],
+    levels: &[Vec<usize>],
+) -> Vec<Vec<Update>> {
+    // A notification follows passive paths, including weak power
+    // through stone. Deduplicate consumers reached by multiple paths.
+    let mut fanout = vec![vec![]; grid.cells.len()];
+    for (w, wire) in dust.iter().enumerate() {
+        for &(source, _) in &wire.paths {
+            fanout[source].push(Update::Dust(w));
+        }
+    }
+    for &j in levels.iter().flatten() {
+        for i in devices[j].inputs() {
+            if !matches!(fanout[i].last(), Some(Update::Check(k)) if *k == j) {
+                fanout[i].push(Update::Check(j));
+            }
+        }
+    }
+    for (i, &(p, block)) in grid.cells.iter().enumerate() {
+        if fanout[i].is_empty() || block.dust() {
+            continue;
+        }
+        let origin = match block {
+            Comparator(d, _) | Repeater(d) => p.step(d.opposite()),
+            Torch => p.above(),
+            _ => p,
+        };
+        let mut updates = std::mem::take(&mut fanout[i]);
+        updates.sort_by_key(|&u| {
+            let id = match u {
+                Update::Dust(w) => dust[w].id,
+                Update::Check(j) => devices[j].id,
+            };
+            neighbor_order(origin, grid.cells[id].0)
+        });
+        // A wire notifies around itself and its six neighbors in
+        // Java HashSet order. A return visit to the powered block
+        // can refresh its other branches before the wire's readers.
+        // Approximate the usual bucket order without world coordinates
+        // (BlockPos hash increments by 1, -1, 1 modulo 16 along X,Y,Z).
+        let mut deferred = vec![];
+        let mut ordered = Vec::with_capacity(updates.len());
+        for update in updates {
+            ordered.push(update);
+            if let Update::Dust(w) = update {
+                let id = dust[w].id;
+                let Pos(x, y, z) = grid.cells[id].0;
+                let delta = x - origin.0 - (y - origin.1) + z - origin.2;
+                if delta > 0 && neighbor_order(origin, grid.cells[id].0).0 == 1 {
+                    deferred.extend_from_slice(&fanout[id]);
+                } else {
+                    ordered.extend_from_slice(&fanout[id]);
+                }
+            }
+        }
+        ordered.extend(deferred);
+        fanout[i] = ordered;
+    }
+    fanout
+}
+
 impl Compiled {
-    /// Keep vanilla priority classes and external input order, but let
-    /// downstream diodes win remaining ties instead of upstream diodes.
-    pub(crate) fn reverse_depth_ties(&mut self) {
-        self.events
-            .sort_by_key(|e| (e.priority, e.input, std::cmp::Reverse(e.level)));
+    /// Try the opposite tie break when one change wakes several devices.
+    pub(crate) fn reverse_ties(&mut self) {
+        for out in &mut self.fanout {
+            // Keep each dust refresh ahead of its consumers.
+            for checks in out.split_mut(|u| matches!(u, Update::Dust(_))) {
+                checks.reverse();
+            }
+        }
     }
 
     pub fn build(board: &Layout, expected_pads: usize) -> Result<Self, String> {
@@ -321,19 +429,8 @@ impl Compiled {
         // A wire's level is the latest device that can reach it. Each round
         // must resolve at least one device or there is active feedback.
         let mut ready = vec![true; grid.cells.len()];
-        let mut device_at = vec![None; grid.cells.len()];
-        for (j, d) in devices.iter().enumerate() {
+        for d in &devices {
             ready[d.id] = false;
-            device_at[d.id] = Some(j);
-        }
-        // All passive paths are flattened. A firing only needs to refresh
-        // dust reachable from this driver, even on a large multilayer board.
-        for (w, wire) in dust.iter().enumerate() {
-            for &(source, _) in &wire.paths {
-                if let Some(j) = device_at[source] {
-                    devices[j].fanout.push(w);
-                }
-            }
         }
         let mut levels = Vec::new();
         let mut remaining = devices.len();
@@ -355,60 +452,20 @@ impl Compiled {
             remaining -= level.len();
             levels.push(level);
         }
-        // Comparator ticks feeding another diode get HIGH priority.
-        // Ties initially follow the testbench's barrel updates (A, B, C).
-        // Use topological order as a deterministic tie break for later cascades.
-        // Preserve the external drive order through passive dust paths,
-        // including dust that weakly powers the rear through stone.
-        let mut input_order: Vec<_> = grid
+        let fanout = compile_fanout(&grid, &dust, &devices, &levels);
+        let mut sources: Vec<_> = grid
             .cells
             .iter()
-            .map(|&(_, b)| match b {
-                Source(k @ (A | B | C)) | InputWire(k) => k,
-                _ => INPUTS,
+            .enumerate()
+            .filter_map(|(i, &(_, b))| match b {
+                Source(k @ (A | B | C)) | InputWire(k) => Some((k, i)),
+                _ => None,
             })
             .collect();
-        for w in &dust {
-            input_order[w.id] = w
-                .paths
-                .iter()
-                .map(|&(i, _)| input_order[i])
-                .min()
-                .unwrap_or(INPUTS);
-        }
-        let mut events = Vec::new();
-        for (level, group) in levels.iter().enumerate() {
-            for &j in group {
-                let dev = &devices[j];
-                let (p, b) = grid.cells[dev.id];
-                let direct = |d: Dir| {
-                    let out = d.opposite();
-                    matches!(grid.at(p.step(out)), Some(Comparator(f, _) | Repeater(f)) if f != out)
-                };
-                let input = dev.inputs().map(|i| input_order[i]).min().unwrap_or(INPUTS);
-                let mut push = |priority| {
-                    events.push(Event {
-                        device: j,
-                        priority,
-                        input,
-                        level,
-                    })
-                };
-                match b {
-                    Repeater(d) if direct(d) => push(Priority::DirectRepeater),
-                    Repeater(_) => {
-                        push(Priority::FallingRepeater);
-                        push(Priority::High);
-                    }
-                    Comparator(d, _) if direct(d) => push(Priority::High),
-                    Comparator(..) | Torch => push(Priority::Normal),
-                    _ => unreachable!(),
-                }
-            }
-        }
-        events.sort_by_key(|e| (e.priority, e.input, e.level));
+        sources.sort_by_key(|&(k, _)| k);
         Ok(Self {
-            events,
+            sources,
+            fanout,
             grid,
             pads,
             dust,
@@ -445,12 +502,48 @@ impl Compiled {
             for &j in level {
                 let d = &self.devices[j];
                 vals[d.id] = d.eval(&vals);
-                for &w in &d.fanout {
-                    self.dust[w].update(&mut vals);
+                for &u in &self.fanout[d.id] {
+                    if let Update::Dust(w) = u {
+                        self.dust[w].update(&mut vals);
+                    }
                 }
             }
         }
         vals
+    }
+
+    fn notify(
+        &self,
+        source: usize,
+        vals: &mut [Signal<8>],
+        pending: &mut [Mask],
+        next: &mut Queue,
+    ) {
+        for &u in &self.fanout[source] {
+            let j = match u {
+                Update::Dust(w) => {
+                    self.dust[w].update(vals);
+                    continue;
+                }
+                Update::Check(j) => j,
+            };
+            let d = &self.devices[j];
+            let mut mask = d.eval(vals).diff_mask(&vals[d.id]);
+            // Vanilla ignores another request while this diode is due
+            // this tick or already scheduled for the next step.
+            for (bits, busy) in mask.iter_mut().zip(&mut pending[j]) {
+                *bits &= !*busy;
+                *busy |= *bits;
+            }
+            if matches!(d.block, Repeater(_)) && d.priority == Priority::High {
+                let fall = std::array::from_fn(|w| mask[w] & vals[d.id].0[0][w]);
+                next.push(Priority::FallingRepeater, j, fall);
+                for (bits, falling) in mask.iter_mut().zip(fall) {
+                    *bits &= !falling;
+                }
+            }
+            next.push(d.priority, j, mask);
+        }
     }
 
     /// Simulate 512 independent transitions from previously settled states.
@@ -464,52 +557,51 @@ impl Compiled {
         mut sample: impl FnMut(&[Signal<8>]) -> bool,
     ) -> bool {
         let mut vals = self.init(|_, id| inputs[id]);
+        for &(_, i) in &self.sources {
+            vals[i] = settled[i].permute(prev);
+        }
         for d in &self.devices {
             vals[d.id] = settled[d.id].permute(prev);
         }
         for w in &self.dust {
             w.update(&mut vals);
         }
+        let mut pending = vec![[0; 8]; self.devices.len()];
+        let mut now = Queue::default();
+        let mut next = Queue::default();
+        for &(k, i) in &self.sources {
+            vals[i] = inputs[k];
+            self.notify(i, &mut vals, &mut pending, &mut next);
+        }
         if !sample(&vals) {
             return false;
         }
-        let mut scheduled = vec![[0u64; 8]; self.devices.len()];
         for _ in 0..self.levels.len() {
-            let mut active = false;
-            for (d, m) in self.devices.iter().zip(&mut scheduled) {
-                *m = d.eval(&vals).diff_mask(&vals[d.id]);
-                active |= *m != [0; 8];
-            }
-            if !active {
+            if next.groups.iter().all(Vec::is_empty) {
                 break;
             }
-            for event in &self.events {
-                let j = event.device;
+            std::mem::swap(&mut now, &mut next);
+            for (j, mask) in now.groups.iter_mut().flat_map(|group| group.drain(..)) {
                 let d = &self.devices[j];
-                let mut mask = scheduled[j];
-                if mask == [0; 8] {
-                    continue;
+                for (busy, fired) in pending[j].iter_mut().zip(mask) {
+                    *busy &= !fired;
                 }
-                if event.priority == Priority::FallingRepeater {
-                    for (word, powered) in mask.iter_mut().zip(vals[d.id].0[0]) {
-                        *word &= powered;
-                    }
-                    if mask == [0; 8] {
-                        continue;
-                    }
-                    for (pending, fired) in scheduled[j].iter_mut().zip(mask) {
-                        *pending &= !fired;
-                    }
-                }
-                // Comparators and torches re-read at firing. A scheduled minimum-delay
-                // repeater still emits a pulse if its rear has just fallen.
+                // Re-read at firing, even if a later change cancelled the
+                // original mismatch. Repeaters stretch short rising pulses.
                 let mut new = d.eval(&vals);
                 if matches!(d.block, Repeater(_)) {
-                    new = new.max(&Signal::constant(15).apply(&vals[d.id], Mode::Sub));
+                    let pulse =
+                        std::array::from_fn(|w| mask[w] & !vals[d.id].0[0][w] & !new.0[0][w]);
+                    next.push(Priority::FallingRepeater, j, pulse);
+                    for (busy, bits) in pending[j].iter_mut().zip(pulse) {
+                        *busy |= bits;
+                    }
+                    new = new.max(&vals[d.id].torch());
                 }
-                vals[d.id] = new.select(&vals[d.id], &mask);
-                for &w in &d.fanout {
-                    self.dust[w].update(&mut vals);
+                let value = new.select(&vals[d.id], &mask);
+                if value != vals[d.id] {
+                    vals[d.id] = value;
+                    self.notify(d.id, &mut vals, &mut pending, &mut next);
                 }
             }
             if !sample(&vals) {

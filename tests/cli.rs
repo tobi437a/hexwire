@@ -25,7 +25,7 @@ fn rejects_invalid_budgets_and_unsolved_targets() {
 #[test]
 fn reads_custom_table() {
     let out = cli()
-        .args(["solve", "--table", "examples/min.hex"])
+        .args(["solve", "--table", "examples/tables/min.hex"])
         .output()
         .unwrap();
     assert!(out.status.success());
@@ -43,13 +43,13 @@ fn unpack(bytes: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn exported_structures_match_examples() {
+fn exported_structures_match_examples_and_fixtures() {
     for (args, name) in [
         (
             &[
                 "design",
                 "--table",
-                "examples/torch_le.hex",
+                "examples/tables/torch_le.hex",
                 "--3d",
                 "--torches",
                 "--inputs",
@@ -64,7 +64,7 @@ fn exported_structures_match_examples() {
             &[
                 "design",
                 "--table",
-                "examples/slab_loss4.hex",
+                "examples/tables/slab_loss4.hex",
                 "--height",
                 "6",
                 "--size",
@@ -127,9 +127,9 @@ fn exported_structures_match_examples() {
                 "design",
                 "--2d",
                 "--table",
-                "examples/wrap_sub.hex",
+                "examples/tables/wrap_sub.hex",
                 "--table",
-                "examples/borrow.hex",
+                "examples/tables/borrow.hex",
                 "--internal-flag",
                 "--max",
                 "7",
@@ -172,7 +172,13 @@ fn exported_structures_match_examples() {
         ),
         (&["design", "min", "max"][..], "sort"),
         (
-            &["design", "--2d", "carry", "--table", "examples/over16.hex"][..],
+            &[
+                "design",
+                "--2d",
+                "carry",
+                "--table",
+                "examples/tables/over16.hex",
+            ][..],
             "overflow",
         ),
         (&["design", "--2d", "full-carry"][..], "full_carry"),
@@ -458,12 +464,17 @@ fn exported_structures_match_examples() {
         );
         let data = fs::read(&path).unwrap();
         fs::remove_file(path).unwrap();
-        let example = fs::read(format!("examples/{name}.nbt")).unwrap();
+        let dir = if std::path::Path::new(&format!("examples/{name}.nbt")).exists() {
+            "examples"
+        } else {
+            "verification/fixtures"
+        };
+        let example = fs::read(format!("{dir}/{name}.nbt")).unwrap();
         assert_eq!(unpack(&data), unpack(&example), "{name}");
         if with_svg {
             let plan = fs::read_to_string(&svg).unwrap();
             fs::remove_file(svg).unwrap();
-            let example = fs::read_to_string(format!("examples/{name}.svg")).unwrap();
+            let example = fs::read_to_string(format!("{dir}/{name}.svg")).unwrap();
             assert_eq!(plan, example.replace("\r\n", "\n"));
         }
     }
@@ -573,9 +584,9 @@ fn custom_flag_infers_the_internal_dust_run_in_either_pad_order() {
         .args([
             "design",
             "--table",
-            "examples/borrow.hex",
+            "examples/tables/borrow.hex",
             "--table",
-            "examples/tolerance.hex",
+            "examples/tables/tolerance.hex",
             "--max",
             "6",
             "--depth",

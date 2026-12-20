@@ -52,11 +52,11 @@ All passed 512 standard and 2,016 stress trials, including the standard prefix. 
 
 | Build | X × Y × Z | Comparators + repeaters | Standard mean / peak | Stress mean / peak |
 | --- | --- | ---: | ---: | ---: |
-| [CCA 1](../examples/cca1.nbt) | 16 × 5 × 7 | 22 + 7 | 13.223 / 18 | 13.142 / 18 |
-| [CCA 2](../examples/cca2.nbt) | 16 × 9 × 7 | 44 + 12 | 15.402 / 18 | 15.457 / 18 |
-| [Ripple 2](../examples/tiled2_full_adder.nbt) | 10 × 11 × 12 | 28 + 18 | 17.965 / 30 | 18.069 / 32 |
-| [CCA 3](../examples/cca3.nbt) | 16 × 13 × 7 | 66 + 17 | 16.906 / 18 | 16.868 / 18 |
+| [CCA 1](../verification/fixtures/cca1.nbt) | 16 × 5 × 7 | 22 + 7 | 13.223 / 18 | 13.142 / 18 |
+| [CCA 2](../verification/fixtures/cca2.nbt) | 16 × 9 × 7 | 44 + 12 | 15.402 / 18 | 15.457 / 18 |
+| [Ripple 2](../verification/fixtures/tiled2_full_adder.nbt) | 10 × 11 × 12 | 28 + 18 | 17.965 / 30 | 18.069 / 32 |
+| [CCA 3](../verification/fixtures/cca3.nbt) | 16 × 13 × 7 | 66 + 17 | 16.906 / 18 | 16.868 / 18 |
 | [CCA 4](../examples/cca4.nbt) | 16 × 17 × 7 | 88 + 22 | 17.023 / 18 | 17.005 / 18 |
-| [Ripple 4](../examples/tiled4_full_adder.nbt) | 10 × 19 × 12 | 56 + 36 | 29.543 / 46 | 29.655 / 46 |
+| [Ripple 4](../verification/fixtures/tiled4_full_adder.nbt) | 10 × 19 × 12 | 56 + 36 | 29.543 / 46 | 29.655 / 46 |
 
 Four-digit CCA settled sooner on 1,826 stress trials, tied on 76 and took longer on 114. At two digits the counts were 1,055, 309 and 652. The four-digit build saves eight floor cells but needs six more blocks east to west and 18 more devices. These are paired comparisons with Hexwire's ripple layouts. Timing can vary with block update order and the adder can glitch before settling.

@@ -239,7 +239,7 @@ public class Probe {
                 case "min", "old_min", "v1_min", "wire_min" -> first == Math.min(x,y);
                 case "max", "old_max", "stack_max" -> first == Math.max(x,y);
                 case "abs", "old_abs", "v1_abs", "stack_abs", "wire_abs" -> first == Math.abs(x-y);
-                case "carry", "old_carry", "fast_carry", "wire_carry", "v1_wire_carry", "v2_wire_carry", "tile_carry" ->
+                case "carry", "v1_low_carry", "old_carry", "fast_carry", "wire_carry", "v1_wire_carry", "v2_wire_carry", "tile_carry" ->
                     first == (x+y>=16?15:0);
                 case "sort", "v1_sort", "wire_sort" -> first == Math.min(x,y) && read(world,1) == Math.max(x,y);
                 case "overflow" -> first == (x+y>=16?15:0) && read(world,1) == Math.max(0,x+y-16);
@@ -632,7 +632,7 @@ public class Probe {
                 {68,276}, {92,276}, {116,276}, {140,276}, {164,276},
                 {68,308}, {88,308}, {108,308}, {128,308}, {152,308}, {176,308}, {200,308}, {224,308},
                 {68,180}, {88,180}, {108,180}, {128,180}, {148,180}, {168,180},
-                {190,180}, {214,180}, {238,180}, {184,276}, {208,276}
+                {190,180}, {214,180}, {238,180}, {184,276}, {208,276}, {208,160}, {224,160}
             };
             String[] extraIds = {
                 "full_adder", "full_subtractor", "full_carry", "full_borrow",
@@ -645,7 +645,8 @@ public class Probe {
                 "tile_carry", "tile_half_adder", "tile_full_adder", "tile_full_subtractor",
                 "tiled2_carry", "tiled2_abs", "tiled2_full_adder", "tiled2_full_subtractor",
                 "auto_wire_min", "auto_wire_sort", "auto_wire_carry", "auto_wire_sat_add", "auto_sat_add", "auto_full_carry",
-                "low_adder", "low_full_adder", "low_stack_full_adder", "low_stack_full_subtractor", "low_carry"
+                "low_adder", "low_full_adder", "low_stack_full_adder", "low_stack_full_subtractor", "low_carry",
+                "v1_fast_adder", "v1_low_carry"
             };
             for (int idx = 0; idx < extraIds.length; idx++) {
                 String id = extraIds[idx];
@@ -718,6 +719,8 @@ public class Probe {
                 compare("full_adder","stack_full_adder");
                 compare("adder","low_adder");
                 compare("carry","low_carry");
+                compare("v1_low_carry","low_carry");
+                compare("v1_fast_adder","fast_adder");
                 compare("full_adder","low_full_adder");
                 compare("stack_full_adder","low_stack_full_adder");
                 compare("stack_full_subtractor","low_stack_full_subtractor");

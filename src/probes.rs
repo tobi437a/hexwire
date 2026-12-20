@@ -55,6 +55,60 @@ fn fixtures() -> Vec<Probe> {
         }
     };
     vec![
+        // A wakes the subtractor, B restores the old difference, then
+        // the delayed C side arrives just before the pending tick fires.
+        Probe {
+            name: "pending_compare",
+            board: Layout(vec![
+                (Pos(-2, 0, 0), Source(A)),
+                (Pos(-1, 0, 0), Comparator(West, Compare)),
+                (Pos(0, 0, -2), Source(B)),
+                (Pos(0, 0, -1), Comparator(North, Compare)),
+                (Pos(0, 0, 3), Source(C)),
+                (Pos(0, 0, 2), Comparator(South, Compare)),
+                (Pos(0, 0, 1), Comparator(South, Compare)),
+                (Pos(0, 0, 0), Comparator(West, Sub)),
+                (Pos(1, 0, 0), Solid),
+                (Pos(1, 1, 0), Pad),
+            ]),
+            targets: vec![table3(|a, b, c| a.saturating_sub(b.max(c)))],
+        },
+        // The subtractor and B's second reader both feed diodes. A's
+        // reader schedules the subtractor first despite the longer path.
+        Probe {
+            name: "queue_order",
+            board: Layout(vec![
+                (Pos(-2, 0, 0), Source(A)),
+                (Pos(-1, 0, 0), Comparator(West, Compare)),
+                (Pos(0, 0, -3), Source(B)),
+                (Pos(0, 0, -2), Comparator(North, Compare)),
+                (Pos(0, 0, -1), Comparator(North, Compare)),
+                (Pos(0, 0, 0), Comparator(West, Sub)),
+                (Pos(1, 0, 0), Comparator(West, Compare)),
+                (Pos(2, 0, 0), Solid),
+                (Pos(2, 1, 0), Pad),
+            ]),
+            targets: vec![table(u8::saturating_sub).to_vec()],
+        },
+        // The same stone feeds both ports via separate dust. Its west
+        // branch can wake the subtractor before the north branch catches up.
+        Probe {
+            name: "dust_fork",
+            board: Layout(vec![
+                (Pos(2, 0, 0), Source(A)),
+                (Pos(1, 0, 0), Comparator(East, Compare)),
+                (Pos(0, 0, 0), Solid),
+                (Pos(0, 0, -1), Wire),
+                (Pos(-1, 0, 0), Wire),
+                (Pos(-1, 0, 3), Source(B)),
+                (Pos(-1, 0, 2), Comparator(South, Compare)),
+                (Pos(-1, 0, 1), Comparator(South, Compare)),
+                (Pos(-1, 0, -1), Comparator(South, Sub)),
+                (Pos(-1, 0, -2), Solid),
+                (Pos(-1, 1, -2), Pad),
+            ]),
+            targets: vec![table(|a, b| b.saturating_sub(a)).to_vec()],
+        },
         step("stairs", Solid, None),
         step("glass_step", Glass, None),
         step("slab_step", TopSlab, None),
@@ -502,6 +556,39 @@ mod tests {
             .unwrap();
         let (_, t) = check_and_time(&p.board, &p.targets).unwrap();
         assert_eq!((t.trials, t.total, t.worst), (512, 2710, 6));
+    }
+
+    #[test]
+    fn vanilla_tick_four_depends_on_who_scheduled_the_comparator() {
+        fn check<const W: usize>(name: &str, pos: Pos, from: usize, to: usize, expected: u8) {
+            let probe = fixtures().into_iter().find(|f| f.name == name).unwrap();
+            let c = Compiled::build(&probe.board, 1).unwrap();
+            let id = c.grid.id(pos).unwrap();
+            let inputs = inputs_for::<W>();
+            let settled = c.settled(&inputs);
+            // Mix the transition with unchanged lanes in every bit plane.
+            let rows: [usize; 512] = std::array::from_fn(|i| if i % 2 == 0 { to } else { from });
+            let current = inputs.map(|v| v.permute(&rows));
+            let mut frames = vec![];
+            c.simulate(&settled, &[from; 512], &current, |vals| {
+                frames.push(vals[id]);
+                true
+            });
+            for (lane, row) in rows.into_iter().enumerate() {
+                let tick4 = if row == to {
+                    expected
+                } else {
+                    settled[id].at(from)
+                };
+                assert_eq!(frames[2].at(lane), tick4, "{name} lane {lane}");
+                assert_eq!(frames.last().unwrap().at(lane), settled[id].at(row));
+            }
+        }
+        // Standard trials 2 and 286. The first subtractor still sees
+        // the old side. The second sees C even though A-B stayed at 3.
+        check::<4>("queue_order", Pos(0, 0, 0), 88, 196, 4);
+        check::<8>("pending_compare", Pos(0, 0, 0), 65, 338, 0);
+        check::<4>("dust_fork", Pos(-1, 0, -1), 0, 0x27, 5);
     }
 
     #[test]

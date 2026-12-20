@@ -188,7 +188,8 @@ fn summarize_wrong(wrong: &[[u64; 8]], glitches: Glitches) -> Timing {
     }
 }
 
-/// Fast exact discrete-tick timing directly on a logical `(cells, pads)` DAG.
+/// Pre-placement timing estimate. The logical DAG lacks physical diode
+/// priorities and neighbor order, so this assumes level order.
 /// Used to prune slower networks before running 2D placement.
 pub(crate) fn time_network<const W: usize>(
     cells: &[Cell],
@@ -391,7 +392,7 @@ impl Compiled {
     ) -> Result<Timing, String> {
         let mut timing = self.check_bounded(targets, &competitive)?;
         if robust {
-            self.reverse_depth_ties();
+            self.reverse_ties();
             let other = self.check_bounded(targets, |alt| {
                 competitive(Timing {
                     glitches: timing.glitches.max(alt.glitches),

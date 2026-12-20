@@ -2,3 +2,4 @@
 *.nbt
 !examples/*.nbt
 !verification/before/*.nbt
+!verification/fixtures/*.nbt
