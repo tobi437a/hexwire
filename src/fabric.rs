@@ -22,14 +22,14 @@ const AREA_3IN: i32 = 64;
 enum Node {
     Device(Cell),
     Passive(Block),
-    Fork(usize),
+    Fork,
 }
 
 impl Node {
     fn block(self, d: Dir) -> Block {
         match self {
             Self::Passive(b) => b,
-            Self::Fork(_) => Conductor(d),
+            Self::Fork => Conductor,
             Self::Device(Cell::Level(_) | Cell::Read(_) | Cell::Buffer(..)) => {
                 Comparator(d, Mode::Compare)
             }
@@ -201,7 +201,7 @@ impl Graph {
                     if other_uses + pad_uses > 0 {
                         let fork = *fork_for[di].get_or_insert_with(|| {
                             let f = graph.nodes.len();
-                            graph.nodes.push(Node::Fork(di));
+                            graph.nodes.push(Node::Fork);
                             graph.join(di, f);
                             f
                         });
@@ -240,7 +240,7 @@ impl Graph {
                     // Power two independent dust cells from one strong
                     // block. Only one of them receives the other driver.
                     let fork = graph.nodes.len();
-                    graph.nodes.push(Node::Fork(i));
+                    graph.nodes.push(Node::Fork);
                     graph.join(i, fork);
                     graph.join(fork, out);
                     fork_for[i] = Some(fork);
@@ -268,7 +268,7 @@ impl Graph {
             if count > 1 && taps[i] == i && cells[i].is_device() {
                 if fork_fanout && !has_buffer[i] {
                     let fork = graph.nodes.len();
-                    graph.nodes.push(Node::Fork(i));
+                    graph.nodes.push(Node::Fork);
                     graph.join(i, fork);
                     taps[i] = fork;
                 } else {
@@ -337,8 +337,8 @@ impl Graph {
                 let is_leaf = both == 1 && degree[new] == 1;
                 let rigidity = match (graph.nodes[e.from], graph.nodes[e.to]) {
                     (Node::Passive(b), Node::Device(_)) if !matches!(b, Source(_)) => 3u8,
-                    (Node::Passive(_), _) | (Node::Fork(_), _) => 2u8,
-                    (Node::Device(_), Node::Passive(_) | Node::Fork(_)) => 1u8,
+                    (Node::Passive(_), _) | (Node::Fork, _) => 2u8,
+                    (Node::Device(_), Node::Passive(_) | Node::Fork) => 1u8,
                     _ => 0u8,
                 };
                 let local = !graph.links.is_empty()
@@ -653,7 +653,7 @@ impl Routing<'_> {
                         || !self.at(r).is_some_and(|u| {
                             driver(u, d)
                                 || u.dust()
-                                || matches!(u, Solid | Conductor(_) | InputWire(_))
+                                || matches!(u, Solid | Conductor | InputWire(_))
                         })
                 });
             }
@@ -672,7 +672,7 @@ impl Routing<'_> {
                 return false;
             }
         }
-        if matches!(b, Conductor(_))
+        if matches!(b, Conductor)
             && DIRS.iter().any(|&d| {
                 let q = p.step(d);
                 self.at(q).is_some_and(Block::dust)
@@ -696,7 +696,7 @@ impl Routing<'_> {
                                     && self.at(r).is_some_and(|u| {
                                         driver(u, d2)
                                             || u.dust()
-                                            || matches!(u, Conductor(_) | InputWire(_))
+                                            || matches!(u, Conductor | InputWire(_))
                                     })
                             }))
                 })
@@ -721,7 +721,7 @@ impl Routing<'_> {
                             && self.at(r).is_some_and(|u| {
                                 driver(u, d2)
                                     || u.dust()
-                                    || matches!(u, Solid | Conductor(_) | InputWire(_))
+                                    || matches!(u, Solid | Conductor | InputWire(_))
                             })
                     });
                 }
@@ -891,7 +891,7 @@ impl Routing<'_> {
             return;
         };
         let head = match self.graph.nodes[e.from] {
-            Node::Passive(_) | Node::Fork(_) => Port::Any,
+            Node::Passive(_) | Node::Fork => Port::Any,
             Node::Device(_) => Port::Output,
         };
         let forward = self.poses[e.from].is_some();
@@ -905,7 +905,7 @@ impl Routing<'_> {
             |b: [i32; 4], q: Pos| [b[0].min(q.0), b[1].max(q.0), b[2].min(q.2), b[3].max(q.2)];
         let need_wire_for_side = matches!(
             self.graph.nodes[e.from],
-            Node::Passive(InputWire(_)) | Node::Fork(_)
+            Node::Passive(InputWire(_)) | Node::Fork
         ) && matches!(e.port, Port::Side);
         for d in src.options(facing) {
             let q = p.step(d);
@@ -916,54 +916,46 @@ impl Routing<'_> {
             // read. A wire or strongly powered stone also allows a turn.
             let via = match (self.graph.nodes[e.from], self.graph.nodes[e.to]) {
                 (Node::Passive(Source(_)), _) => Solid,
-                (Node::Passive(InputWire(_)) | Node::Fork(_), Node::Device(_)) => Wire,
+                (Node::Passive(InputWire(_)) | Node::Fork, Node::Device(_)) => Wire,
                 (Node::Device(_), Node::Device(_)) => Wire,
-                (Node::Device(_), Node::Passive(_)) => Conductor(d.opposite()),
+                (Node::Device(_), Node::Passive(_)) => Conductor,
                 _ => continue,
             };
             let is_stone_via = matches!(
                 self.graph.nodes[e.from],
-                Node::Passive(InputWire(_)) | Node::Fork(_)
+                Node::Passive(InputWire(_)) | Node::Fork
             );
             let bq = ext(bounds, q);
             for f in [d, d.sides()[0], d.sides()[1]] {
                 if via == Solid && f != d {
                     continue;
                 }
-                let block = if !forward && matches!(via, Conductor(_)) {
-                    Conductor(f)
-                } else {
-                    via
-                };
                 let mark = self.board.0.len();
-                let shared_owner = if is_stone_via && block == Wire {
+                let shared_owner = if is_stone_via && via == Wire {
                     self.poses[e.from].map(|(pos, _)| pos).or(Some(q.step(f)))
                 } else {
                     None
                 };
-                if self.put(q, block, None, shared_owner) {
+                if self.put(q, via, None, shared_owner) {
                     self.connect(i, end, q.step(f), f.opposite(), dst, bq, long_turns, best);
                     self.truncate(mark);
                 }
-                if !is_stone_via && via == Wire && matches!(e.port, Port::Rear) {
-                    let c = if !forward {
-                        Conductor(f)
-                    } else {
-                        Conductor(d.opposite())
-                    };
-                    if self.put(q, c, None, None) {
-                        self.connect(i, end, q.step(f), f.opposite(), dst, bq, long_turns, best);
-                        self.truncate(mark);
-                    }
+                if !is_stone_via
+                    && via == Wire
+                    && matches!(e.port, Port::Rear)
+                    && self.put(q, Conductor, None, None)
+                {
+                    self.connect(i, end, q.step(f), f.opposite(), dst, bq, long_turns, best);
+                    self.truncate(mark);
                 }
                 if !is_stone_via && via == Wire && long_turns > 0 {
                     let qf = q.step(f);
                     let bqf = ext(bq, qf);
                     for g in [f, f.sides()[0], f.sides()[1]] {
                         let (a, b) = if forward {
-                            (Conductor(d.opposite()), Wire)
+                            (Conductor, Wire)
                         } else {
-                            (Wire, Conductor(g))
+                            (Wire, Conductor)
                         };
                         if self.put(q, a, None, None) && self.put(qf, b, None, None) {
                             self.connect(
@@ -1062,7 +1054,7 @@ impl Routing<'_> {
                     .into_iter()
                     .all(|d| !self.at(p.step(d)).is_some_and(|b| driver(b, d)));
             }
-            if !matches!(b, Conductor(_)) {
+            if !matches!(b, Conductor) {
                 return true;
             }
             // A powered stone can fan out to dust and rear ports simultaneously,
@@ -1098,7 +1090,7 @@ impl Routing<'_> {
                         let r = q.step(f);
                         r != p
                             && self.at(r).is_some_and(|b| {
-                                b.dust() || matches!(b, Solid | Conductor(_) | InputWire(_))
+                                b.dust() || matches!(b, Solid | Conductor | InputWire(_))
                             })
                     })
                 {
@@ -1165,13 +1157,6 @@ impl Routing<'_> {
             None
         };
         let mut layout = self.board.clone();
-        for node in &self.graph.nodes {
-            if let Node::Fork(source) = *node {
-                let (p, d) = self.poses[source].unwrap();
-                let q = p.step(d.opposite());
-                layout.0.iter_mut().find(|(pos, _)| *pos == q).unwrap().1 = Conductor(d);
-            }
-        }
         let mut first = pads[0];
         if let Some(d) = flow_dir {
             // Rotate so inputs sit on the West edge and outputs sit on the East edge.

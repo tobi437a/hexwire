@@ -9,7 +9,7 @@ use crate::{
         Layout, Pos,
     },
 };
-use std::fmt::Write;
+use std::{collections::HashSet, fmt::Write};
 
 fn arrow(d: Dir) -> (char, i32) {
     match d {
@@ -50,7 +50,7 @@ impl Symbol {
                     description: format!("Barrel, strength {n}"),
                 };
             }
-            Solid | Conductor(_) => ("##", "#c5ceda", None, "Smooth stone"),
+            Solid | Conductor => ("##", "#c5ceda", None, "Smooth stone"),
             Torch => ("T", "#ff947c", None, "Redstone torch, standing"),
             TopSlab => ("TS", "#a9bacd", None, "Smooth stone top slab"),
             Glass => ("GL", "#b2eafa", None, "Glass"),
@@ -114,12 +114,33 @@ pub fn device_count(count: usize) -> String {
     }
 }
 
-// Names come only from the built-in target list or the literal "table".
+// Names come from built-ins, validated signal identifiers or the literal "table".
 // Never interpolate user paths or file contents into XML.
 pub fn svg(layout: &Layout, count: usize, depth: usize, names: &[String]) -> String {
-    let (Pos(x0, y0, z0), Pos(w, layers, l)) = layout.bounds();
+    render(layout, count, depth, names, None)
+}
+
+pub fn site_svg(
+    layout: &Layout,
+    depth: usize,
+    names: &[String],
+    size: Pos,
+    keep: &HashSet<Pos>,
+) -> String {
+    render(layout, layout.devices(), depth, names, Some((size, keep)))
+}
+
+fn render(
+    layout: &Layout,
+    count: usize,
+    depth: usize,
+    names: &[String],
+    site: Option<(Pos, &HashSet<Pos>)>,
+) -> String {
+    let (Pos(x0, y0, z0), Pos(w, layers, l)) =
+        site.map_or_else(|| layout.bounds(), |(size, _)| (Pos(0, 0, 0), size));
     let stack = (layers > 1).then(|| Grid::new(layout).expect("verified layout"));
-    let h = stack.as_ref().map_or(1, |g| g.size.1);
+    let h = site.map_or_else(|| stack.as_ref().map_or(1, |g| g.size.1), |_| layers);
     let columns = h.min(2);
     let rows = (h + columns - 1) / columns;
     let gap = if stack.is_some() { 40 } else { 0 };
@@ -131,7 +152,11 @@ pub fn svg(layout: &Layout, count: usize, depth: usize, names: &[String]) -> Str
     for layer in 0..h {
         let left = layer % columns * (64 * w + gap);
         let top = layer / columns * (64 * l + gap);
-        let y_level = stack.as_ref().map_or(y0, |g| g.min.1 + layer);
+        let y_level = if site.is_some() {
+            layer
+        } else {
+            stack.as_ref().map_or(y0, |g| g.min.1 + layer)
+        };
         if stack.is_some() {
             writeln!(
                 board,
@@ -151,7 +176,11 @@ pub fn svg(layout: &Layout, count: usize, depth: usize, names: &[String]) -> Str
                         pads.iter().position(|&q| q == p).unwrap_or_default(),
                         names,
                     );
-                    if matches!(b, Solid | Conductor(_))
+                    if site.is_some_and(|(_, keep)| keep.contains(&p)) {
+                        s.label = "K".into();
+                        s.color = "#e5c4aa";
+                        s.description = "Existing block, keep".into();
+                    } else if matches!(b, Solid | Conductor)
                         && let Some(g) = &stack
                     {
                         let mut tile = Symbol::new(b, 0, names);

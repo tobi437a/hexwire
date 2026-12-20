@@ -31,6 +31,8 @@ cargo run --release --locked -- design --help
 
 Choose [one or two outputs](docs/guide.md#built-in-targets) or supply [hex tables](examples/tables/). Add `--inputs wire --flow` for west-to-east connections. The report lists the pads, estimated game ticks and any simulated glitches.
 
+For fixed ports, run `cargo run --release --locked -- route verification/routes/difference.site --nbt difference.nbt`. The [site file](verification/routes/difference.site) sets the size, port locations, device budget and deadline. This [five-comparator subtractor](verification/fixtures/route_difference.svg) reaches the raised east pad in at most eight game ticks across 2,016 vanilla trials. [Route between modules, avoid blocks and stack copies](docs/routing.md).
+
 Try `design carry --2d --pareto` to [compare designs](docs/optimization.md). Add `--pick 2 --nbt carry.nbt` to save the second choice. Use `--optimize` to shrink a single build.
 
 Use a third input to [switch between two operations](docs/selectors.md), or two control bits for a [four-operation ALU](docs/alu.md). Run `cargo run --release --locked -- design alu4 --inputs wire --3d --glitch-free --nbt alu.nbt` for subtraction, clear, capped addition and pass B.

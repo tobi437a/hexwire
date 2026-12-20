@@ -14,7 +14,7 @@ impl Block {
     pub fn conductive(self) -> bool {
         matches!(
             self,
-            Solid | Conductor(_) | InputWire(_) | Source(A | B | C) | Barrel(_)
+            Solid | Conductor | InputWire(_) | Source(A | B | C) | Barrel(_)
         )
     }
 
@@ -23,12 +23,12 @@ impl Block {
     }
 
     pub fn needs_floor(self) -> bool {
-        !matches!(self, Solid | Conductor(_) | Glass | TopSlab | Source(FULL))
+        !matches!(self, Solid | Conductor | Glass | TopSlab | Source(FULL))
     }
 
     pub fn can_rest_on(self, floor: Block) -> bool {
         !self.needs_floor()
-            || matches!(floor, Solid | Conductor(_))
+            || matches!(floor, Solid | Conductor)
             || (floor.supports() && !self.marked())
     }
 
@@ -52,7 +52,6 @@ pub struct Grid {
     pub cells: Vec<(Pos, Block)>,
     pub min: Pos,
     pub size: Pos,
-    pub planar: bool,
     index: Vec<Option<usize>>,
 }
 
@@ -80,7 +79,6 @@ impl Grid {
             cells: Vec::with_capacity(board.0.len() * 2),
             min,
             size,
-            planar,
             index: vec![None; (size.0 * size.1 * size.2) as usize],
         };
         // Claim explicit blocks first so placement order cannot hide a collision.

@@ -135,7 +135,7 @@ public class Probe {
                 throw new AssertionError("Expected three single wire inputs on " + name);
             threeInput = !c.isEmpty() || (!tables.isEmpty() && tables.get(0).length() == 512)
                     || name.startsWith("full_") || name.contains("full_");
-            boolean twoOutputs = name.equals("rom_product") || name.equals("abs_equal") || name.endsWith("adder") || name.endsWith("subtractor") || name.endsWith("split_add")
+            boolean twoOutputs = name.equals("rom_product") || name.equals("abs_equal") || name.equals("route_branch") || name.endsWith("adder") || name.endsWith("subtractor") || name.endsWith("split_add")
                     || name.endsWith("sort") || name.equals("overflow");
             int outputs = tiled2 ? (threeInput ? 3 : 2)
                     : (tables.isEmpty() ? (twoOutputs ? 2 : 1) : tables.size());
@@ -172,9 +172,31 @@ public class Probe {
             boolean wired = name.equals("wired_adder");
             var template = world.getServer().getStructureTemplateManager()
                     .get(Identifier.parse("hexwire:" + (wired ? "v4_adder" : name))).orElseThrow();
+            if (name.equals("route_branch")) {
+                for (int y=0;y<4;y++) world.setBlockAndUpdate(origin.offset(12,y,3),Blocks.STONE.defaultBlockState());
+            }
             if (!template.placeInWorld(world, origin, origin, new StructurePlaceSettings(), world.getRandom(), 3))
                 throw new AssertionError("Placement failed");
             scan(world,origin,template.getSize().getX(),template.getSize().getY(),template.getSize().getZ());
+            if (name.equals("route_difference")) {
+                if (!pads.equals(List.of(origin.offset(11,3,4))) || !a.equals(List.of(origin.offset(-2,2,2)))
+                        || !b.equals(List.of(origin.offset(-2,2,6)))) throw new AssertionError("Moved difference ports");
+            }
+            if (name.equals("route_branch")) {
+                if (!pads.equals(List.of(origin.offset(9,2,0),origin.offset(16,2,6))))
+                    throw new AssertionError("Moved branch ports");
+                for (int y=0;y<4;y++) if (!world.getBlockState(origin.offset(12,y,3)).is(Blocks.STONE))
+                    throw new AssertionError("Replaced existing stone");
+            }
+            if (name.equals("tiled2_route_difference")) {
+                if (!pads.equals(List.of(origin.offset(4,3,11),origin.offset(4,9,11))))
+                    throw new AssertionError("Moved stacked ports");
+                for (BlockPos pad : pads) {
+                    world.setBlockAndUpdate(pad.south().below(),Blocks.SMOOTH_STONE.defaultBlockState());
+                    world.setBlockAndUpdate(pad.south(),Blocks.COMPARATOR.defaultBlockState()
+                            .setValue(ComparatorBlock.FACING,Direction.NORTH));
+                }
+            }
             if (wired) {
                 // Read the carry's gold support from the east, under the
                 // conductor. Measure the external dust instead of the pad.
@@ -235,6 +257,14 @@ public class Probe {
                 if (elapsed == WINDOW-1) trace.append('\n');
                 return;
             }
+            // External comparators take two ticks before driving the port.
+            if (name.equals("route_flag") && elapsed>=18 && read(world,0)!=(x+y>=16 ? 11 : 0))
+                throw new AssertionError("Carry missed its strength or deadline");
+            if (name.equals("route_difference") && elapsed>=10 && read(world,0)!=Math.max(0,x-y))
+                throw new AssertionError("Difference missed its 8-tick deadline");
+            if (name.equals("route_branch") && ((elapsed>=14 && read(world,0)!=Math.max(x,y))
+                    || (elapsed>=22 && read(world,1)!=Math.max(0,x-y))))
+                throw new AssertionError("Branch missed an output deadline");
             int sum = x + y + cin;
             int first = read(world,0);
             int idx = cin * 256 + 16*x + y;
@@ -270,6 +300,9 @@ public class Probe {
                 case "select_min" -> first == (cin==0 ? Math.min(x,y) : Math.max(x,y));
                 case "select_sat", "select_sat_free" -> first == (cin==0 ? Math.max(0,x-y) : Math.min(15,x+y));
                 case "select_wrap" -> first == Math.floorMod(cin==0 ? x+y : x-y,16);
+                case "route_flag" -> first == (x+y>=16 ? 11 : 0);
+                case "route_difference" -> first == Math.max(0,x-y);
+                case "route_branch" -> first == Math.max(x,y) && read(world,1) == Math.max(0,x-y);
                 case "equal" -> first == (x==y ? 15 : 0);
                 case "unequal" -> first == (x!=y ? 15 : 0);
                 case "within_two" -> first == (Math.abs(x-y)<=2 ? 15 : 0);
@@ -293,6 +326,15 @@ public class Probe {
                     first == sum%16 && read(world,1) == (sum>=16?15:0);
                 case "full_subtractor", "v1_full_subtractor", "stack_full_subtractor", "wire_full_subtractor", "tile_full_subtractor" ->
                     first == Math.floorMod(x-y-cin,16) && read(world,1) == (x < y + cin ? 15 : 0);
+                case "tiled2_route_difference" -> {
+                    int lo = Math.max(0,x-y), hi = Math.max(0,x1-y1);
+                    boolean ready = first == lo && read(world,1) == hi;
+                    if (elapsed>=10 && !ready) throw new AssertionError("Stack missed an 8-tick deadline");
+                    if (elapsed>=12 && (world.getSignal(pads.get(0).south(),Direction.NORTH)!=lo
+                            || world.getSignal(pads.get(1).south(),Direction.NORTH)!=hi))
+                        throw new AssertionError("Incorrect external comparator reading");
+                    yield ready;
+                }
                 case "tiled2_carry" ->
                     first == (x+y>=16?15:0) && read(world,1) == (x1+y1>=16?15:0);
                 case "tiled2_abs" ->
@@ -627,7 +669,7 @@ public class Probe {
                 world.setChunkForced(cx,12,true);
                 world.setChunkForced(cx,13,true);
                 if (cx<=10) world.setChunkForced(cx,14,true);
-                if (cx<=11) world.setChunkForced(cx,15,true);
+                if (cx<=11 || cx==14 || cx==15) world.setChunkForced(cx,15,true);
                 if (cx<=13) { world.setChunkForced(cx,17,true); world.setChunkForced(cx,18,true); }
                 if (cx<=15) { world.setChunkForced(cx,19,true); world.setChunkForced(cx,20,true); }
                 if (cx>=8) world.setChunkForced(cx,8,true);
@@ -713,7 +755,7 @@ public class Probe {
                 {68,180}, {88,180}, {108,180}, {128,180}, {148,180}, {168,180},
                 {190,180}, {214,180}, {238,180}, {184,276}, {208,276}, {208,160}, {224,160},
                 {68,225}, {88,225}, {108,225}, {128,225}, {148,225}, {168,225},
-                {68,296}, {88,296}, {108,296}, {128,296}, {148,296}
+                {68,296}, {88,296}, {108,296}, {128,296}, {148,296}, {174,296}, {194,292}, {240,244}, {258,163}
             };
             String[] extraIds = {
                 "full_adder", "full_subtractor", "full_carry", "full_borrow",
@@ -729,7 +771,8 @@ public class Probe {
                 "low_adder", "low_full_adder", "low_stack_full_adder", "low_stack_full_subtractor", "low_carry",
                 "v1_fast_adder", "v1_low_carry",
                 "select_mux", "select_abs", "select_min", "select_sat", "select_wrap", "select_sat_free",
-                "equal", "unequal", "within_two", "in_range", "abs_equal"
+                "equal", "unequal", "within_two", "in_range", "abs_equal",
+                "route_difference", "route_branch", "route_flag", "tiled2_route_difference"
             };
             for (int idx = 0; idx < extraIds.length; idx++) {
                 Build build = new Build(extraIds[idx]);

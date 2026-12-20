@@ -100,7 +100,7 @@ impl Search {
             else {
                 continue;
             };
-            if forks && !graph.nodes.iter().any(|n| matches!(n, Node::Fork(_))) {
+            if forks && !graph.nodes.iter().any(|n| matches!(n, Node::Fork)) {
                 continue;
             }
             // An output tail has an exact number of lossy dust steps, just
@@ -235,7 +235,7 @@ fn compile(graph: &Graph) -> Vec<Step> {
 // Vertical ends and standing torches have no horizontal facing.
 fn routes(g: &Graph, e: Edge, mut add: impl FnMut(Dir, Dir, Pos, [Option<(Pos, Block)>; 2])) {
     let (src, dst) = (g.nodes[e.from], g.nodes[e.to]);
-    let input = matches!(src, Node::Passive(InputWire(_)) | Node::Fork(_));
+    let input = matches!(src, Node::Passive(InputWire(_)) | Node::Fork);
     let device = matches!(src, Node::Device(_));
     let dust = matches!(src, Node::Passive(Wire | Pad));
     let out = matches!(dst, Node::Passive(Wire | Pad));
@@ -263,7 +263,7 @@ fn routes(g: &Graph, e: Edge, mut add: impl FnMut(Dir, Dir, Pos, [Option<(Pos, B
     if torch {
         let cap = ORIGIN.above();
         let stone = [Some((cap, Solid)), None];
-        if matches!(dst, Node::Fork(_)) {
+        if matches!(dst, Node::Fork) {
             add(West, West, cap, [None, None]);
             return;
         }
@@ -310,10 +310,10 @@ fn routes(g: &Graph, e: Edge, mut add: impl FnMut(Dir, Dir, Pos, [Option<(Pos, B
                 add(d, f, r, [Some((q, Wire)), None]);
             }
             if device && (out || matches!(e.port, Port::Rear)) {
-                add(d, f, r, [Some((q, Conductor(d.opposite()))), None]);
+                add(d, f, r, [Some((q, Conductor)), None]);
             }
             if device && matches!(dst, Node::Device(_)) {
-                let stone = Some((q, Conductor(d.opposite())));
+                let stone = Some((q, Conductor));
                 for last in [f, f.sides()[0], f.sides()[1]] {
                     add(d, last, r.step(last), [stone, Some((r, Wire))]);
                 }
@@ -334,7 +334,7 @@ fn routes(g: &Graph, e: Edge, mut add: impl FnMut(Dir, Dir, Pos, [Option<(Pos, B
         }
         if device && out {
             for v in [q.above(), q.below()] {
-                add(d, d, v, [Some((q, Conductor(d.opposite()))), None]);
+                add(d, d, v, [Some((q, Conductor)), None]);
             }
         }
         if input && matches!(dst, Node::Device(_)) {

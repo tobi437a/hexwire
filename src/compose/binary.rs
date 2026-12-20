@@ -259,12 +259,12 @@ pub(super) fn route_flag_bridge_z(
     // that `Conductor` (including `cond.below()`) at zero loss!
     if max_height.is_some() {
         let mut conds = Vec::new();
-        if matches!(grid.at(start_o2.below()), Some(Conductor(_))) {
+        if matches!(grid.at(start_o2.below()), Some(Conductor)) {
             conds.push(start_o2.below());
         }
         for d in DIRS {
             let q = start_o2.step(d);
-            if matches!(grid.at(q), Some(Conductor(_))) {
+            if matches!(grid.at(q), Some(Conductor)) {
                 conds.push(q);
             }
         }
@@ -326,7 +326,7 @@ pub(super) fn route_flag_bridge_z(
 }
 
 /// Route binary input `C` from a new port on the target perimeter to Stage 2's
-/// `q2_c` (`Conductor(d)`) via a 1-way `Repeater(d)` + dust path.
+/// `q2_c` (`Conductor`) via a 1-way `Repeater(d)` + dust path.
 /// When `flow_x` is `Some((west_x, east_x))`, the new `C` port must sit on `x == west_x`.
 /// Otherwise, any horizontal perimeter edge of `board` is accepted.
 pub(super) fn route_c_bus(
@@ -477,7 +477,7 @@ pub(super) fn route_c_bus_goal(
             && let Some(port_blocks) = port_ok(rear, d, rep, true)
         {
             let mut res = base.clone();
-            res.0.iter_mut().find(|(p, _)| *p == q2_c).unwrap().1 = Conductor(d);
+            res.0.iter_mut().find(|(p, _)| *p == q2_c).unwrap().1 = Conductor;
             res.0.push((rep, Repeater(d)));
             res.0.extend(port_blocks);
             return Some(res);
@@ -504,7 +504,7 @@ pub(super) fn route_c_bus_goal(
             for d in DIRS {
                 if let Some(port_blocks) = port_ok(cur.step(d), d, cur, true) {
                     let mut res = base.clone();
-                    res.0.iter_mut().find(|(p, _)| *p == q2_c).unwrap().1 = Conductor(dir);
+                    res.0.iter_mut().find(|(p, _)| *p == q2_c).unwrap().1 = Conductor;
                     res.0.push((rep, Repeater(dir)));
                     res.0.push((cur, Wire));
                     res.0.extend(port_blocks);
@@ -531,7 +531,7 @@ pub(super) fn route_c_bus_goal(
                     continue;
                 };
                 let mut res = base.clone();
-                res.0.iter_mut().find(|(p, _)| *p == q2_c).unwrap().1 = Conductor(dir);
+                res.0.iter_mut().find(|(p, _)| *p == q2_c).unwrap().1 = Conductor;
                 res.0.push((rep, Repeater(dir)));
                 res.0.extend(wire_blocks);
                 res.0.extend(port_blocks);

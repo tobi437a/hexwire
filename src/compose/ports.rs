@@ -51,7 +51,7 @@ fn analog_hops(
                 blocks.push((rear, Barrel(15)));
             }
             if through_stone {
-                blocks.push((front, Conductor(facing)));
+                blocks.push((front, Conductor));
             }
             blocks.push((end, destination));
             hops.push((end, blocks));
@@ -300,9 +300,7 @@ pub(super) fn attach_flag_or_pad(
                 let q = pad.step(dir);
                 (q == rep
                     || !grid.at(q).is_some_and(|b| {
-                        b.dust()
-                            || driver(b, dir)
-                            || matches!(b, Solid | Conductor(_) | InputWire(_))
+                        b.dust() || driver(b, dir) || matches!(b, Solid | Conductor | InputWire(_))
                     }))
                     && !grid.at(q.above()).is_some_and(Block::dust)
                     && !grid.at(q.below()).is_some_and(Block::dust)
@@ -317,7 +315,7 @@ pub(super) fn attach_flag_or_pad(
 
 /// For `--flow`, if an input (`A` or `B`) sits slightly East of `west_x`, bring
 /// it to `west_x` by placing `InputWire(id)` (or `Source(id)`) at `(west_x, y, z)`
-/// driving 1 or 2 `Comparator(West, Compare)` hops into `Conductor(West)` at `pos`.
+/// driving 1 or 2 `Comparator(West, Compare)` hops into `Conductor` at `pos`.
 pub(super) fn align_input_to_west(
     board: &Layout,
     inp_pos: Pos,
@@ -333,7 +331,7 @@ pub(super) fn align_input_to_west(
         return None;
     }
     let mut base = board.clone();
-    base.0.iter_mut().find(|(p, _)| *p == inp_pos)?.1 = Conductor(West);
+    base.0.iter_mut().find(|(p, _)| *p == inp_pos)?.1 = Conductor;
     let grid = Grid::new(&base).ok()?;
     let y = inp_pos.1;
     let z = inp_pos.2;
@@ -392,7 +390,7 @@ pub(super) fn align_input_to_west(
             return None;
         }
         added.push((cmp1, Comparator(West, Mode::Compare)));
-        added.push((mid, Conductor(West)));
+        added.push((mid, Conductor));
         added.push((cmp2, Comparator(West, Mode::Compare)));
     }
     base.0.extend(added);

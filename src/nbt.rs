@@ -97,7 +97,7 @@ fn state(grid: &Grid, pos: Pos, block: Block) -> State {
             State("barrel", vec![("facing", "up"), ("open", "false")])
         }
         Block::Source(_) => unreachable!("zero wires are eliminated by synthesis"),
-        Block::Solid | Block::Conductor(_) => State(stone, vec![]),
+        Block::Solid | Block::Conductor => State(stone, vec![]),
         Block::Torch => State("redstone_torch", vec![("lit", "true")]),
         Block::TopSlab => State(
             "smooth_stone_slab",
@@ -106,16 +106,11 @@ fn state(grid: &Grid, pos: Pos, block: Block) -> State {
         Block::Glass => State("glass", vec![]),
         Block::InputWire(_) => State("smooth_stone", vec![]),
         Block::Pad | Block::Wire => {
-            // Preserve the established planar fixtures, which reshape on load.
-            let [north, south, west, east] = if grid.planar {
-                ["none", "none", "side", "side"]
-            } else {
-                grid.arms(pos).map(|a| match a {
-                    Arm::None => "none",
-                    Arm::Side => "side",
-                    Arm::Up => "up",
-                })
-            };
+            let [north, south, west, east] = grid.arms(pos).map(|a| match a {
+                Arm::None => "none",
+                Arm::Side => "side",
+                Arm::Up => "up",
+            });
             State(
                 "redstone_wire",
                 vec![
@@ -139,35 +134,38 @@ pub struct Structure {
 }
 
 pub fn structure(layout: &Layout) -> Result<Structure, String> {
+    let grid = Grid::new(layout)?;
+    encode(&grid, grid.min, grid.size, |_| true)
+}
+
+pub fn encode(
+    grid: &Grid,
+    Pos(x0, y0, z0): Pos,
+    Pos(w, h, l): Pos,
+    include: impl Fn(Pos) -> bool,
+) -> Result<Structure, String> {
     let mut palette = Vec::new();
     let mut placed = Vec::new();
     let mut comparators = 0;
     let mut repeaters = 0;
     let mut torches = 0;
-    let grid = Grid::new(layout)?;
-    let Pos(x0, y0, z0) = grid.min;
-    let Pos(w, h, l) = grid.size;
-    let mut emit = |pos @ Pos(x, y, z): Pos, block| {
+    for &(pos @ Pos(x, y, z), block) in &grid.cells {
+        if !include(pos) {
+            continue;
+        }
+        if !(0..w).contains(&(x - x0)) || !(0..h).contains(&(y - y0)) || !(0..l).contains(&(z - z0))
+        {
+            return Err("block outside export area".into());
+        }
         comparators += usize::from(matches!(block, Block::Comparator(..)));
         repeaters += usize::from(matches!(block, Block::Repeater(..)));
         torches += usize::from(block == Block::Torch);
-        let state = state(&grid, pos, block);
+        let state = state(grid, pos, block);
         let idx = palette.iter().position(|v| *v == state).unwrap_or_else(|| {
             palette.push(state);
             palette.len() - 1
         });
         placed.push(([x - x0, y - y0, z - z0], idx as i32, block));
-    };
-    if grid.planar {
-        // Keep the original palette insertion order for flat structures.
-        for &(p, b) in &layout.0 {
-            emit(p.below(), Block::Solid);
-            emit(p, b);
-        }
-    } else {
-        for &(p, b) in &grid.cells {
-            emit(p, b);
-        }
     }
     let mut n = Nbt::default();
     n.tag(COMPOUND, "");

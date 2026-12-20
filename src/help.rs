@@ -6,6 +6,7 @@ pub const HELP: &str = "Hexwire | Analog redstone for Minecraft Java Edition
   hexwire cca --slices 4 --nbt adder16.nbt
 
   design   Build one or two outputs from named targets or hex tables
+  route    Connect modules at fixed ports, see route --help
   cca      Add one to four hex digits with carry-in and wire inputs
   solve    Search comparator logic for a single two-input target
 
@@ -69,3 +70,16 @@ Enumerate 0..6 logical comparators (default limit 4).
 Use design for physical builds, timing and SVG plans.";
 
 pub const PROBE_HELP: &str = "hexwire probes-3d DIR [--check|--stress]";
+
+pub const ROUTE_HELP: &str = "hexwire route SITE [--nbt FILE] [--svg FILE]
+
+Specify one slice, including supports. Faces point out of the area.
+  area 12 6 10
+  bus input 0 2 2 west 4 A B
+  module result sub A B
+  output result 11 3 4 east ticks 8 strength 15
+
+Use input NAME X Y Z FACE for individual ports. Repeat output lines for fan-out.
+Use a target or @file.hex and earlier signal names for each module.
+Optional directives include forbid X Y Z [X Y Z], keep stone|glass X Y Z [X Y Z],
+limit comparators N, and stack x|y|z PITCH COPIES. See docs/routing.md.";

@@ -90,3 +90,7 @@ within_two                 nbt+svg  design within:2 --inputs wire --3d --torches
 in_range                   nbt      design range:3:9 --inputs wire --3d --torches
 abs_equal                  nbt      design abs eq --inputs wire --3d --torches
 rom_remap                  nbt      design --table examples/tables/remap.hex --inputs wire
+route_difference           nbt+svg  route verification/routes/difference.site
+route_branch               nbt+svg  route verification/routes/branch.site
+route_flag                 nbt+svg  route verification/routes/flag.site
+tiled2_route_difference    nbt      route verification/routes/stack.site

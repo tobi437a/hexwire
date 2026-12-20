@@ -1,0 +1,4 @@
+area 13 3 6
+bus input 0 1 1 west 3 A B
+module flag carry A B
+output flag 12 1 3 east strength 11 ticks 16

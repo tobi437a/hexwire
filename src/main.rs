@@ -10,6 +10,7 @@ mod nbt;
 mod physical;
 mod plan;
 mod probes;
+mod route;
 mod search;
 mod settled;
 mod specs;
@@ -418,6 +419,8 @@ fn run() -> Result<(), String> {
     let help = matches!(args.peek().map(String::as_str), Some("--help" | "-h"));
     let usage = match command.as_str() {
         "" | "help" | "-h" | "--help" => HELP,
+        "route" if !help => return route::run(args),
+        "route" => help::ROUTE_HELP,
         "design" if !help => return run_design(args),
         "design" => DESIGN_HELP,
         "cca" if !help => return cca::run(args),

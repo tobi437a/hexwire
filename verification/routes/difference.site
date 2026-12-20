@@ -1,0 +1,5 @@
+area 12 6 10
+bus input 0 2 2 west 4 A B
+module result sub A B
+output result 11 3 4 east ticks 8 strength 15
+limit comparators 10

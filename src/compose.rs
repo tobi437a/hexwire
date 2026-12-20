@@ -232,8 +232,10 @@ fn join(
     }
     for &(p, b) in &second.0 {
         let block = if p == input {
-            let Some((_, dir, _)) = coupler else { continue };
-            Conductor(dir)
+            if coupler.is_none() {
+                continue;
+            }
+            Conductor
         } else {
             b
         };
@@ -301,7 +303,7 @@ impl Ranked<'_> {
                     } else {
                         // A barrel needs an analog reader. Feed its former
                         // location through stone so all consumers still see C.
-                        candidate.0[i].1 = Conductor(d);
+                        candidate.0[i].1 = Conductor;
                         p = p.step(d);
                         if board.at(p).is_some() {
                             break;

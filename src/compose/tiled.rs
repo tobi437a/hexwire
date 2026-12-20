@@ -111,7 +111,7 @@ fn route_tiled_leg(
             // Dust at `p` must not receive strong power or dust/arm coupling from adjacent slices.
             if grid
                 .at(ps.above())
-                .is_some_and(|b| matches!(b, Source(FULL) | Conductor(_) | InputWire(_)))
+                .is_some_and(|b| matches!(b, Source(FULL) | Conductor | InputWire(_)))
             {
                 return false;
             }
@@ -123,7 +123,7 @@ fn route_tiled_leg(
                         || matches!(
                             b,
                             Source(FULL)
-                                | Conductor(_)
+                                | Conductor
                                 | InputWire(_)
                                 | Comparator(..)
                                 | Repeater(_)
@@ -171,12 +171,12 @@ fn route_tiled_leg(
     }
     if is_3d {
         let mut conds = Vec::new();
-        if matches!(grid.at(start_f.below()), Some(Conductor(_))) {
+        if matches!(grid.at(start_f.below()), Some(Conductor)) {
             conds.push(start_f.below());
         }
         for d in DIRS {
             let q = start_f.step(d);
-            if matches!(grid.at(q), Some(Conductor(_))) {
+            if matches!(grid.at(q), Some(Conductor)) {
                 conds.push(q);
             }
         }
@@ -409,7 +409,7 @@ fn route_carry_dual(
             let rs = rep.offset(s * delta.0, s * delta.1, s * delta.2);
             let no_merge_above = !grid
                 .at(ms.above())
-                .is_some_and(|b| matches!(b, Source(FULL) | Conductor(_) | InputWire(_)));
+                .is_some_and(|b| matches!(b, Source(FULL) | Conductor | InputWire(_)));
             let no_merge_adj = DIRS.iter().all(|&d| {
                 let q = ms.step(d);
                 let sup_q = ms.below().step(d);
@@ -418,7 +418,7 @@ fn route_carry_dual(
                         || matches!(
                             b,
                             Source(FULL)
-                                | Conductor(_)
+                                | Conductor
                                 | InputWire(_)
                                 | Comparator(..)
                                 | Repeater(_)

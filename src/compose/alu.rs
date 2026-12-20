@@ -42,7 +42,7 @@ fn delays(board: &Layout, port: Pos, flow: bool, spare: usize) -> Vec<Layout> {
             let (_, input) = l.0.remove(index);
             let mut end = port;
             if keep {
-                l.0.push((port, Conductor(dir)));
+                l.0.push((port, Conductor));
                 end = end.step(dir);
             }
             for _ in 0..spare {
@@ -116,7 +116,7 @@ fn attach(ranked: &mut Ranked, core: &Layout, operand: Id, control: Id, front: O
         } else {
             for side in dir.sides() {
                 let mut board = core.clone();
-                board.0.iter_mut().find(|(q, _)| *q == p).unwrap().1 = Conductor(dir);
+                board.0.iter_mut().find(|(q, _)| *q == p).unwrap().1 = Conductor;
                 board.0.extend([
                     (gate, Comparator(dir, Mode::Sub)),
                     (rear, InputWire(operand)),

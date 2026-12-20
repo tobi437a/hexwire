@@ -863,7 +863,7 @@ mod tests {
                 .layout
                 .0
                 .iter()
-                .any(|(_, b)| matches!(b, Block::Conductor(_)))
+                .any(|(_, b)| matches!(b, Block::Conductor))
         );
         check(&compact.layout, &target).unwrap();
     }

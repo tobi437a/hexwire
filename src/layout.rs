@@ -43,7 +43,7 @@ impl Pos {
 }
 
 // Java's 'facing' property points back toward the rear input.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Dir {
     West,
     East,
@@ -52,7 +52,7 @@ pub enum Dir {
 }
 
 impl Dir {
-    fn rotate(self) -> Self {
+    pub fn rotate(self) -> Self {
         match self {
             Self::West => Self::North,
             Self::East => Self::South,
@@ -97,7 +97,7 @@ pub enum Block {
     Solid,
     Glass,
     TopSlab,
-    Conductor(Dir),
+    Conductor,
     Wire,
     Pad,
 }
@@ -109,7 +109,7 @@ impl Layout {
     pub fn rotate(&mut self) {
         for (p, b) in &mut self.0 {
             *p = p.rotate();
-            if let Block::Comparator(d, _) | Block::Repeater(d) | Block::Conductor(d) = b {
+            if let Block::Comparator(d, _) | Block::Repeater(d) = b {
                 *d = d.rotate();
             }
         }
@@ -118,7 +118,7 @@ impl Layout {
     pub fn flip_z(&mut self) {
         for (p, b) in &mut self.0 {
             *p = p.flip_z();
-            if let Block::Comparator(d, _) | Block::Repeater(d) | Block::Conductor(d) = b {
+            if let Block::Comparator(d, _) | Block::Repeater(d) = b {
                 *d = d.flip_z();
             }
         }

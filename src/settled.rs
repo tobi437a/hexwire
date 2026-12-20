@@ -576,7 +576,7 @@ mod tests {
         let b = Layout(vec![
             (Pos(0, 0, 0), Source(A)),
             (Pos(1, 0, 0), Comparator(West, Compare)),
-            (Pos(2, 0, 0), Conductor(West)),
+            (Pos(2, 0, 0), Conductor),
             (Pos(2, 0, -1), Pad),
             (Pos(2, 0, 1), Comparator(South, Compare)),
             (Pos(2, 0, 2), Source(B)),

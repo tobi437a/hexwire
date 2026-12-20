@@ -23,7 +23,7 @@ fn factor(target: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
 
 // Expose the other operand on the same west edge as the first stage.
 fn extend(board: &mut Layout, p: Pos, west: i32, bend: i32) {
-    board.0.iter_mut().find(|(q, _)| *q == p).unwrap().1 = Conductor(West);
+    board.0.iter_mut().find(|(q, _)| *q == p).unwrap().1 = Conductor;
     let p = if bend == 0 {
         p
     } else {
@@ -32,12 +32,12 @@ fn extend(board: &mut Layout, p: Pos, west: i32, bend: i32) {
             .0
             .push((p.step(West), Comparator(West, Mode::Compare)));
         let turn = p.offset(-2, 0, 0);
-        board.0.push((turn, Conductor(facing)));
+        board.0.push((turn, Conductor));
         board
             .0
             .push((turn.step(facing), Comparator(facing, Mode::Compare)));
         let start = turn.step(facing).step(facing);
-        board.0.push((start, Conductor(West)));
+        board.0.push((start, Conductor));
         start
     };
     board.0.push((Pos(west, p.1, p.2), InputWire(A)));
@@ -45,7 +45,7 @@ fn extend(board: &mut Layout, p: Pos, west: i32, bend: i32) {
         let block = if (p.0 - x) % 2 == 1 || x == west + 1 {
             Comparator(West, Mode::Compare)
         } else {
-            Conductor(West)
+            Conductor
         };
         board.0.push((Pos(x, p.1, p.2), block));
     }
@@ -88,7 +88,7 @@ fn invert_selector(layout: Layout, targets: &[Vec<u8>], limits: Constraints) -> 
         let mut board = Layout::default();
         for &(p, b) in &layout.0 {
             if let InputWire(id) = b {
-                board.0.push((p, Conductor(West)));
+                board.0.push((p, Conductor));
                 let reader = p.step(West);
                 let rear = reader.step(West);
                 if id == C {
@@ -149,7 +149,7 @@ fn columns(targets: &[Vec<u8>], limits: Constraints) -> Option<Design> {
     for i in (0..second.0.len()).rev() {
         if !matches!(
             second.0[i].1,
-            Repeater(_) | Comparator(..) | Wire | Conductor(_)
+            Repeater(_) | Comparator(..) | Wire | Conductor
         ) {
             continue;
         }
@@ -244,7 +244,7 @@ fn stacked(targets: &[Vec<u8>], limits: Constraints) -> Option<Design> {
             continue;
         }
         let cmp = Comparator(West, Mode::Compare);
-        let stone = Conductor(West);
+        let stone = Conductor;
         let mut layout = Layout::default();
         for (id, row) in [(A, 0), (B, pitch as i32)] {
             layout.0.extend([

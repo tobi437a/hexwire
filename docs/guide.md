@@ -1,6 +1,6 @@
 # Using Hexwire
 
-[Project overview](../README.md) · [Benchmarks and verification](../verification/README.md) · [Carry-cancel adders](cca.md)
+[Project overview](../README.md) · [Benchmarks and verification](../verification/README.md) · [Carry-cancel adders](cca.md) · [Routing into an existing machine](routing.md)
 
 ## Load a structure
 
@@ -14,7 +14,7 @@ Try A = 9 and B = 7 on the [half adder](../examples/spatial_adder.svg). The sum 
 
 ## Design CLI
 
-Use stable Rust from the repository root. Start with `cargo run --release --locked -- design min max` for a text plan. Add `--svg sort.svg --nbt sort.nbt` to save both files. Exports and builds above 24 devices print a short report by default. Add `--verbose` to include the text plan and available gate equations.
+Use stable Rust from the repository root. Start with `cargo run --release --locked -- design min max` for a text plan. Add `--svg sort.svg --nbt sort.nbt` to save both files. Exports and builds above 24 devices print a short report by default. Add `--verbose` to include the text plan and available gate equations. Use [`route SITE`](routing.md) for exact ports, obstacles and per-output deadlines.
 
 | To build | Use after `cargo run --release --locked --` |
 | --- | --- |
@@ -81,7 +81,7 @@ A standing torch (`T`) reads its support. In the [A ≤ B circuit](../examples/t
 ### Limits
 
 - Search uses a bounded set of routes. It can miss a workable layout or a better design. If a tight floor fails, relax `--size` or allow another layer. For wire-input full adders and subtractors, try `--3d` to skip a long planar search.
-- The verifier handles feed-forward circuits and rejects feedback and repeater locking. It checks all 256, 512 or 1,024 **settled input states** per slice. Timing covers 512 **transitions**, or 1,024 for four modes. Dust update order can depend on position. Test the final assembly where you plan to use it.
+- The verifier handles feed-forward circuits and rejects feedback and repeater locking. It checks all 256, 512 or 1,024 **settled input states** per slice. Timing for `design` covers 512 **transitions**, or 1,024 for four modes. Dust update order can depend on position. Test the final assembly where you plan to use it.
 - Wire input stones need perimeter space. Full lookup tables put the pads on the roof. When stacking, leave room for the external comparators. For a multi-digit sum see the [carry-cancel wiring guide](cca.md#connecting-a-computer).
 
 ## How synthesis and verification work

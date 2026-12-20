@@ -10,6 +10,7 @@ fn help_starts_with_builds_and_groups_options_by_command() {
     for (command, expected) in [
         ("--help", "design min max"),
         ("design", "--glitch-free"),
+        ("route", "module result sub A B"),
         ("solve", "logical comparators"),
         ("cca", "carry-cancel"),
         ("adder", "design wrap carry"),
@@ -145,6 +146,15 @@ fn unpack(bytes: &[u8]) -> Vec<u8> {
 
 #[test]
 fn exported_structures_match_examples_and_fixtures() {
+    check_fixtures(false);
+}
+
+#[test]
+fn routed_sites_reproduce_their_ports_and_exports() {
+    check_fixtures(true);
+}
+
+fn check_fixtures(routed: bool) {
     for line in include_str!("../verification/exports.txt").lines() {
         let mut args = line.split_whitespace();
         let name = args.next().unwrap();
@@ -153,6 +163,9 @@ fn exported_structures_match_examples_and_fixtures() {
             Some("nbt+svg") => true,
             _ => panic!("missing export type in {line}"),
         };
+        if (args.clone().next() == Some("route")) != routed {
+            continue;
+        }
         let dir = if std::path::Path::new(&format!("examples/{name}.nbt")).exists() {
             "examples"
         } else {
@@ -175,6 +188,16 @@ fn exported_structures_match_examples_and_fixtures() {
         let report = String::from_utf8(out.stdout).unwrap();
         assert!(!report.contains("arrows point to outputs"), "{line}");
         assert!(report.contains("Verified"), "{line}");
+        if routed {
+            assert!(report.contains("65536 ordered transitions"), "{report}");
+            if name == "tiled2_route_difference" {
+                assert!(report.contains("10 x 12 x 12"), "{report}");
+                assert!(
+                    report.contains("Verified slice isolation at offset Pos(0, 6, 0)"),
+                    "{report}"
+                );
+            }
+        }
         let data = fs::read(&path).unwrap();
         fs::remove_file(path).unwrap();
         let example = fs::read(format!("{dir}/{name}.nbt")).unwrap();

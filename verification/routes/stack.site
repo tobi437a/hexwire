@@ -1,0 +1,6 @@
+area 10 6 12
+bus input 2 2 0 north 4 A B
+module result sub A B
+output result 4 3 11 south ticks 8 strength 15
+stack y 6 2
+limit devices 10

@@ -6,7 +6,7 @@
 use crate::{
     circuit::{A, B, C},
     grid::{DIRS, Grid},
-    layout::{Block::*, Dir, Layout, Pos},
+    layout::{Block::*, Layout, Pos},
     physical::{Compiled, check_slice_isolation},
     search::Signal,
     settled::inputs_for,
@@ -68,7 +68,6 @@ pub struct CarryPort {
     pub cin: Pos,
     pub cout: Pos,
     pub rep: Pos,
-    pub rep_dir: Dir,
 }
 
 fn shift(p: Pos, delta: Pos, k: i32) -> Pos {
@@ -121,7 +120,7 @@ pub fn assemble_slices(
             }
             let pk = shift(p, delta, k as i32);
             let block = match carry {
-                Some(cp) if k > 0 && p == cp.cin => Conductor(cp.rep_dir),
+                Some(cp) if k > 0 && p == cp.cin => Conductor,
                 _ => b,
             };
             if owners.insert(pk, k).is_some() {
@@ -231,10 +230,10 @@ pub fn detect_carry_port(
             if rep.is_some() {
                 return Err("Cout must be driven by a single repeater".into());
             }
-            rep = Some((q, d));
+            rep = Some(q);
         }
     }
-    let (rep, rep_dir) = rep.ok_or("Cout must be driven directly by a repeater")?;
+    let rep = rep.ok_or("Cout must be driven directly by a repeater")?;
     // Ensure no other dust or driver touches `cout`.
     for q in DIRS.map(|d| cout.step(d)).into_iter().chain([cout.above()]) {
         if q == rep {
@@ -246,12 +245,7 @@ pub fn detect_carry_port(
             return Err("Cout pad has extra neighbor coupling".into());
         }
     }
-    Ok(CarryPort {
-        cin,
-        cout,
-        rep,
-        rep_dir,
-    })
+    Ok(CarryPort { cin, cout, rep })
 }
 
 /// Verify that a carry-chained 3-input 2-output slice tiles cleanly at `tile`:
@@ -394,7 +388,7 @@ mod tests {
         let leak = Layout(vec![
             (Pos(0, 1, 0), InputWire(A)),
             (Pos(1, 1, 0), Comparator(West, Compare)),
-            (Pos(2, 1, 0), Conductor(West)),
+            (Pos(2, 1, 0), Conductor),
             (Pos(2, 2, 0), Pad),
             (Pos(2, 0, 0), Source(FULL)),
         ]);
