@@ -623,8 +623,7 @@ public class Probe {
                 custom.load(world,new BlockPos(64,64,128));
                 builds.add(custom);
             }
-            // Optional 3-input, fast-mode, and wire-input structures when present in the datapack.
-            var mgr = world.getServer().getStructureTemplateManager();
+            // Keep each comparison at its benchmark coordinates across runs.
             int[][] extraPos = {
                 {64,160}, {96,160}, {128,160}, {144,160}, {160,160}, {176,160}, {192,160},
                 {68,196}, {88,196}, {108,196}, {128,196}, {148,196}, {168,196}, {188,196}, {212,196},
@@ -649,12 +648,9 @@ public class Probe {
                 "v1_fast_adder", "v1_low_carry"
             };
             for (int idx = 0; idx < extraIds.length; idx++) {
-                String id = extraIds[idx];
-                if (mgr.get(Identifier.parse("hexwire:" + id)).isPresent()) {
-                    Build build = new Build(id);
-                    build.load(world, new BlockPos(extraPos[idx][0], 64, extraPos[idx][1]));
-                    builds.add(build);
-                }
+                Build build = new Build(extraIds[idx]);
+                build.load(world, new BlockPos(extraPos[idx][0], 64, extraPos[idx][1]));
+                builds.add(build);
             }
         }
         if (time>=0) {

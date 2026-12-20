@@ -1,124 +1,132 @@
 //! Route analog outputs, isolate flags and align perimeter inputs.
 use super::*;
 
-/// Attach a `sub(15, q2_o1)` output inverter (`FullBarrel` + `Comparator(Sub)` + new `Pad`)
-/// on an open side of `q2_o1` (which becomes `Wire`), in 2D or 3D.
-pub(super) fn attach_output_inverter(
-    board: &Layout,
-    q2_o1: Pos,
-    max_height: Option<i32>,
-) -> Vec<(Pos, Vec<(Pos, Block)>)> {
-    let Ok(grid) = Grid::new(board) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for s in DIRS {
-        let cmp = q2_o1.step(s);
-        if !y_fits(&grid, cmp.1, max_height, q2_o1.1) {
-            continue;
-        }
-        if grid.at(cmp).is_some()
-            || grid.at(cmp.above()).is_some()
-            || grid
-                .at(cmp.below())
-                .is_some_and(|b| !Comparator(s, Mode::Sub).can_rest_on(b))
-        {
-            continue;
-        }
-        // Comparator at `cmp` has `q2_o1` on one of its sides; facing `f` is perpendicular to `s`.
-        for f in s.sides() {
-            let rear = cmp.step(f);
-            let pad = cmp.step(f.opposite());
-            if grid.at(rear).is_some()
-                || grid.at(rear.above()).is_some()
-                || grid
-                    .at(rear.below())
-                    .is_some_and(|b| !FullBarrel.can_rest_on(b))
-            {
-                continue;
-            }
-            if grid.at(pad).is_some() {
-                continue;
-            }
-            // The comparator's opposite side (away from `q2_o1`) must not touch a wire or driver.
-            let other_side = s;
-            if grid
-                .at(cmp.step(other_side))
-                .is_some_and(|b| wire(b) || driver(b, other_side))
-            {
-                continue;
-            }
-            let pad_clean = |pos: Pos, allow: Pos| {
-                grid.at(pos).is_none()
-                    && grid.at(pos.below()).is_none()
-                    && grid.at(pos.above()).is_none()
-                    && DIRS.iter().all(|&d| {
-                        let q = pos.step(d);
-                        (q == allow || grid.at(q).is_none())
-                            && !grid.at(q.above()).is_some_and(Block::dust)
-                            && !grid.at(q.below()).is_some_and(Block::dust)
-                    })
-            };
-            if pad_clean(pad, cmp) {
-                out.push((
-                    pad,
-                    vec![
-                        (cmp, Comparator(f, Mode::Sub)),
-                        (rear, FullBarrel),
-                        (pad, Pad),
-                    ],
-                ));
-            }
-            // Or `Conductor(f)` at `pad` stepping outward to a fresh `Pad`.
-            let cond = pad;
-            let cond_clean = grid.at(cond).is_none()
-                && grid.at(cond.above()).is_none()
-                && DIRS.iter().all(|&d| {
-                    let q = cond.step(d);
-                    q == cmp
-                        || !grid.at(q).is_some_and(|b| {
-                            wire(b) || driver(b, d) || matches!(b, Comparator(..) | Repeater(_))
-                        })
-                });
-            if cond_clean {
-                let mut targets: Vec<Pos> = DIRS.into_iter().map(|pd| cond.step(pd)).collect();
-                if max_height.is_some() {
-                    targets.push(cond.above());
-                    targets.push(cond.below());
-                }
-                for ext_pad in targets {
-                    if ext_pad != cmp
-                        && ext_pad != rear
-                        && y_fits(&grid, ext_pad.1, max_height, q2_o1.1)
-                        && pad_clean(ext_pad, cond)
-                    {
-                        out.push((
-                            ext_pad,
-                            vec![
-                                (cmp, Comparator(f, Mode::Sub)),
-                                (rear, FullBarrel),
-                                (cond, Conductor(f)),
-                                (ext_pad, Pad),
-                            ],
-                        ));
-                    }
-                }
-            }
-        }
-    }
-    out
+type Hop = (Pos, Vec<(Pos, Block)>);
+
+fn can_place(grid: &Grid, p: Pos, block: Block) -> bool {
+    grid.at(p).is_none()
+        && grid.at(p.above()).is_none()
+        && grid
+            .at(p.below())
+            .is_none_or(|floor| block.can_rest_on(floor))
 }
 
-fn clean_dust_3d(grid: &Grid, p: Pos, allow: Pos) -> bool {
+fn clean_dust(grid: &Grid, p: Pos, allow: Option<Pos>) -> bool {
     grid.at(p).is_none()
         && grid.at(p.below()).is_none()
         && grid.at(p.above()).is_none()
         && DIRS.iter().all(|&d| {
             let q = p.step(d);
-            (q == allow || grid.at(q).is_none())
-                && (q.above() == allow || !grid.at(q.above()).is_some_and(Block::dust))
-                && (q.below() == allow || !grid.at(q.below()).is_some_and(Block::dust))
+            (Some(q) == allow || grid.at(q).is_none())
+                && !grid.at(q.above()).is_some_and(Block::dust)
+                && !grid.at(q.below()).is_some_and(Block::dust)
         })
+}
+
+// A buffer reads the wire from behind. An inverter reads it from the side
+// and subtracts it from a full barrel. Either can drive dust directly or
+// turn through one strongly powered stone, including a vertical step.
+fn analog_hops(
+    board: &Layout,
+    start: Pos,
+    max_height: Option<i32>,
+    in_bounds: impl Fn(Pos) -> bool,
+    invert: bool,
+    destination: Block,
+) -> Vec<Hop> {
+    let Ok(grid) = Grid::new(board) else {
+        return vec![];
+    };
+    let fits = |p: Pos| in_bounds(p) && y_fits(&grid, p.1, max_height, start.1);
+    let mut hops = Vec::new();
+    let mut outputs = |cmp: Pos, facing: Dir, mode: Mode| {
+        let rear = cmp.step(facing);
+        let front = cmp.step(facing.opposite());
+        if !fits(front) || grid.at(front).is_some() || grid.at(front.above()).is_some() {
+            return;
+        }
+        let mut emit = |end: Pos, through_stone: bool| {
+            let mut blocks = vec![(cmp, Comparator(facing, mode))];
+            if mode == Mode::Sub {
+                blocks.push((rear, FullBarrel));
+            }
+            if through_stone {
+                blocks.push((front, Conductor(facing)));
+            }
+            blocks.push((end, destination));
+            hops.push((end, blocks));
+        };
+        if clean_dust(&grid, front, Some(cmp)) {
+            emit(front, false);
+        }
+        for d in DIRS {
+            let q = front.step(d);
+            if q != cmp
+                && grid.at(q).is_some_and(|b| {
+                    wire(b) || driver(b, d) || matches!(b, Comparator(..) | Repeater(_))
+                })
+            {
+                return;
+            }
+        }
+        let horizontal = DIRS.map(|d| front.step(d));
+        let vertical = max_height.map(|_| [front.above(), front.below()]);
+        for end in horizontal.into_iter().chain(vertical.into_iter().flatten()) {
+            if end != cmp && end != rear && fits(end) && clean_dust(&grid, end, Some(front)) {
+                emit(end, true);
+            }
+        }
+    };
+    let powered_side = |cmp: Pos, d: Dir| {
+        grid.at(cmp.step(d))
+            .is_some_and(|b| wire(b) || driver(b, d))
+    };
+    if invert {
+        for side in DIRS {
+            let cmp = start.step(side);
+            if !fits(cmp)
+                || !can_place(&grid, cmp, Comparator(side, Mode::Sub))
+                || powered_side(cmp, side)
+            {
+                continue;
+            }
+            for facing in side.sides() {
+                let rear = cmp.step(facing);
+                if !in_bounds(rear) || !can_place(&grid, rear, FullBarrel) {
+                    continue;
+                }
+                // During routing, avoid changing an existing comparator's reading.
+                // Terminal placements are checked on the complete board.
+                if destination == Wire && DIRS.iter().any(|&d| {
+                    matches!(grid.at(rear.step(d)), Some(Comparator(f, _)) if f == d.opposite())
+                }) {
+                    continue;
+                }
+                outputs(cmp, facing, Mode::Sub);
+            }
+        }
+    } else {
+        for origin in std::iter::once(start).chain(max_height.map(|_| start.below())) {
+            for facing in DIRS {
+                let cmp = origin.step(facing.opposite());
+                if fits(cmp)
+                    && can_place(&grid, cmp, Comparator(facing, Mode::Compare))
+                    && !facing.sides().into_iter().any(|d| powered_side(cmp, d))
+                {
+                    outputs(cmp, facing, Mode::Compare);
+                }
+            }
+        }
+    }
+    hops
+}
+
+pub(super) fn attach_output_inverter(
+    board: &Layout,
+    start: Pos,
+    max_height: Option<i32>,
+) -> Vec<Hop> {
+    analog_hops(board, start, max_height, |_| true, true, Pad)
 }
 
 /// Extend an analog `Pad` at `start_o1` (which becomes `Wire`) to a position
@@ -161,248 +169,40 @@ pub(super) fn route_analog_pad_z(
     }
     let in_xz = |p: Pos| p.0 >= min_x && p.0 <= max_x && p.2 >= min_z && p.2 <= max_z;
 
-    let one_hop = |cur_board: &Layout, from_wire: Pos| -> Vec<(Pos, Vec<(Pos, Block)>)> {
-        let Ok(grid) = Grid::new(cur_board) else {
-            return Vec::new();
-        };
-        let mut hops = Vec::new();
-        let origins: Vec<Pos> = if max_height.is_some() {
-            vec![from_wire, from_wire.below()]
-        } else {
-            vec![from_wire]
-        };
-        for orig in origins {
-            for d in DIRS {
-                // Comparator at `cmp = orig.step(d.opposite())` facing `d` (rear = `orig`).
-                let cmp = orig.step(d.opposite());
-                if !in_xz(cmp) || !y_fits(&grid, cmp.1, max_height, start_o1.1) {
-                    continue;
-                }
-                if grid.at(cmp).is_some()
-                    || grid.at(cmp.above()).is_some()
-                    || grid
-                        .at(cmp.below())
-                        .is_some_and(|b| !Comparator(d, Mode::Compare).can_rest_on(b))
-                {
-                    continue;
-                }
-                if d.sides().into_iter().any(|s| {
-                    let q = cmp.step(s);
-                    q != from_wire && grid.at(q).is_some_and(|b| wire(b) || driver(b, s))
-                }) {
-                    continue;
-                }
-                let out = cmp.step(d.opposite());
-                if in_xz(out)
-                    && y_fits(&grid, out.1, max_height, start_o1.1)
-                    && clean_dust_3d(&grid, out, cmp)
-                {
-                    hops.push((out, vec![(cmp, Comparator(d, Mode::Compare)), (out, Wire)]));
-                }
-                // Or `Conductor(d)` at `out` stepping to any clean adjacent dust cell.
-                let cond = out;
-                if in_xz(cond)
-                    && y_fits(&grid, cond.1, max_height, start_o1.1)
-                    && grid.at(cond).is_none()
-                    && grid.at(cond.above()).is_none()
-                    && DIRS.iter().all(|&dir| {
-                        let q = cond.step(dir);
-                        q == cmp
-                            || !grid.at(q).is_some_and(|b| {
-                                wire(b)
-                                    || driver(b, dir)
-                                    || matches!(b, Comparator(..) | Repeater(_))
-                            })
-                    })
-                {
-                    let mut targets: Vec<Pos> = DIRS.into_iter().map(|pd| cond.step(pd)).collect();
-                    if max_height.is_some() {
-                        targets.push(cond.above());
-                        targets.push(cond.below());
-                    }
-                    for ext in targets {
-                        if ext == cmp
-                            || !in_xz(ext)
-                            || !y_fits(&grid, ext.1, max_height, start_o1.1)
-                        {
-                            continue;
-                        }
-                        if clean_dust_3d(&grid, ext, cond) {
-                            hops.push((
-                                ext,
-                                vec![
-                                    (cmp, Comparator(d, Mode::Compare)),
-                                    (cond, Conductor(d)),
-                                    (ext, Wire),
-                                ],
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-        hops
-    };
-
-    let one_invert_hop = |cur_board: &Layout, from_wire: Pos| -> Vec<(Pos, Vec<(Pos, Block)>)> {
-        let Ok(grid) = Grid::new(cur_board) else {
-            return Vec::new();
-        };
-        let mut hops = Vec::new();
-        for s in DIRS {
-            let cmp = from_wire.step(s);
-            if !in_xz(cmp) || !y_fits(&grid, cmp.1, max_height, start_o1.1) {
-                continue;
-            }
-            if grid.at(cmp).is_some()
-                || grid.at(cmp.above()).is_some()
-                || grid
-                    .at(cmp.below())
-                    .is_some_and(|b| !Comparator(s, Mode::Sub).can_rest_on(b))
-            {
-                continue;
-            }
-            if grid
-                .at(cmp.step(s))
-                .is_some_and(|b| wire(b) || driver(b, s))
-            {
-                continue;
-            }
-            for f in s.sides() {
-                let rear = cmp.step(f);
-                let out = cmp.step(f.opposite());
-                if !in_xz(rear)
-                    || grid.at(rear).is_some()
-                    || grid.at(rear.above()).is_some()
-                    || grid
-                        .at(rear.below())
-                        .is_some_and(|b| !FullBarrel.can_rest_on(b))
-                    || DIRS.iter().any(|&dir| {
-                        matches!(
-                            grid.at(rear.step(dir)),
-                            Some(Comparator(cd, _)) if cd == dir.opposite()
-                        )
-                    })
-                {
-                    continue;
-                }
-                if in_xz(out)
-                    && y_fits(&grid, out.1, max_height, start_o1.1)
-                    && clean_dust_3d(&grid, out, cmp)
-                {
-                    hops.push((
-                        out,
-                        vec![
-                            (cmp, Comparator(f, Mode::Sub)),
-                            (rear, FullBarrel),
-                            (out, Wire),
-                        ],
-                    ));
-                }
-                let cond = out;
-                if in_xz(cond)
-                    && y_fits(&grid, cond.1, max_height, start_o1.1)
-                    && grid.at(cond).is_none()
-                    && grid.at(cond.above()).is_none()
-                    && DIRS.iter().all(|&dir| {
-                        let q = cond.step(dir);
-                        q == cmp
-                            || !grid.at(q).is_some_and(|b| {
-                                wire(b)
-                                    || driver(b, dir)
-                                    || matches!(b, Comparator(..) | Repeater(_))
-                            })
-                    })
-                {
-                    let mut targets: Vec<Pos> = DIRS.into_iter().map(|pd| cond.step(pd)).collect();
-                    if max_height.is_some() {
-                        targets.push(cond.above());
-                        targets.push(cond.below());
-                    }
-                    for ext in targets {
-                        if ext == cmp
-                            || ext == rear
-                            || !in_xz(ext)
-                            || !y_fits(&grid, ext.1, max_height, start_o1.1)
-                        {
-                            continue;
-                        }
-                        if clean_dust_3d(&grid, ext, cond) {
-                            hops.push((
-                                ext,
-                                vec![
-                                    (cmp, Comparator(f, Mode::Sub)),
-                                    (rear, FullBarrel),
-                                    (cond, Conductor(f)),
-                                    (ext, Wire),
-                                ],
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-        hops
-    };
-
+    let hops =
+        |board: &Layout, start, invert| analog_hops(board, start, max_height, in_xz, invert, Wire);
     let mut out: Vec<(Pos, Layout)> = Vec::new();
-    let push_o1 = |out: &mut Vec<(Pos, Layout)>, p: Pos, l: Layout| {
-        // Keep up to 2 placements per Y layer (preferring lower Y so O1 <= O2 in scan order).
-        if out.iter().filter(|(q, _)| q.1 == p.1).count() < 2 {
-            out.push((p, l));
+    let finish = |out: &mut Vec<(Pos, Layout)>, board: &Layout, p: Pos, extra: &[(Pos, Block)]| {
+        // Keep at most two alternatives per layer for pad ordering.
+        if is_goal(p) && out.iter().filter(|(q, _)| q.1 == p.1).count() < 2 {
+            let mut layout = board.clone();
+            layout.0.extend_from_slice(extra);
+            layout.0.last_mut().unwrap().1 = Pad;
+            out.push((p, layout));
         }
     };
-    let first_hops = if invert {
-        one_invert_hop(&base, start_o1)
-    } else {
-        one_hop(&base, start_o1)
-    };
-    for (p1, extra1) in &first_hops {
-        if is_goal(*p1) {
-            let mut l = base.clone();
-            l.0.extend(extra1.iter().copied());
-            l.0.last_mut().unwrap().1 = Pad;
-            push_o1(&mut out, *p1, l);
-        }
+    let first = hops(&base, start_o1, invert);
+    for (p, blocks) in &first {
+        finish(&mut out, &base, *p, blocks);
     }
-    if !out.is_empty() {
-        out.sort_by_key(|(p, _)| p.1);
-        return out;
-    }
-    // Try 2-comparator hops if 1 hop couldn't reach the target edge (e.g. wide `--flow`).
-    for (p1, extra1) in first_hops.into_iter().take(48) {
-        let mut mid = base.clone();
-        mid.0.extend(extra1);
-        for (p2, extra2) in one_hop(&mid, p1) {
-            if is_goal(p2) {
-                let mut l = mid.clone();
-                l.0.extend(extra2);
-                l.0.last_mut().unwrap().1 = Pad;
-                push_o1(&mut out, p2, l);
+    // Prefer a single hop, then inversion on the first of two hops.
+    let two_hops = |out: &mut Vec<(Pos, Layout)>, starts: Vec<Hop>, invert_last| {
+        for (p, blocks) in starts.into_iter().take(48) {
+            let mut mid = base.clone();
+            mid.0.extend(blocks);
+            for (end, extra) in hops(&mid, p, invert_last) {
+                finish(out, &mid, end, &extra);
                 if out.len() >= 6 {
-                    out.sort_by_key(|(p, _)| p.1);
-                    return out;
+                    return;
                 }
             }
         }
+    };
+    if out.is_empty() {
+        two_hops(&mut out, first, false);
     }
     if invert && out.is_empty() {
-        for (p1, extra1) in one_hop(&base, start_o1).into_iter().take(48) {
-            let mut mid = base.clone();
-            mid.0.extend(extra1);
-            for (p2, extra2) in one_invert_hop(&mid, p1) {
-                if is_goal(p2) {
-                    let mut l = mid.clone();
-                    l.0.extend(extra2);
-                    l.0.last_mut().unwrap().1 = Pad;
-                    push_o1(&mut out, p2, l);
-                    if out.len() >= 6 {
-                        out.sort_by_key(|(p, _)| p.1);
-                        return out;
-                    }
-                }
-            }
-        }
+        two_hops(&mut out, hops(&base, start_o1, false), true);
     }
     out.sort_by_key(|(p, _)| p.1);
     out
@@ -443,19 +243,7 @@ pub(super) fn attach_east_flag_or_pad(
     for y in y_opts {
         for z in (z0 - 2)..=(z0 + h + 1) {
             let pad = Pos(east_x, y, z);
-            if grid.at(pad).is_some()
-                || grid.at(pad.below()).is_some()
-                || grid.at(pad.above()).is_some()
-            {
-                continue;
-            }
-            let pad_clean = DIRS.iter().all(|&dir| {
-                let q = pad.step(dir);
-                grid.at(q).is_none()
-                    && !grid.at(q.above()).is_some_and(Block::dust)
-                    && !grid.at(q.below()).is_some_and(Block::dust)
-            });
-            if !pad_clean {
+            if !clean_dust(&grid, pad, None) {
                 continue;
             }
             let mut with_pad = base.clone();
@@ -481,7 +269,7 @@ pub(super) fn attach_flag_or_pad(
     q2_o2: Pos,
     max_height: Option<i32>,
     allow_below: bool,
-) -> Vec<(Pos, Vec<(Pos, Block)>)> {
+) -> Vec<Hop> {
     let Ok(grid) = Grid::new(board) else {
         return Vec::new();
     };

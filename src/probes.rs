@@ -500,7 +500,7 @@ pub fn run(dir: &Path, check: Option<&str>) -> Result<(), String> {
                 probe.compare::<4>(&text, count)?
             };
         } else {
-            let structure = nbt::structure(&[probe.board])?;
+            let structure = nbt::structure(&probe.board)?;
             fs::write(dir.join(format!("{name}.nbt")), structure.data)
                 .map_err(|e| e.to_string())?;
             manifest.push_str(&format!("{name} {}\n", probe.targets.len()));
@@ -536,7 +536,7 @@ mod tests {
                     if swapped {
                         probe.targets.swap(0, 1);
                     }
-                    let nbt = nbt::structure(std::slice::from_ref(&probe.board)).unwrap();
+                    let nbt = nbt::structure(&probe.board).unwrap();
                     assert!(nbt.size[1] >= 3);
                     probe.board.rotate();
                     first = first.rotate();

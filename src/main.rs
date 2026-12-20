@@ -4,6 +4,7 @@ mod compose;
 mod design;
 mod fabric;
 mod grid;
+mod help;
 mod layout;
 mod nbt;
 mod physical;
@@ -20,52 +21,54 @@ use search::{LIMIT, synthesize};
 use std::{env, fs, process::ExitCode};
 use tile::{TileAxis, TileSpec};
 
-const HELP: &str = "Hexwire | Java Edition 1.21.1 analog logic
+use help::{CCA_HELP, DESIGN_HELP, HELP, PROBE_HELP, SOLVE_HELP};
 
-  hexwire solve <target> [--max N] [--nbt PATH]
-  hexwire solve --table <file> [--max N] [--nbt PATH]
-  hexwire design <target> [<target>] [--max N] [--depth N] [--size WxL]
-                 [--inputs barrel|wire] [--flow] [--tile z:P|y:P] [--slices N]
-                 [--fast|--compact|--glitch-free] [--internal-flag]
-                 [--2d | --3d | --height H] [--torches] [--svg PATH] [--nbt PATH]
-  hexwire cca [--slices 1..4] [--svg PATH] [--nbt PATH]
-  hexwire adder [--nbt PATH]
-  hexwire split-add [--nbt PATH]
-  hexwire probes-3d DIR [--check|--stress]
-
-Targets (2-input A, B): sub, cmp, min, max, abs, sat-add, excess, carry, wrap,
-                        complement, wrap-sub, borrow, generate, propagate, cancel
-Targets (3-input A, B, binary C): full-sum, full-carry, full-diff, full-borrow
-Tables contain 256 (A, B) or 512 (C=0 then C=15) hex digits. Whitespace is ignored.
-design compares planar and spatial searches by default (up to 4 blocks including supports).
---2d runs only the planar search. --3d runs only the spatial search, which can return flat layouts.
---height H runs the spatial search with a height limit of 2..48 including supports.
---torches allows standing redstone torches in spatial search. Burnout is not simulated.
-Vertical tiling uses spatial search with the pitch as its default height limit.
---inputs wire uses perimeter input stones instead of input barrels.
---flow puts all inputs on the west edge and all outputs on the east edge.
---tile z:P|y:P enforces tileable/stackable pitch P along Z (wide) or Y (tall)
-               with aligned West->East bus ports and zero cross-slice coupling
-               (plus Cout -> next Cin chaining on 3-input carry/borrow circuits).
-cca synthesizes a carry-cancel wire adder (default 4 digits, vertical pitch 4).
-For design, --slices N exports N tiled copies (1..16) into the --nbt structure (with --tile).
---fast optimizes simulated game ticks across device counts up to --max.
---glitch-free minimizes simulated glitch trials, then extra pad changes, devices and ticks.
-              Best effort over 512 transitions. Check the reported residual glitches.
---compact prioritizes floor area ahead of simulated ticks at minimum devices.
---max limits devices (design: 1..24, default 24; solve: 0..6, default 4). --depth limits device chain (1..24).
---internal-flag allows an interior flag pad in staged designs.";
-
-fn read_table2(args: &mut impl Iterator<Item = String>) -> Result<search::Spec, String> {
+fn read_table(args: &mut impl Iterator<Item = String>) -> Result<Vec<u8>, String> {
     let path = args.next().ok_or("missing table path")?;
     let text = fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
-    specs::parse_table(&text)
+    specs::parse_design_table(&text).map_err(|e| format!("{path}: {e}"))
 }
 
-fn read_design_table(args: &mut impl Iterator<Item = String>) -> Result<Vec<u8>, String> {
-    let path = args.next().ok_or("missing table path")?;
-    let text = fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
-    specs::parse_design_table(&text)
+#[derive(Default)]
+struct Exports {
+    svg: Option<String>,
+    nbt: Option<String>,
+}
+
+impl Exports {
+    fn parse(&mut self, flag: &str, args: &mut impl Iterator<Item = String>) -> Result<(), String> {
+        let slot = match flag {
+            "--svg" => &mut self.svg,
+            "--nbt" => &mut self.nbt,
+            _ => unreachable!(),
+        };
+        if slot.is_some() {
+            return Err(format!("repeated {flag}"));
+        }
+        let path = args
+            .next()
+            .filter(|s| !s.starts_with("--"))
+            .ok_or_else(|| format!("missing path for {flag}"))?;
+        *slot = Some(path);
+        if self.svg == self.nbt {
+            return Err("use different files for SVG and NBT".into());
+        }
+        Ok(())
+    }
+
+    fn save_plan(
+        &self,
+        board: &layout::Layout,
+        depth: usize,
+        names: &[String],
+    ) -> Result<(), String> {
+        if let Some(file) = &self.svg {
+            fs::write(file, plan::svg(board, board.devices(), depth, names))
+                .map_err(|e| format!("{file}: {e}"))?;
+            println!("Saved {file}.");
+        }
+        Ok(())
+    }
 }
 
 fn parse_size(s: &str) -> Option<layout::Footprint> {
@@ -75,10 +78,10 @@ fn parse_size(s: &str) -> Option<layout::Footprint> {
 }
 
 fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
-    let mut path = None;
+    let mut export = Exports::default();
     let mut targets = Vec::new();
     let mut names = Vec::new();
-    let mut svg = None;
+    let mut verbose = false;
     let mut slices = 1usize;
     let mut explicit_height = None;
     let mut planar_only = false;
@@ -155,11 +158,14 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
                         .ok_or("expected --size WxL with each side in 1..48")?,
                 )
             }
-            "--svg" if svg.is_none() => svg = Some(args.next().ok_or("missing SVG path")?),
-            "--nbt" if path.is_none() => path = Some(args.next().ok_or("missing NBT path")?),
+            "--verbose" => verbose = true,
+            "--svg" | "--nbt" => export.parse(&arg, &mut args)?,
             "--table" => {
-                targets.push(read_design_table(&mut args)?);
+                targets.push(read_table(&mut args)?);
                 names.push("table".to_owned());
+            }
+            flag if flag.starts_with('-') => {
+                return Err(format!("unknown design option '{flag}', see design --help"));
             }
             name => {
                 targets.push(specs::design_builtin(name)?);
@@ -169,9 +175,6 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     }
     if !(1..=2).contains(&targets.len()) {
         return Err("design expects one or two targets".into());
-    }
-    if path.is_some() && path == svg {
-        return Err("use different files for SVG and NBT".into());
     }
     if slices > 1 && limits.tile.is_none() {
         return Err("--slices requires --tile".into());
@@ -193,25 +196,17 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
         return Err("--torches requires spatial search, remove --2d".into());
     }
     specs::align_tables(&mut targets);
-    let carry_flag = (targets.len() == 2 && targets[0].len() == 512)
-        .then(|| {
-            targets
-                .iter()
-                .position(|t| t.iter().all(|v| matches!(v, 0 | 15)))
-        })
-        .flatten();
+    let flag = targets
+        .iter()
+        .position(|t| t.iter().all(|v| matches!(v, 0 | 15)));
+    let carry_flag = flag.filter(|_| targets.len() == 2 && targets[0].len() == 512);
     if limits.tile.is_some() && carry_flag.is_some() && limits.inputs != InputMode::Wire {
         return Err(
             "carry-chained --tile requires --inputs wire so Cout can drive the next slice's Cin"
                 .into(),
         );
     }
-    if limits.internal_flag
-        && (targets.len() != 2
-            || !targets
-                .iter()
-                .any(|t| t.iter().all(|v| matches!(v, 0 | 15))))
-    {
+    if limits.internal_flag && (targets.len() != 2 || flag.is_none()) {
         return Err("--internal-flag needs two targets including a binary output (0 or 15)".into());
     }
     let d = if planar_only || limits.height.is_some() {
@@ -220,7 +215,21 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
         design::search_auto(&targets, limits)?
     };
     let rows = targets[0].len();
-    println!("{d}\nVerified all {rows} input states on the placed layout.");
+    if verbose || (export.svg.is_none() && export.nbt.is_none()) {
+        println!("{d:#}");
+    } else {
+        println!("{d}");
+    }
+    let pads = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| format!("O{} = {name}", i + 1))
+        .collect::<Vec<_>>();
+    println!(
+        "Read {} on gold, bottom to top, north to south, west to east.",
+        pads.join(", ")
+    );
+    println!("Verified all {rows} input states on the placed layout.");
     if d.layout.0.iter().any(|&(_, b)| b == layout::Block::Torch) {
         println!(
             "Standing torches output 15 at zero input. Burnout from rapid switching is not simulated."
@@ -255,27 +264,26 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
             );
         }
     }
-    if let Some(file) = svg {
-        fs::write(&file, plan::svg(&d.layout, d.devices, d.depth, &names))
-            .map_err(|e| format!("{file}: {e}"))?;
-        println!("Saved {file}.");
-    }
-    if let Some(path) = path {
-        let export_layout = if slices > 1 {
-            let spec = limits.tile.unwrap();
-            let (combined, _) = tile::assemble_slices(&d.layout, spec, slices, carry_port)?;
-            println!("Assembled {slices} tiled slices at pitch {spec}.");
-            combined
-        } else {
-            d.layout
-        };
-        save(path, export_layout, limits.inputs)?;
+    let assembled = if let Some(spec) = limits.tile
+        && slices > 1
+    {
+        let (combined, _) = tile::assemble_slices(&d.layout, spec, slices, carry_port)?;
+        println!(
+            "Assembled {slices} tiled slices at pitch {spec}. Timing and plan cover one slice."
+        );
+        Some(combined)
+    } else {
+        None
+    };
+    export.save_plan(&d.layout, d.depth, &names)?;
+    if let Some(path) = export.nbt {
+        save(path, assembled.as_ref().unwrap_or(&d.layout), limits.inputs)?;
     }
     Ok(())
 }
 
-fn save(path: String, layout: layout::Layout, inputs: InputMode) -> Result<(), String> {
-    let structure = nbt::structure(&[layout])?;
+fn save(path: String, layout: &layout::Layout, inputs: InputMode) -> Result<(), String> {
+    let structure = nbt::structure(layout)?;
     let [w, h, l] = structure.size;
     fs::write(&path, structure.data).map_err(|e| format!("{path}: {e}"))?;
     let quantity = |n, singular, plural| {
@@ -288,128 +296,120 @@ fn save(path: String, layout: layout::Layout, inputs: InputMode) -> Result<(), S
         quantity(structure.repeaters, "repeater", "repeaters"),
         quantity(structure.torches, "torch", "torches")
     );
-    match inputs {
-        InputMode::Barrel => {
-            println!("Set A (blue), B (orange), and optional C (lime, 0 or 15) barrels.");
+    use circuit::{A, B, C};
+    use layout::Block::{InputWire, Source};
+    let ports = [(A, "A (blue)"), (B, "B (orange)"), (C, "C (lime, 0 or 15)")];
+    let labels: Vec<_> = ports
+        .into_iter()
+        .filter_map(|(id, label)| {
+            layout
+                .0
+                .iter()
+                .any(|&(_, b)| b == Source(id) || b == InputWire(id))
+                .then_some(label)
+        })
+        .collect();
+    if !labels.is_empty() {
+        let action = match inputs {
+            InputMode::Barrel => "Set the input barrels",
+            InputMode::Wire => "Strongly power the input stones",
+        };
+        println!("{action} for {}.", labels.join(", "));
+    }
+    Ok(())
+}
+
+fn run_solve(mut args: impl Iterator<Item = String>) -> Result<(), String> {
+    let target = match args.next().as_deref() {
+        Some("--table") => read_table(&mut args)?
+            .try_into()
+            .map_err(|_| "solve expects 256 hex digits")?,
+        Some(name) => specs::builtin(name)?,
+        None => return Err(SOLVE_HELP.into()),
+    };
+    let mut max = 4;
+    let mut export = Exports::default();
+    while let Some(flag) = args.next() {
+        match flag.as_str() {
+            "--max" => {
+                max = args
+                    .next()
+                    .and_then(|s| s.parse().ok())
+                    .filter(|&n| n <= LIMIT)
+                    .ok_or("expected --max 0..6")?
+            }
+            "--nbt" => export.parse(&flag, &mut args)?,
+            _ => return Err(format!("unknown solve option {flag}")),
         }
-        InputMode::Wire => {
-            println!(
-                "Strongly power perimeter input stones on blue (A), orange (B), and lime (C)."
-            );
-        }
+    }
+    let (solution, stats) = synthesize(&target, max);
+    println!(
+        "{} gate trials, {} duplicate signals pruned",
+        stats.candidates, stats.duplicates
+    );
+    let circuit = solution.ok_or_else(|| format!("no solution with at most {max} comparators"))?;
+    specs::verify(&circuit, &[target])?;
+    println!("{circuit}\nVerified all 256 input pairs.");
+    if let Some(path) = export.nbt {
+        let board = layout::Layout::place(&circuit, circuit.outputs[0])?;
+        board.check(&target)?;
+        save(path, &board, InputMode::Barrel)?;
     }
     Ok(())
 }
 
 fn run() -> Result<(), String> {
-    let mut args = env::args().skip(1).collect::<Vec<_>>();
-    if args.first().is_some_and(|s| s == "probes-3d") {
-        if !(2..=3).contains(&args.len()) {
-            return Err("expected probes-3d DIR [--check|--stress]".into());
-        }
-        return probes::run(
-            std::path::Path::new(&args[1]),
-            args.get(2).map(String::as_str),
-        );
-    }
-    if args.first().is_some_and(|s| s == "cca") {
-        return cca::run(args.into_iter().skip(1));
-    }
-    if args.first().is_some_and(|s| s == "design") {
-        return run_design(args.into_iter().skip(1));
-    }
-    let path = if args.len() >= 2 && args[args.len() - 2] == "--nbt" {
-        let file = args.pop().unwrap();
-        args.pop();
-        Some(file)
-    } else {
-        None
-    };
-    let mut args = args.into_iter();
-    let command = args.next();
-    let (circuit, targets) = match command.as_deref() {
-        None | Some("-h" | "--help" | "help") => {
-            println!("{HELP}");
-            return Ok(());
-        }
-        Some("split-add") => {
-            if args.next().is_some() {
-                return Err(HELP.into());
-            }
-            println!("Comparator-only split sum (capped sum, excess over 15)");
-            (
-                specs::split_add(),
-                vec![specs::builtin("sat-add")?, specs::builtin("excess")?],
-            )
-        }
-        Some("adder") => {
-            if args.next().is_some() {
-                return Err(HELP.into());
-            }
-            println!("Comparator-only adder model (sum, carry at strength 15)");
-            (
-                specs::adder(),
-                vec![specs::builtin("wrap")?, specs::builtin("carry")?],
-            )
-        }
-        Some("solve") => {
-            let target = match args.next().as_deref() {
-                Some("--table") => read_table2(&mut args)?,
-                Some(name) => specs::builtin(name)?,
-                None => return Err(HELP.into()),
+    let mut args = env::args().skip(1).peekable();
+    let command = args.next().unwrap_or_default();
+    let help = matches!(args.peek().map(String::as_str), Some("--help" | "-h"));
+    let usage = match command.as_str() {
+        "" | "help" | "-h" | "--help" => HELP,
+        "design" if !help => return run_design(args),
+        "design" => DESIGN_HELP,
+        "cca" if !help => return cca::run(args),
+        "cca" => CCA_HELP,
+        "solve" if !help => return run_solve(args),
+        "solve" => SOLVE_HELP,
+        "adder" | "split-add" => {
+            let names = if command == "adder" {
+                ["wrap", "carry"]
+            } else {
+                ["sat-add", "excess"]
             };
-            let mut max = 4;
-            while let Some(flag) = args.next() {
-                match flag.as_str() {
-                    "--max" => {
-                        max = args
-                            .next()
-                            .and_then(|s| s.parse::<usize>().ok())
-                            .filter(|&n| n <= LIMIT)
-                            .ok_or("expected --max 0..6")?
-                    }
-                    _ => return Err(format!("unknown option {flag}")),
-                }
+            if help {
+                println!(
+                    "hexwire {command} prints the logical model. With options it runs design {}.",
+                    names.join(" ")
+                );
+                DESIGN_HELP
+            } else if args.peek().is_some() {
+                return run_design(names.map(String::from).into_iter().chain(args));
+            } else {
+                let circuit = if command == "adder" {
+                    specs::adder()
+                } else {
+                    specs::split_add()
+                };
+                specs::verify(
+                    &circuit,
+                    &[specs::builtin(names[0])?, specs::builtin(names[1])?],
+                )?;
+                println!("{circuit}\nVerified all 256 input pairs.");
+                return Ok(());
             }
-            let (solution, stats) = synthesize(&target, max);
-            println!(
-                "{} gate trials, {} duplicate signals pruned",
-                stats.candidates, stats.duplicates
-            );
-            (
-                solution.ok_or_else(|| format!("no solution with at most {max} comparators"))?,
-                vec![target],
-            )
         }
-        _ => return Err(HELP.into()),
+        "probes-3d" if !help => {
+            let dir = args.next().ok_or(PROBE_HELP)?;
+            let mode = args.next();
+            if args.next().is_some() {
+                return Err(PROBE_HELP.into());
+            }
+            return probes::run(std::path::Path::new(&dir), mode.as_deref());
+        }
+        "probes-3d" => PROBE_HELP,
+        _ => return Err(format!("unknown command '{command}', see hexwire --help")),
     };
-    specs::verify(&circuit, &targets)?;
-    println!("{circuit}\nVerified all 256 input pairs.");
-    if let Some(path) = path {
-        let vecs: Vec<Vec<u8>> = targets.iter().map(|t| t.to_vec()).collect();
-        let layout = match command.as_deref() {
-            Some("split-add") => {
-                design::search_auto(
-                    &vecs,
-                    Constraints {
-                        budget: LIMIT,
-                        ..Default::default()
-                    },
-                )?
-                .layout
-            }
-            Some("adder") => design::search_auto(&vecs, Constraints::default())?.layout,
-            _ => {
-                let board = layout::Layout::place(&circuit, circuit.outputs[0])?;
-                board.check(&targets[0])?;
-                board
-            }
-        };
-        if targets.len() == 2 {
-            println!("Verified a separate dust-based layout with one barrel per input.");
-        }
-        save(path, layout, InputMode::Barrel)?;
-    }
+    println!("{usage}");
     Ok(())
 }
 

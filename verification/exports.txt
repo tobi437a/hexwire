@@ -1,0 +1,70 @@
+abs                        nbt      design --2d abs
+adder                      nbt+svg  design --2d wrap carry
+auto_full_carry            nbt+svg  design full-carry
+auto_sat_add               nbt+svg  design sat-add
+auto_wire_carry            nbt+svg  design carry --inputs wire --flow
+auto_wire_min              nbt+svg  design min --inputs wire --flow
+auto_wire_sat_add          nbt+svg  design sat-add --inputs wire --flow
+auto_wire_sort             nbt+svg  design min max --inputs wire
+carry                      nbt      design --2d carry
+cca1                       nbt      cca --slices 1
+cca2                       nbt      cca --slices 2
+cca3                       nbt      cca --slices 3
+cca4                       nbt+svg  cca
+compact_adder              nbt      design --2d wrap carry --internal-flag --max 10
+compact_subtractor         nbt      design --2d --table examples/tables/wrap_sub.hex --table examples/tables/borrow.hex --internal-flag --max 7
+fast_adder                 nbt+svg  design --2d wrap carry --fast
+fast_carry                 nbt      design --2d carry --fast
+flow_full_adder            nbt+svg  design full-sum full-carry --3d --inputs wire --flow
+full_adder                 nbt+svg  design --2d full-sum full-carry
+full_borrow                nbt      design full-borrow
+full_carry                 nbt      design --2d full-carry
+full_subtractor            nbt+svg  design --2d full-diff full-borrow
+low_adder                  nbt+svg  design --2d wrap carry --glitch-free
+low_carry                  nbt+svg  design --2d carry --glitch-free
+low_full_adder             nbt+svg  design --2d full-sum full-carry --glitch-free
+low_stack_full_adder       nbt+svg  design --3d full-sum full-carry --glitch-free
+low_stack_full_subtractor  nbt+svg  design --3d full-diff full-borrow --glitch-free
+max                        nbt      design max
+min                        nbt      design --2d min
+overflow                   nbt      design --2d carry --table examples/tables/over16.hex
+sat_add                    nbt      design --2d sat-add
+shallow_subtractor         nbt+svg  design --2d wrap-sub borrow
+shallow_subtractor         nbt+svg  design --2d wrap-sub borrow --depth 4
+slab_loss4                 nbt+svg  design --table examples/tables/slab_loss4.hex --height 6 --size 3x1 --max 1
+sort                       nbt+svg  design min max
+spatial_adder              nbt+svg  adder
+spatial_adder              nbt+svg  design wrap carry
+spatial_adder              nbt+svg  design wrap carry --3d --max 9
+spatial_adder              nbt+svg  design wrap carry --fast
+split_add                  nbt      design sat-add excess
+split_add                  nbt      split-add
+stack_abs                  nbt+svg  design abs --3d --max 5
+stack_full_adder           nbt+svg  design full-sum full-carry
+stack_full_adder           nbt+svg  design full-sum full-carry --3d
+stack_full_subtractor      nbt+svg  design full-diff full-borrow --3d
+stack_max                  nbt+svg  design max --3d --compact --max 2
+stack_max                  nbt+svg  design max --compact --max 2
+subtractor                 nbt+svg  design --2d wrap-sub borrow --compact
+tile_carry                 nbt+svg  design carry --3d --inputs wire --tile z:3 --max 3
+tile_full_adder            nbt+svg  design full-sum full-carry --inputs wire --tile y:4
+tile_full_subtractor       nbt+svg  design full-diff full-borrow --inputs wire --tile y:5
+tile_half_adder            nbt+svg  design wrap carry --inputs wire --tile y:3 --max 10
+tiled2_abs                 nbt      design abs --3d --inputs wire --tile y:4 --max 4 --slices 2
+tiled2_carry               nbt      design carry --3d --inputs wire --tile z:3 --max 3 --slices 2
+tiled2_full_adder          nbt      design full-sum full-carry --inputs wire --tile y:4 --slices 2
+tiled2_full_subtractor     nbt      design full-diff full-borrow --inputs wire --tile y:5 --slices 2
+tiled4_full_adder          nbt      design full-sum full-carry --inputs wire --tile y:4 --slices 4
+torch_le                   nbt+svg  design --table examples/tables/torch_le.hex --3d --torches --inputs wire --flow --max 2
+wire_abs                   nbt+svg  design abs --3d --inputs wire --max 4
+wire_abs                   nbt+svg  design abs --inputs wire --max 4
+wire_carry                 nbt      design --2d carry --inputs wire --flow
+wire_full_adder            nbt+svg  design full-sum full-carry --3d --inputs wire
+wire_full_borrow           nbt+svg  design full-borrow --3d --inputs wire --max 6
+wire_full_carry            nbt+svg  design full-carry --3d --inputs wire --max 7
+wire_full_subtractor       nbt+svg  design full-diff full-borrow --3d --inputs wire --flow
+wire_min                   nbt      design --2d min --inputs wire --flow
+wire_sat_add               nbt+svg  design --2d sat-add --inputs wire --flow
+wire_sort                  nbt      design --2d min max --inputs wire
+wire_split_add             nbt      design --2d sat-add excess --inputs wire
+wire_subtractor            nbt+svg  design wrap-sub borrow --3d --inputs wire --internal-flag --max 6

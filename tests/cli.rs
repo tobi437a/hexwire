@@ -6,6 +6,61 @@ fn cli() -> Command {
 }
 
 #[test]
+fn help_starts_with_builds_and_groups_options_by_command() {
+    for (command, expected) in [
+        ("--help", "design min max"),
+        ("design", "--glitch-free"),
+        ("solve", "logical comparators"),
+        ("cca", "carry-cancel"),
+        ("adder", "design wrap carry"),
+        ("split-add", "design sat-add excess"),
+        ("probes-3d", "--stress"),
+    ] {
+        let out = cli().args([command, "--help"]).output().unwrap();
+        assert!(out.status.success());
+        let help = String::from_utf8(out.stdout).unwrap();
+        assert!(help.contains(expected), "{help}");
+        if command == "--help" {
+            assert!(!help.contains("--glitch-free"));
+        }
+    }
+}
+
+#[test]
+fn exports_label_pads_and_keep_the_text_plan_on_request() {
+    let path = std::env::temp_dir().join(format!("hexwire-plan-{}.svg", std::process::id()));
+    for verbose in [false, true] {
+        let mut cmd = cli();
+        cmd.args(["design", "min", "max", "--2d", "--svg"])
+            .arg(&path);
+        if verbose {
+            cmd.arg("--verbose");
+        }
+        let out = cmd.output().unwrap();
+        assert!(out.status.success());
+        let report = String::from_utf8(out.stdout).unwrap();
+        assert!(report.contains("O1 = min, O2 = max"), "{report}");
+        assert_eq!(report.contains("arrows point to outputs"), verbose);
+        assert_eq!(report.contains("g1 ="), verbose);
+        fs::remove_file(&path).unwrap();
+    }
+}
+
+#[test]
+fn standalone_models_still_report_logical_costs() {
+    for (name, count) in [("adder", 10), ("split-add", 4)] {
+        let out = cli().arg(name).output().unwrap();
+        assert!(out.status.success());
+        let report = String::from_utf8(out.stdout).unwrap();
+        assert!(
+            report.contains(&format!("{count} logical comparators")),
+            "{report}"
+        );
+        assert!(report.contains("Verified all 256 input pairs"));
+    }
+}
+
+#[test]
 fn rejects_invalid_budgets_and_unsolved_targets() {
     for budget in ["-1", "7", "NaN", "1"] {
         let out = cli()
@@ -44,437 +99,44 @@ fn unpack(bytes: &[u8]) -> Vec<u8> {
 
 #[test]
 fn exported_structures_match_examples_and_fixtures() {
-    for (args, name) in [
-        (
-            &[
-                "design",
-                "--table",
-                "examples/tables/torch_le.hex",
-                "--3d",
-                "--torches",
-                "--inputs",
-                "wire",
-                "--flow",
-                "--max",
-                "2",
-            ][..],
-            "torch_le",
-        ),
-        (
-            &[
-                "design",
-                "--table",
-                "examples/tables/slab_loss4.hex",
-                "--height",
-                "6",
-                "--size",
-                "3x1",
-                "--max",
-                "1",
-            ][..],
-            "slab_loss4",
-        ),
-        (&["cca", "--slices", "1"][..], "cca1"),
-        (&["cca", "--slices", "2"][..], "cca2"),
-        (&["cca", "--slices", "3"][..], "cca3"),
-        (&["cca"][..], "cca4"),
-        (
-            &[
-                "design",
-                "full-sum",
-                "full-carry",
-                "--inputs",
-                "wire",
-                "--tile",
-                "y:4",
-                "--slices",
-                "4",
-            ][..],
-            "tiled4_full_adder",
-        ),
-        (&["adder"][..], "spatial_adder"),
-        (&["design", "--2d", "wrap", "carry"][..], "adder"),
-        (
-            &["design", "--2d", "wrap", "carry", "--fast"][..],
-            "fast_adder",
-        ),
-        (
-            &[
-                "design",
-                "--2d",
-                "wrap",
-                "carry",
-                "--internal-flag",
-                "--max",
-                "10",
-            ][..],
-            "compact_adder",
-        ),
-        (
-            &["design", "--2d", "wrap-sub", "borrow", "--compact"][..],
-            "subtractor",
-        ),
-        (
-            &["design", "--2d", "wrap-sub", "borrow"][..],
-            "shallow_subtractor",
-        ),
-        (
-            &["design", "--2d", "wrap-sub", "borrow", "--depth", "4"][..],
-            "shallow_subtractor",
-        ),
-        (
-            &[
-                "design",
-                "--2d",
-                "--table",
-                "examples/tables/wrap_sub.hex",
-                "--table",
-                "examples/tables/borrow.hex",
-                "--internal-flag",
-                "--max",
-                "7",
-            ][..],
-            "compact_subtractor",
-        ),
-        (&["split-add"][..], "split_add"),
-        (&["design", "sat-add", "excess"][..], "split_add"),
-        (&["design", "--2d", "sat-add"][..], "sat_add"),
-        (&["design", "--2d", "min"][..], "min"),
-        (&["design", "max"][..], "max"),
-        (&["design", "--2d", "abs"][..], "abs"),
-        (&["design", "--2d", "carry"][..], "carry"),
-        (&["design", "--2d", "carry", "--fast"][..], "fast_carry"),
-        (
-            &["design", "--2d", "carry", "--glitch-free"][..],
-            "low_carry",
-        ),
-        (
-            &["design", "--2d", "wrap", "carry", "--glitch-free"][..],
-            "low_adder",
-        ),
-        (
-            &["design", "--2d", "full-sum", "full-carry", "--glitch-free"][..],
-            "low_full_adder",
-        ),
-        (
-            &["design", "--3d", "full-sum", "full-carry", "--glitch-free"][..],
-            "low_stack_full_adder",
-        ),
-        (
-            &[
-                "design",
-                "--3d",
-                "full-diff",
-                "full-borrow",
-                "--glitch-free",
-            ][..],
-            "low_stack_full_subtractor",
-        ),
-        (&["design", "min", "max"][..], "sort"),
-        (
-            &[
-                "design",
-                "--2d",
-                "carry",
-                "--table",
-                "examples/tables/over16.hex",
-            ][..],
-            "overflow",
-        ),
-        (&["design", "--2d", "full-carry"][..], "full_carry"),
-        (&["design", "full-borrow"][..], "full_borrow"),
-        (
-            &["design", "--2d", "full-sum", "full-carry"][..],
-            "full_adder",
-        ),
-        (
-            &["design", "--2d", "full-diff", "full-borrow"][..],
-            "full_subtractor",
-        ),
-        (
-            &["design", "--2d", "sat-add", "--inputs", "wire", "--flow"][..],
-            "wire_sat_add",
-        ),
-        (
-            &["design", "--2d", "sat-add", "excess", "--inputs", "wire"][..],
-            "wire_split_add",
-        ),
-        (
-            &["design", "--2d", "min", "max", "--inputs", "wire"][..],
-            "wire_sort",
-        ),
-        (
-            &["design", "--2d", "min", "--inputs", "wire", "--flow"][..],
-            "wire_min",
-        ),
-        (
-            &["design", "--2d", "carry", "--inputs", "wire", "--flow"][..],
-            "wire_carry",
-        ),
-        (&["design", "wrap", "carry"][..], "spatial_adder"),
-        (&["design", "wrap", "carry", "--fast"][..], "spatial_adder"),
-        (
-            &["design", "full-sum", "full-carry"][..],
-            "stack_full_adder",
-        ),
-        (
-            &["design", "max", "--compact", "--max", "2"][..],
-            "stack_max",
-        ),
-        (
-            &["design", "abs", "--inputs", "wire", "--max", "4"][..],
-            "wire_abs",
-        ),
-        (&["design", "sat-add"][..], "auto_sat_add"),
-        (&["design", "full-carry"][..], "auto_full_carry"),
-        (
-            &["design", "min", "--inputs", "wire", "--flow"][..],
-            "auto_wire_min",
-        ),
-        (
-            &["design", "min", "max", "--inputs", "wire"][..],
-            "auto_wire_sort",
-        ),
-        (
-            &["design", "carry", "--inputs", "wire", "--flow"][..],
-            "auto_wire_carry",
-        ),
-        (
-            &["design", "sat-add", "--inputs", "wire", "--flow"][..],
-            "auto_wire_sat_add",
-        ),
-        (
-            &["design", "max", "--3d", "--compact", "--max", "2"][..],
-            "stack_max",
-        ),
-        (&["design", "abs", "--3d", "--max", "5"][..], "stack_abs"),
-        (
-            &["design", "abs", "--3d", "--inputs", "wire", "--max", "4"][..],
-            "wire_abs",
-        ),
-        (
-            &[
-                "design",
-                "full-borrow",
-                "--3d",
-                "--inputs",
-                "wire",
-                "--max",
-                "6",
-            ][..],
-            "wire_full_borrow",
-        ),
-        (
-            &[
-                "design",
-                "full-carry",
-                "--3d",
-                "--inputs",
-                "wire",
-                "--max",
-                "7",
-            ][..],
-            "wire_full_carry",
-        ),
-        (
-            &["design", "wrap", "carry", "--3d", "--max", "9"][..],
-            "spatial_adder",
-        ),
-        (
-            &[
-                "design",
-                "wrap-sub",
-                "borrow",
-                "--3d",
-                "--inputs",
-                "wire",
-                "--internal-flag",
-                "--max",
-                "6",
-            ][..],
-            "wire_subtractor",
-        ),
-        (
-            &["design", "full-sum", "full-carry", "--3d"][..],
-            "stack_full_adder",
-        ),
-        (
-            &[
-                "design",
-                "full-sum",
-                "full-carry",
-                "--3d",
-                "--inputs",
-                "wire",
-            ][..],
-            "wire_full_adder",
-        ),
-        (
-            &[
-                "design",
-                "full-sum",
-                "full-carry",
-                "--3d",
-                "--inputs",
-                "wire",
-                "--flow",
-            ][..],
-            "flow_full_adder",
-        ),
-        (
-            &["design", "full-diff", "full-borrow", "--3d"][..],
-            "stack_full_subtractor",
-        ),
-        (
-            &[
-                "design",
-                "full-diff",
-                "full-borrow",
-                "--3d",
-                "--inputs",
-                "wire",
-                "--flow",
-            ][..],
-            "wire_full_subtractor",
-        ),
-        (
-            &[
-                "design", "carry", "--3d", "--inputs", "wire", "--tile", "z:3", "--max", "3",
-            ][..],
-            "tile_carry",
-        ),
-        (
-            &[
-                "design", "wrap", "carry", "--inputs", "wire", "--tile", "y:3", "--max", "10",
-            ][..],
-            "tile_half_adder",
-        ),
-        (
-            &[
-                "design",
-                "full-sum",
-                "full-carry",
-                "--inputs",
-                "wire",
-                "--tile",
-                "y:4",
-            ][..],
-            "tile_full_adder",
-        ),
-        (
-            &[
-                "design",
-                "full-diff",
-                "full-borrow",
-                "--inputs",
-                "wire",
-                "--tile",
-                "y:5",
-            ][..],
-            "tile_full_subtractor",
-        ),
-        (
-            &[
-                "design", "carry", "--3d", "--inputs", "wire", "--tile", "z:3", "--max", "3",
-                "--slices", "2",
-            ][..],
-            "tiled2_carry",
-        ),
-        (
-            &[
-                "design", "abs", "--3d", "--inputs", "wire", "--tile", "y:4", "--max", "4",
-                "--slices", "2",
-            ][..],
-            "tiled2_abs",
-        ),
-        (
-            &[
-                "design",
-                "full-sum",
-                "full-carry",
-                "--inputs",
-                "wire",
-                "--tile",
-                "y:4",
-                "--slices",
-                "2",
-            ][..],
-            "tiled2_full_adder",
-        ),
-        (
-            &[
-                "design",
-                "full-diff",
-                "full-borrow",
-                "--inputs",
-                "wire",
-                "--tile",
-                "y:5",
-                "--slices",
-                "2",
-            ][..],
-            "tiled2_full_subtractor",
-        ),
-    ] {
+    for line in include_str!("../verification/exports.txt").lines() {
+        let mut args = line.split_whitespace();
+        let name = args.next().unwrap();
+        let with_svg = match args.next() {
+            Some("nbt") => false,
+            Some("nbt+svg") => true,
+            _ => panic!("missing export type in {line}"),
+        };
+        let dir = if std::path::Path::new(&format!("examples/{name}.nbt")).exists() {
+            "examples"
+        } else {
+            "verification/fixtures"
+        };
         let path = std::env::temp_dir().join(format!("hexwire-{name}-{}.nbt", std::process::id()));
+        let svg = path.with_extension("svg");
+        let plan_path = format!("{dir}/{name}.svg");
         let mut command = cli();
         command.args(args).arg("--nbt").arg(&path);
-        let svg = path.with_extension("svg");
-        let with_svg = name.starts_with("auto_")
-            || name.starts_with("low_")
-            || name == "cca4"
-            || args[0] == "design"
-                && matches!(
-                    name,
-                    "sort"
-                        | "torch_le"
-                        | "slab_loss4"
-                        | "adder"
-                        | "fast_adder"
-                        | "subtractor"
-                        | "shallow_subtractor"
-                        | "full_adder"
-                        | "full_subtractor"
-                        | "wire_sat_add"
-                        | "stack_max"
-                        | "stack_abs"
-                        | "wire_abs"
-                        | "wire_full_borrow"
-                        | "wire_full_carry"
-                        | "spatial_adder"
-                        | "wire_subtractor"
-                        | "stack_full_adder"
-                        | "wire_full_adder"
-                        | "flow_full_adder"
-                        | "stack_full_subtractor"
-                        | "wire_full_subtractor"
-                        | "tile_carry"
-                        | "tile_half_adder"
-                        | "tile_full_adder"
-                        | "tile_full_subtractor"
-                );
         if with_svg {
             command.arg("--svg").arg(&svg);
         }
         let out = command.output().unwrap();
         assert!(
             out.status.success(),
-            "{}",
+            "{line}: {}",
             String::from_utf8_lossy(&out.stderr)
         );
+        let report = String::from_utf8(out.stdout).unwrap();
+        assert!(!report.contains("arrows point to outputs"), "{line}");
+        assert!(report.contains("Verified"), "{line}");
         let data = fs::read(&path).unwrap();
         fs::remove_file(path).unwrap();
-        let dir = if std::path::Path::new(&format!("examples/{name}.nbt")).exists() {
-            "examples"
-        } else {
-            "verification/fixtures"
-        };
         let example = fs::read(format!("{dir}/{name}.nbt")).unwrap();
         assert_eq!(unpack(&data), unpack(&example), "{name}");
         if with_svg {
             let plan = fs::read_to_string(&svg).unwrap();
             fs::remove_file(svg).unwrap();
-            let example = fs::read_to_string(format!("{dir}/{name}.svg")).unwrap();
+            let example = fs::read_to_string(plan_path).unwrap();
             assert_eq!(plan, example.replace("\r\n", "\n"));
         }
     }
@@ -540,6 +202,9 @@ fn design_rejects_bad_constraints_and_impossible_floors() {
         &["cca", "--svg", "same", "--nbt", "same"],
         &["cca", "--inputs", "barrel"],
         &["design"][..],
+        &["design", "min", "--svg", "--nbt", "missing"],
+        &["design", "min", "--svg", "same", "--nbt", "same"],
+        &["design", "min", "--nbt", "one", "--nbt", "two"],
         &["design", "min", "max", "abs"],
         &["design", "max", "--max", "25"],
         &["design", "max", "--depth", "0"],
@@ -682,6 +347,20 @@ fn tileable_mode_verifies_pitch_and_multi_slice_export() {
         "{text}"
     );
     fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn multi_slice_preview_checks_the_whole_structure_limit() {
+    let out = cli()
+        .args([
+            "design", "max", "--3d", "--inputs", "wire", "--tile", "z:4", "--max", "2", "--slices",
+            "16",
+        ])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(err.contains("structure block limits"), "{err}");
 }
 
 #[test]

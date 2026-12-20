@@ -267,8 +267,7 @@ fn verify(c: &Compiled, n: usize) -> Result<usize, String> {
 
 pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let mut n = None;
-    let mut svg = None;
-    let mut nbt = None;
+    let mut export = crate::Exports::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--slices" if n.is_none() => {
@@ -279,13 +278,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> {
                         .ok_or("cca requires --slices 1..4 (one passive span)")?,
                 )
             }
-            "--svg" if svg.is_none() => svg = Some(args.next().ok_or("missing SVG path")?),
-            "--nbt" if nbt.is_none() => nbt = Some(args.next().ok_or("missing NBT path")?),
+            "--svg" | "--nbt" => export.parse(&arg, &mut args)?,
             _ => return Err(format!("unknown or repeated cca option '{arg}'")),
         }
-    }
-    if svg.is_some() && svg == nbt {
-        return Err("use different files for SVG and NBT".into());
     }
     let n = n.unwrap_or(MAX_DIGITS);
     let board = assemble(n as i32, &Slice::synthesize()?);
@@ -303,15 +298,11 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     println!(
         "West inputs and east sums are least significant first, bottom to top. The northernmost gold pad is Cout."
     );
-    if let Some(path) = svg {
-        let mut names: Vec<_> = (0..n).map(|i| format!("Sum {i}")).collect();
-        names.insert(n - 1, "Cout".into());
-        std::fs::write(&path, crate::plan::svg(&board, devices, depth, &names))
-            .map_err(|e| format!("{path}: {e}"))?;
-        println!("Saved {path}.");
-    }
-    if let Some(path) = nbt {
-        crate::save(path, board, crate::InputMode::Wire)?;
+    let mut names: Vec<_> = (0..n).map(|i| format!("Sum {i}")).collect();
+    names.insert(n - 1, "Cout".into());
+    export.save_plan(&board, depth, &names)?;
+    if let Some(path) = export.nbt {
+        crate::save(path, &board, crate::InputMode::Wire)?;
     }
     Ok(())
 }

@@ -1,0 +1,53 @@
+pub const HELP: &str = "Hexwire | Analog redstone for Minecraft Java Edition
+
+  hexwire design min max --svg sort.svg --nbt sort.nbt
+  hexwire design wrap carry --nbt adder.nbt
+  hexwire cca --slices 4 --nbt adder16.nbt
+
+  design   Build one or two outputs from named targets or hex tables
+  cca      Add one to four hex digits with carry-in and wire inputs
+  solve    Search comparator logic for a single two-input target
+
+Run hexwire design --help for targets, wiring and search options.";
+
+pub const DESIGN_HELP: &str = "hexwire design TARGET [TARGET] [options]
+
+Each target names an output pad, in order. Use --table FILE for a custom pad.
+  A, B        min max abs sub cmp complement sat-add excess wrap carry
+              wrap-sub borrow generate propagate cancel
+  A, B, C     full-sum full-carry full-diff full-borrow
+  --table     256 hex digits (B changes fastest) or 512 (C=0 then C=15)
+
+Build
+  --nbt FILE          Save a Java structure
+  --svg FILE          Save a layer plan for one slice
+  --verbose           Include the network and text plan when exporting
+  --inputs wire       Drive input stones instead of the default barrels
+  --flow              Place inputs on the west and outputs on the east
+  --size WxL          Limit the floor, up to 48x48
+
+Search both planar and spatial layouts by default, up to four blocks high.
+  --2d | --3d         Run only one search
+  --height H          Use spatial search with 2..48 layers including supports
+  --max N, --depth N  Limit device count or longest chain (each 1..24)
+  --torches           Allow standing torches in 3D. Burnout is not simulated.
+  --internal-flag     Allow a staged binary output inside the footprint
+  --tile z:P|y:P      Repeat side by side or vertically at pitch P with --flow
+  --slices N          Assemble 1..16 copies with --tile. Use --nbt to save.
+
+Choose one priority. The default minimizes devices, then peak and mean ticks.
+  --fast              Minimize estimated game ticks first
+  --compact           Favor floor area at minimum device count
+  --glitch-free       Minimize extra pad changes on 512 sampled transitions
+                      Check the reported count before connecting a latch.";
+
+pub const CCA_HELP: &str = "hexwire cca [--slices 1..4] [--svg FILE] [--nbt FILE]
+Build a carry-cancel adder with wire inputs. Each slice adds one hex digit.
+The default is four digits (16 bits). The lowest digit goes at the bottom.";
+
+pub const SOLVE_HELP: &str = "hexwire solve TARGET [--max N] [--nbt FILE]
+Use a two-input target from design --help or --table FILE (256 hex digits).
+Search 0..6 logical comparators (default limit 4). Routing can duplicate inputs.
+Use design for shared inputs, timing and SVG plans.";
+
+pub const PROBE_HELP: &str = "hexwire probes-3d DIR [--check|--stress]";

@@ -62,33 +62,16 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
         for path in work.glob("*.nbt"):
             shutil.copyfile(path, data / "structure" / path.name)
     else:
-        for name in ("adder", "sat_add", "min", "max", "abs", "carry"):
+        # Several command lines can reproduce the same fixture.
+        recipes = (ROOT / "verification/exports.txt").read_text(encoding="utf-8").splitlines()
+        for name in sorted({line.split()[0] for line in recipes}):
             shutil.copyfile(fixture(name + ".nbt"), data / "structure" / (name + ".nbt"))
-            shutil.copyfile(ROOT / "verification/before" / (name + ".nbt"), data / "structure" / ("old_" + name + ".nbt"))
-        for name in ("split_add.nbt", "sort.nbt", "overflow.nbt",
-                     "low_adder.nbt", "low_full_adder.nbt", "low_stack_full_adder.nbt",
-                     "low_stack_full_subtractor.nbt", "low_carry.nbt",
-                     "compact_adder.nbt", "subtractor.nbt", "compact_subtractor.nbt", "shallow_subtractor.nbt",
-                     "fast_adder.nbt", "fast_carry.nbt", "full_adder.nbt", "full_subtractor.nbt",
-                     "full_carry.nbt", "full_borrow.nbt", "wire_sat_add.nbt", "wire_split_add.nbt",
-                     "wire_sort.nbt", "wire_min.nbt", "wire_carry.nbt",
-                     "auto_wire_min.nbt", "auto_wire_sort.nbt", "auto_wire_carry.nbt",
-                     "auto_wire_sat_add.nbt", "auto_sat_add.nbt", "auto_full_carry.nbt",
-                     "stack_max.nbt", "stack_abs.nbt", "wire_abs.nbt",
-                     "wire_full_borrow.nbt", "wire_full_carry.nbt", "spatial_adder.nbt", "wire_subtractor.nbt",
-                     "stack_full_adder.nbt", "wire_full_adder.nbt", "flow_full_adder.nbt",
-                     "stack_full_subtractor.nbt", "wire_full_subtractor.nbt",
-                     "tile_carry.nbt", "tile_half_adder.nbt", "tile_full_adder.nbt", "tile_full_subtractor.nbt",
-                     "tiled2_carry.nbt", "tiled2_abs.nbt", "tiled2_full_adder.nbt", "tiled2_full_subtractor.nbt"):
-            shutil.copyfile(fixture(name), data / "structure" / name)
+        for path in (ROOT / "verification/before").glob("*.nbt"):
+            name = path.name if path.name.startswith("v") else "old_" + path.name
+            shutil.copyfile(path, data / "structure" / name)
         if tables:
             shutil.copyfile(args.check[0], data / "structure/custom.nbt")
             (work / "custom.hex").write_text("\n".join(tables), encoding="ascii")
-        for name in ("v2_adder.nbt", "v3_adder.nbt", "v4_adder.nbt", "v2_sat_add.nbt", "v1_split_add.nbt",
-                     "v1_abs.nbt", "v1_sort.nbt", "v1_min.nbt",
-                     "v1_shallow_subtractor.nbt", "v1_full_subtractor.nbt",
-                     "v1_wire_carry.nbt", "v2_wire_carry.nbt", "v1_fast_adder.nbt", "v1_low_carry.nbt"):
-            shutil.copyfile(ROOT / "verification/before" / name, data / "structure" / name)
     (pack / "pack.mcmeta").write_text(json.dumps({"pack": {
         "description": "Hexwire test fixtures", "min_format": 129, "max_format": 129
     }}))

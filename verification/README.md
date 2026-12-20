@@ -72,10 +72,9 @@ Original player builds may differ from our reconstructions. All 78 benchmark con
 | [tiled2_full_adder](fixtures/tiled2_full_adder.nbt) (`--tile y:4 --slices 2`) | 10 × 11 × 12 | 28 / 18 | 19.301 / 32 | 19.465 | 2-digit chained hex adder |
 | [tiled2_full_subtractor](fixtures/tiled2_full_subtractor.nbt) (`--tile y:5 --slices 2`) | 8 × 13 × 11 | 24 / 16 | 16.668 / 30 | 16.657 | 2-digit chained hex subtractor |
 
-All seven single-stage spatial builds (`stack_max`–`spatial_adder`) matched Rust means/peaks; the five untiled composed 3D builds differed by 0.16–0.46 mean ticks from Rust estimates due to same-priority update order, while all peak ticks matched. `flow_full_adder` also beat `wire_full_adder` on 114/512 trials (40 slower; 425/238 in stress) and cut peak delay from 20 to 18; `wire_full_subtractor` trades +1.06 mean ticks for West→East wire-bus I/O in 15% less floor. [CLI tests](../tests/cli.rs) reproduce all exports.
+The [flow adder](fixtures/flow_full_adder.svg) beat `wire_full_adder` on 114/512 trials (40 slower, 425/238 in stress) and cut peak delay from 20 to 18. The wire full subtractor uses 15% less floor than the planar barrel build but takes 1.06 more game ticks on average.
 
 ## Multi-digit carry-cancel suite
-
 Run `python verification/run.py --cca` and add `--stress` for 2,016 trials. This separate suite drives one to four digits and compares two and four against ripple in the same 72-tick windows. [Results, trial mix and rail checks](../docs/cca.md#verification) use different inputs from the two-slice tests above.
 
 ## Key paired A/B comparisons
@@ -86,15 +85,16 @@ Run `python verification/run.py --cca` and add `--stress` for 2,016 trials. This
 - **2D wire vs barrel & earlier baselines:** `wire_sat_add` beats `sat_add` 360/0; `wire_split_add` beats `split_add` 493/0; `wire_min` beats `min` 21/0 (peak 6→4); `wire_sort` beats `sort` 157/74; `sort` beats `v1_sort` 4/0; `abs` cuts 1 cmp vs `v1_abs` (exact tie); `sat_add` ties `reference` in stress (3.188) and edges it in standard (4.531 vs 4.535, 60/59).
 
 ## Reproduce
+[Export commands](exports.txt) list the fixture name, expected files and arguments after `hexwire`. Append `--nbt FILE` and, for `nbt+svg`, `--svg FILE`. [CLI tests](../tests/cli.rs) compare fresh plans and decompressed structures. The runner copies the structures from [examples](../examples/) or [fixtures](fixtures/), plus [earlier baselines](before/). GameTest requires every build in the selected suite.
 ```sh
 python verification/run.py            # 78 builds, 512 standard trials (add --stress for 2,016)
 python verification/run.py --3d       # 20 mechanics probes (add --stress for 8,854,272 readings)
-python verification/run.py --check target/custom.nbt examples/tables/borrow.hex examples/tables/tolerance.hex
+python verification/run.py --check examples/sort.nbt examples/tables/min.hex examples/tables/max.hex
 ```
 
 The probe drives all builds in the same ticks and alternates drive order over 36-tick windows. It reads pads before each drive and every game tick. Each pad gets one allowed change if its endpoints differ. `extra_changes` counts all remaining changes and `glitch_trials` counts trials with any extras. Standard trials cover two shuffled passes for two inputs or all 512 `(A, B, C)` states. Stress adds boundary cases including `C` toggles. Two-slice tests use distinct inputs and carry/borrow-propagate pairs.
 
 ## 3D signal traces
-`--3d` exports [18 fixed and two synthesized builds](../src/probes.rs) into a temporary datapack. Vanilla Java 26.4.1 checks positions, dust arms and dry top slabs. Rust compares 122 dust, diode and torch signals every game tick. **0 discrepancies** in 2,248,704 standard and 8,854,272 stress readings (includes standard). The 36-tick drive interval does not test torch burnout.
+Run `cargo run --locked -- probes-3d target/probes` to inspect the probe structures without launching Minecraft. `--3d` exports [18 fixed and two synthesized builds](../src/probes.rs) into a temporary datapack. Vanilla Java 26.4.1 checks positions, dust arms and dry top slabs. Rust compares 122 dust, diode and torch signals every game tick. **0 discrepancies** in 2,248,704 standard and 8,854,272 stress readings (includes standard). The 36-tick drive interval does not test torch burnout.
 Three regression tests cover queued updates that survive a temporary input change (`pending_compare`), equal-priority scheduling order (`queue_order`) and two branches from one powered stone (`dust_fork`). Absolute coordinates can still change dust update order. Test critical circuits where you plan to use them.
 In a separate one-off replay of 69 builds, including 50 single-slice designs, the previous simulator disagreed on 116,036 of 79,325,568 signal readings across 19 builds. The revised simulator matched all readings on those same recordings. The maintained `--3d` suite above covers the smaller regression set.

@@ -1,4 +1,4 @@
-use crate::circuit::{A, B, Circuit, FULL, INPUTS, Id, Mode, ONE, ZERO};
+use crate::circuit::{Circuit, FULL, INPUTS, Id, Mode};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Footprint(pub i32, pub i32);
@@ -325,55 +325,8 @@ impl Layout {
         Err("no layout found within planar routing budget".into())
     }
 
-    // Read only placed blocks and their directions, independently of gate IDs.
-    fn signal(&self, pos: Pos, input: Dir, side: bool, a: u8, b: u8) -> u8 {
-        match self
-            .0
-            .iter()
-            .find(|(p, _)| *p == pos)
-            .map(|&(_, block)| block)
-        {
-            Some(Block::Source(FULL)) => 15,
-            Some(Block::FullBarrel) if !side => 15,
-            Some(Block::Source(id)) if !side => match id {
-                A => a,
-                B => b,
-                ONE => 1,
-                ZERO => 0,
-                _ => unreachable!(),
-            },
-            Some(Block::Repeater(facing)) if facing == input => {
-                // Every directional component points at its one consumer,
-                // so no other diode can point into a repeater's side.
-                15 * u8::from(self.signal(pos.step(facing), facing, false, a, b) > 0)
-            }
-            Some(Block::Comparator(facing, mode)) if facing == input => {
-                let rear = self.signal(pos.step(facing), facing, false, a, b);
-                let lateral = facing
-                    .sides()
-                    .map(|d| self.signal(pos.step(d), d, true, a, b));
-                let power = lateral[0].max(lateral[1]);
-                match mode {
-                    Mode::Sub => rear.saturating_sub(power),
-                    Mode::Compare if rear >= power => rear,
-                    Mode::Compare => 0,
-                }
-            }
-            _ => 0,
-        }
-    }
-
     pub fn check(&self, target: &crate::search::Spec) -> Result<(), String> {
-        for a in 0..16 {
-            for b in 0..16 {
-                if self.signal(Pos(0, 0, 0), Dir::West, false, a, b)
-                    != target[usize::from(a) * 16 + usize::from(b)]
-                {
-                    return Err(format!("layout failed at A={a}, B={b}"));
-                }
-            }
-        }
-        Ok(())
+        crate::settled::check_and_time(self, &[target.to_vec()]).map(|_| ())
     }
 }
 

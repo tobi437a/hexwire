@@ -55,26 +55,10 @@ pub fn align_tables(tables: &mut [Vec<u8>]) {
     if tables.iter().any(|t| t.len() == 512) {
         for t in tables {
             if t.len() == 256 {
-                let copy = t.clone();
-                t.extend(copy);
+                t.extend_from_within(..);
             }
         }
     }
-}
-
-pub fn parse_table(text: &str) -> Result<Spec, String> {
-    let mut spec = [0; 256];
-    let mut chars = text.chars().filter(|c| !c.is_whitespace());
-    for cell in &mut spec {
-        *cell = chars
-            .next()
-            .and_then(|ch| ch.to_digit(16))
-            .ok_or("expected 256 hex digits")? as u8;
-    }
-    if chars.next().is_some() {
-        return Err("too many digits, expected 256".into());
-    }
-    Ok(spec)
 }
 
 pub fn verify(circuit: &Circuit, specs: &[Spec]) -> Result<(), String> {
@@ -154,10 +138,13 @@ mod tests {
     #[test]
     fn tables() {
         for s in ["a".repeat(255), "g".repeat(256), "0".repeat(257)] {
-            assert!(parse_table(&s).is_err());
+            assert!(parse_design_table(&s).is_err());
         }
         let row = "0123456789ABCDEF\n";
-        let t = parse_table(&row.repeat(16)).unwrap();
+        let t: Spec = parse_design_table(&row.repeat(16))
+            .unwrap()
+            .try_into()
+            .unwrap();
         let c = synthesize(&t, 0).0.unwrap();
         assert_eq!(c.outputs, [B]);
         verify(&c, &[t]).unwrap();

@@ -193,9 +193,9 @@ mod tests {
         assert_eq!(grid.size, Pos(1, 48, 1));
         assert_eq!(grid.at(p), Some(Pad));
         assert_eq!(grid.at(p.above()), None);
-        assert_eq!(nbt::structure(&[board.clone()]).unwrap().size, [1, 48, 1]);
+        assert_eq!(nbt::structure(&board).unwrap().size, [1, 48, 1]);
         board.0[2].0 = Pos(-4, 45, 7);
-        assert!(nbt::structure(&[board]).is_err());
+        assert!(nbt::structure(&board).is_err());
     }
 
     #[test]
@@ -211,7 +211,7 @@ mod tests {
         ] {
             let board = Layout(vec![(p, Pad), (p.below(), b)]);
             assert!(check(&board, &[[0; 256]]).is_err());
-            assert!(nbt::structure(&[board]).is_err());
+            assert!(nbt::structure(&board).is_err());
         }
         assert!(Grid::new(&Layout(vec![(p, Pad), (p, Wire)])).is_err());
     }

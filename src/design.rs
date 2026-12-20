@@ -639,18 +639,21 @@ impl std::fmt::Display for Design {
         };
         writeln!(
             f,
-            "{}, depth {}, est. {:.3} mean / {} peak game ticks, {w} x {l} floor, {} occupied",
+            "{}, depth {}, est. {:.3} mean / {} peak game ticks, {w} x {l} floor",
             crate::plan::device_count(self.devices),
             self.depth,
             self.timing.mean(),
             self.timing.worst,
-            grid.as_ref().map_or(self.layout.0.len(), |g| g.cells.len())
         )?;
-        writeln!(
+        write!(
             f,
             "  Estimated glitches on {}/{} transitions, {} extra output changes (single slice)",
             self.timing.glitches.trials, self.timing.trials, self.timing.glitches.extra
         )?;
+        if !f.alternate() {
+            return Ok(());
+        }
+        writeln!(f)?;
         if self.cells.is_empty() {
             let kind = if grid.is_some() { "3D" } else { "2D" };
             writeln!(f, "  (composed two-stage {kind} layout)")?;

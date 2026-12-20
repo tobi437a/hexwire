@@ -137,60 +137,48 @@ pub struct Structure {
     pub torches: usize,
 }
 
-pub fn structure(layouts: &[Layout]) -> Result<Structure, String> {
+pub fn structure(layout: &Layout) -> Result<Structure, String> {
     let mut palette = Vec::new();
     let mut placed = Vec::new();
-    let (mut width, mut height, mut length) = (0, 0, 0);
     let mut comparators = 0;
     let mut repeaters = 0;
     let mut torches = 0;
-    for layout in layouts {
-        let grid = Grid::new(layout)?;
-        let Pos(x0, y0, z0) = grid.min;
-        let Pos(w, h, l) = grid.size;
-        if length > 0 {
-            length += 2;
-        }
-        width = width.max(w);
-        height = height.max(h);
-        let mut emit = |pos @ Pos(x, y, z): Pos, block| {
-            comparators += usize::from(matches!(block, Block::Comparator(..)));
-            repeaters += usize::from(matches!(block, Block::Repeater(..)));
-            torches += usize::from(block == Block::Torch);
-            let label = match block {
-                Block::Source(A) => Some("A"),
-                Block::Source(B) => Some("B"),
-                Block::Source(C) => Some("C"),
-                Block::FullBarrel => Some("15"),
-                _ => None,
-            };
-            let state = state(&grid, pos, block);
-            let idx = palette.iter().position(|v| *v == state).unwrap_or_else(|| {
-                palette.push(state);
-                palette.len() - 1
-            });
-            placed.push(([x - x0, y - y0, z - z0 + length], idx as i32, label));
+    let grid = Grid::new(layout)?;
+    let Pos(x0, y0, z0) = grid.min;
+    let Pos(w, h, l) = grid.size;
+    let mut emit = |pos @ Pos(x, y, z): Pos, block| {
+        comparators += usize::from(matches!(block, Block::Comparator(..)));
+        repeaters += usize::from(matches!(block, Block::Repeater(..)));
+        torches += usize::from(block == Block::Torch);
+        let label = match block {
+            Block::Source(A) => Some("A"),
+            Block::Source(B) => Some("B"),
+            Block::Source(C) => Some("C"),
+            Block::FullBarrel => Some("15"),
+            _ => None,
         };
-        if grid.planar {
-            // Keep the original palette insertion order for flat structures.
-            for &(p, b) in &layout.0 {
-                emit(p.below(), Block::Solid);
-                emit(p, b);
-            }
-        } else {
-            for &(p, b) in &grid.cells {
-                emit(p, b);
-            }
+        let state = state(&grid, pos, block);
+        let idx = palette.iter().position(|v| *v == state).unwrap_or_else(|| {
+            palette.push(state);
+            palette.len() - 1
+        });
+        placed.push(([x - x0, y - y0, z - z0], idx as i32, label));
+    };
+    if grid.planar {
+        // Keep the original palette insertion order for flat structures.
+        for &(p, b) in &layout.0 {
+            emit(p.below(), Block::Solid);
+            emit(p, b);
         }
-        length += l;
-    }
-    if layouts.is_empty() || length > 48 {
-        return Err("layout exceeds structure block limits".into());
+    } else {
+        for &(p, b) in &grid.cells {
+            emit(p, b);
+        }
     }
     let mut n = Nbt::default();
     n.tag(COMPOUND, "");
     n.int("DataVersion", 3955); // Java 1.21.1
-    let size = [width, height, length];
+    let size = [w, h, l];
     n.xyz("size", size);
     n.list("palette", COMPOUND, palette.len());
     for State(name, props) in palette {
