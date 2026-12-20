@@ -19,14 +19,15 @@ def fixture(name):
 parser = argparse.ArgumentParser()
 parser.add_argument("--3d", dest="three_d", action="store_true",
                     help="Compare every signal and tick on the Rust-generated 3D probes")
+parser.add_argument("--alu", action="store_true", help="Check all four modes and compare control delays")
 parser.add_argument("--cca", action="store_true", help="Compare multi-digit carry-cancel and ripple adders")
-parser.add_argument("--stress", action="store_true", help="Also test carry and borrow transitions and single-input sweeps")
+parser.add_argument("--stress", action="store_true", help="Add stress transitions, including every mode change in the ALU suite")
 parser.add_argument("--check", type=Path, nargs="+", metavar="FILE",
                     help="Also test a design NBT against one or two .hex files in pad order")
 parser.add_argument("--minecraft", type=Path, default=Path(os.environ.get("APPDATA", Path.home())) / ".minecraft")
 parser.add_argument("--jdk", type=Path, default=Path(shutil.which("javac") or "javac").resolve().parents[1])
 args = parser.parse_args()
-if args.cca and (args.three_d or args.check):
+if args.cca and (args.three_d or args.check or args.alu):
     parser.error("--cca is a separate suite")
 tables = []
 if args.check:
@@ -36,9 +37,14 @@ if args.check:
         parser.error("--check needs a structure and one or two output tables")
     for path in args.check[1:]:
         table = "".join(path.read_text(encoding="utf-8").split()).lower()
-        if len(table) not in (256, 512) or set(table) - set("0123456789abcdef"):
-            parser.error(f"{path} must contain 256 or 512 hex digits")
+        if len(table) not in (256, 512, 1024) or set(table) - set("0123456789abcdef"):
+            parser.error(f"{path} must contain 256, 512 or 1024 hex digits")
         tables.append(table)
+    if len(set(map(len, tables))) > 1:
+        parser.error("output tables must have the same length")
+    args.alu = args.alu or len(tables[0]) == 1024
+if args.alu and (args.three_d or (tables and (len(tables) != 1 or len(tables[0]) != 1024))):
+    parser.error("--alu requires a separate suite and a single 1024-row custom table if supplied")
 client = args.minecraft / "versions" / VERSION / VERSION
 metadata = json.loads(Path(str(client) + ".json").read_text())
 libs = [args.minecraft / "libraries" / x["downloads"]["artifact"]["path"] for x in metadata["libraries"]]
@@ -64,11 +70,16 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
     else:
         # Several command lines can reproduce the same fixture.
         recipes = (ROOT / "verification/exports.txt").read_text(encoding="utf-8").splitlines()
+        if args.alu:
+            (work / "alu.txt").touch()
         for name in sorted({line.split()[0] for line in recipes}):
+            if name.startswith("alu_") != args.alu:
+                continue
             shutil.copyfile(fixture(name + ".nbt"), data / "structure" / (name + ".nbt"))
-        for path in (ROOT / "verification/before").glob("*.nbt"):
-            name = path.name if path.name.startswith("v") else "old_" + path.name
-            shutil.copyfile(path, data / "structure" / name)
+        if not args.alu:
+            for path in (ROOT / "verification/before").glob("*.nbt"):
+                name = path.name if path.name.startswith("v") else "old_" + path.name
+                shutil.copyfile(path, data / "structure" / name)
         if tables:
             shutil.copyfile(args.check[0], data / "structure/custom.nbt")
             (work / "custom.hex").write_text("\n".join(tables), encoding="ascii")
@@ -78,7 +89,7 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
     # Keep the vanilla tick loop running. Only the probe's own assertions determine success.
     (data / "test_instance/clock.json").write_text(json.dumps({
         "type": "minecraft:function", "environment": "minecraft:default", "function": "minecraft:always_pass",
-        "max_ticks": 1, "setup_ticks": 150000 if args.cca else 75000, "structure": "minecraft:empty"
+        "max_ticks": 1, "setup_ticks": 160000 if args.alu else 150000 if args.cca else 75000, "structure": "minecraft:empty"
     }))
     (work / "classpath.args").write_text('-cp "' + ('.' + os.pathsep + cp).replace("\\", "/") + '"')
     subprocess.run([str(bin_dir / "javac"), "-proc:none", "@classpath.args", "-d", ".",

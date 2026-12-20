@@ -23,6 +23,8 @@ use crate::{
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 
+mod alu;
+pub(crate) use alu::compose_alu;
 mod binary;
 mod outputs;
 mod ports;

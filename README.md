@@ -31,9 +31,11 @@ cargo run --release --locked -- design --help
 
 Choose [one or two outputs](docs/guide.md#built-in-targets) or supply [hex tables](examples/tables/). Add `--inputs wire --flow` for west-to-east connections. The report lists the pads, estimated game ticks and any simulated glitches.
 
-Use a third input to [switch between two operations](docs/selectors.md). Hexwire can infer shared logic from a single 512-row table, including a wrapping adder/subtractor.
+Use a third input to [switch between two operations](docs/selectors.md), or two control bits for a [four-operation ALU](docs/alu.md). Run `cargo run --release --locked -- design alu4 --inputs wire --3d --glitch-free --nbt alu.nbt` for subtraction, clear, capped addition and pass B.
 
 ## Measured in Minecraft
+
+On 4,352 transitions the [six-comparator ALU](verification/fixtures/alu_low.nbt) glitched on **120 trials** versus **941** for the [five-comparator version](verification/fixtures/alu_small.nbt). Both peaked at six game ticks. The extra comparator increased mean delay from 3.157 to 3.538 ticks. [Plans, wiring and results](docs/alu.md)
 
 [Four-digit addition](docs/cca.md) peaked at **18 game ticks** with carry-cancel and **46** with [ripple](verification/fixtures/tiled4_full_adder.nbt) on the same 2,016 transitions. Carry-cancel uses 110 devices versus 92 and fits on a 16 × 7 floor versus 10 × 12.
 

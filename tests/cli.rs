@@ -194,6 +194,39 @@ fn glitch_ranking_spends_a_device_only_when_allowed() {
 }
 
 #[test]
+fn four_mode_control_delay_trades_one_comparator_for_fewer_glitches() {
+    for (budget, glitches) in [("5", 262), ("6", 71)] {
+        let out = cli()
+            .args([
+                "design",
+                "alu4",
+                "--3d",
+                "--inputs",
+                "wire",
+                "--glitch-free",
+                "--max",
+                budget,
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let report = String::from_utf8(out.stdout).unwrap();
+        for expected in [
+            format!("{budget} devices, depth 3"),
+            format!("glitches on {glitches}/1024 transitions"),
+            "6 peak game ticks".into(),
+            "Verified all 1024 input states".into(),
+        ] {
+            assert!(report.contains(&expected), "{report}");
+        }
+    }
+}
+
+#[test]
 fn design_rejects_bad_constraints_and_impossible_floors() {
     for args in [
         &["cca", "--slices", "0"][..],

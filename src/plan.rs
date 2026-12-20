@@ -1,7 +1,7 @@
 //! Floor and multilayer plans use the same positions and pad order as the NBT export.
 //! Symbols describe blocks, not inferred dust shapes or instantaneous power.
 use crate::{
-    circuit::{A, B, C, Mode, ONE},
+    circuit::{A, B, C, D, Mode, ONE},
     grid::Grid,
     layout::{
         Block::{self, *},
@@ -38,6 +38,7 @@ impl Symbol {
             Source(C) => ("Ci", "#9ce08b", None, "Barrel on lime"),
             InputWire(A) => ("A", "#72b7ff", None, "Input stone on blue"),
             InputWire(B) => ("B", "#ffae6c", None, "Input stone on orange"),
+            InputWire(D) => ("D", "#eba0da", None, "Input stone on magenta"),
             InputWire(C) => ("Ci", "#9ce08b", None, "Input stone on lime"),
             Source(ONE) => ("1", "#ebd0ad", None, "Composter, level 1"),
             FullBarrel => ("15", "#ebd0ad", None, "Full barrel"),
@@ -174,8 +175,8 @@ pub fn svg(layout: &Layout, count: usize, depth: usize, names: &[String]) -> Str
     }
     key.sort_by_key(|s| {
         [
-            "A", "B", "Ci", "O1", "O2", "O3", "O4", "O5", "C", "S", "R", "T", "..", "##", "GL",
-            "TS", "15", "1",
+            "A", "B", "Ci", "D", "O1", "O2", "O3", "O4", "O5", "C", "S", "R", "T", "..", "##",
+            "GL", "TS", "15", "1",
         ]
         .iter()
         .position(|&k| k == s.label)

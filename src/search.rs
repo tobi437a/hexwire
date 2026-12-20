@@ -1,4 +1,4 @@
-use crate::circuit::{A, B, C, Circuit, FULL, Gate, INPUTS, Mode, ONE, ZERO};
+use crate::circuit::{A, B, C, Circuit, D, FULL, Gate, INPUTS, Mode, ONE, ZERO};
 
 pub const LIMIT: usize = 6;
 const SLOTS: usize = INPUTS + 2 * LIMIT;
@@ -14,7 +14,7 @@ pub fn table3(f: impl Fn(u8, u8, u8) -> u8) -> Vec<u8> {
         .collect()
 }
 
-// Four bit planes, each carrying W * 64 input combinations (256 for A/B, 512 with binary C).
+// Four bit planes, each carrying W * 64 input combinations (256 for A/B, doubled per control).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Signal<const W: usize = 4>(pub [[u64; W]; 4]);
 
@@ -178,11 +178,11 @@ impl Search {
     fn visit(&mut self, n: usize, left: usize, sinks: u32) {
         let next = self.base + n;
         for rear in 0..next {
-            if rear == ZERO || rear == C {
+            if rear == ZERO || matches!(rear, C | D) {
                 continue;
             }
             for side in 0..next {
-                if side == rear || side == ZERO || side == C {
+                if side == rear || side == ZERO || matches!(side, C | D) {
                     continue;
                 }
                 let pending = sinks & !(1 << rear | 1 << side);
@@ -283,6 +283,7 @@ mod tests {
             table(|_, b| b),
             [15; 256],
             [1; 256],
+            [0; 256],
             [0; 256],
             [0; 256],
         ];

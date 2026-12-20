@@ -1,5 +1,5 @@
 use crate::{
-    circuit::{A, B, C, FULL, Mode, ONE},
+    circuit::{A, B, C, D, FULL, Mode, ONE},
     grid::{Arm, Grid},
     layout::{Block, Dir, Layout, Pos},
 };
@@ -57,6 +57,7 @@ fn state(grid: &Grid, pos: Pos, block: Block) -> State {
         Some(Block::Source(A) | Block::InputWire(A)) => "blue_concrete",
         Some(Block::Source(B) | Block::InputWire(B)) => "orange_concrete",
         Some(Block::Source(C) | Block::InputWire(C)) => "lime_concrete",
+        Some(Block::InputWire(D)) => "magenta_concrete",
         Some(Block::Pad) => "gold_block",
         _ => "smooth_stone",
     };

@@ -10,7 +10,7 @@ The runner uses JDK 25 and Python 3.11+ with a temporary world under `target/` a
 - **Half adder reference (`8 × 9`, 11 cmp, 1 rep, 7.172/10):** Reconstruction of [mrcgamer and Cferliga's two-branch method](https://www.reddit.com/r/redstone/comments/rvzxjy/) and [dust-subtracted masking](https://www.reddit.com/r/redstone/comments/1ubth9x/very_small_hex_half_adder/), using three barrels per input and end portal frames for strength 15.
 - **Outside benchmark:** [Stackable carry-in adders](https://www.reddit.com/r/redstone/comments/1ll9jpi/) and the [LRA 16-digit carry-cancel adder](https://mattbatwings.github.io/lra/archives/ADD012-Hexadecimal-Carry-Cancel-Adder-hex-cca-16nibbles/) target multi-digit 3D/tiled buses.
 
-Original player builds may differ from our reconstructions. All 84 benchmark configurations passed both **512 standard** and **2,016 stress** trials with zero final errors. See [six selector builds and their timings](../docs/selectors.md) and [output glitches](../docs/glitches.md) for changes before settling.
+Original player builds may differ from our reconstructions. All 84 general benchmark configurations passed both **512 standard** and **2,016 stress** trials with zero final errors. See [six selector builds and their timings](../docs/selectors.md) and [output glitches](../docs/glitches.md) for changes before settling.
 
 ## Standard results (512 trials, game ticks)
 | Build | Footprint | Cmp / Rep | Inputs | Mean | Peak | Stress mean |
@@ -83,17 +83,17 @@ Run `python verification/run.py --cca` and add `--stress` for 2,016 trials. This
 - **`min`, `fast_adder`, `fast_carry`:** Tick-aware `min` (`4 × 4`) cuts mean delay vs `v1_min` (`4 × 3`) from 4.688 to 3.777 (328/153; beats `old_min` 4.402 on 321/512). `fast_adder` (6 × 6, 12 devices) cuts `adder` 7.781→7.453 (253 faster, 183 slower). It beats `reference_adder` (7.172, 8 × 9) on 172 trials and loses on 213 in half the area. `fast_carry` lowers standard mean 3.680→3.336 (140/133; stress 3.297 vs 3.260).
 - **Subtractors & wire carry:** Direct diode priority cuts `shallow_subtractor` 5.621→5.113 (114/0 vs `v1_shallow_subtractor`, ties `compact_subtractor`) and `full_subtractor` 11.422→11.039 (116/33 vs `v1_full_subtractor`). `wire_carry` (`4 × 4`) ties `v2_wire_carry` (`3 × 6`) and cuts `v1_wire_carry` 3.008→2.320 (102/0).
 - **2D wire vs barrel & earlier baselines:** `wire_sat_add` beats `sat_add` 360/0; `wire_split_add` beats `split_add` 493/0; `wire_min` beats `min` 21/0 (peak 6→4); `wire_sort` beats `sort` 157/74; `sort` beats `v1_sort` 4/0; `abs` cuts 1 cmp vs `v1_abs` (exact tie); `sat_add` ties `reference` in stress (3.188) and edges it in standard (4.531 vs 4.535, 60/59).
-
 ## Reproduce
 [Export commands](exports.txt) list the fixture name, expected files and arguments after `hexwire`. Append `--nbt FILE` and, for `nbt+svg`, `--svg FILE`. [CLI tests](../tests/cli.rs) compare fresh plans and decompressed structures. The runner copies the structures from [examples](../examples/) or [fixtures](fixtures/), plus [earlier baselines](before/). GameTest requires every build in the selected suite.
 ```sh
 python verification/run.py            # 84 builds, 512 standard trials (add --stress for 2,016)
 python verification/run.py --3d       # 20 mechanics probes (add --stress for 8,854,272 readings)
+python verification/run.py --alu      # five builds, 1,024 states (add --stress for 4,352 trials)
 python verification/run.py --check examples/sort.nbt examples/tables/min.hex examples/tables/max.hex
 ```
-
 The probe drives all builds in the same ticks and alternates drive order over 36-tick windows. It reads pads before each drive and every game tick. Each pad gets one allowed change if its endpoints differ. `extra_changes` counts all remaining changes and `glitch_trials` counts trials with any extras. Standard trials cover two shuffled passes for two inputs or all 512 `(A, B, C)` states. Stress adds boundary cases including `C` toggles. Two-slice tests use distinct inputs and carry/borrow-propagate pairs.
 
+The [ALU suite](../docs/alu.md) checks independent mode formulas. A `--check` with one 1,024-digit table selects it automatically.
 ## 3D signal traces
 Run `cargo run --locked -- probes-3d target/probes` to inspect the probe structures without launching Minecraft. `--3d` exports [18 fixed and two synthesized builds](../src/probes.rs) into a temporary datapack. Vanilla Java 26.4.1 checks positions, dust arms and dry top slabs. Rust compares 122 dust, diode and torch signals every game tick. **0 discrepancies** in 2,248,704 standard and 8,854,272 stress readings (includes standard). The 36-tick drive interval does not test torch burnout.
 Three regression tests cover queued updates that survive a temporary input change (`pending_compare`), equal-priority scheduling order (`queue_order`) and two branches from one powered stone (`dust_fork`). Absolute coordinates can still change dust update order. Test critical circuits where you plan to use them.

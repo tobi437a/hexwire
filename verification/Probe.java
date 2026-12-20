@@ -38,7 +38,7 @@ public class Probe {
     static class Build {
         final String name;
         final List<String> tables;
-        final List<BlockPos> a = new ArrayList<>(), b = new ArrayList<>(), c = new ArrayList<>(), pads = new ArrayList<>();
+        final List<BlockPos> a = new ArrayList<>(), b = new ArrayList<>(), c = new ArrayList<>(), d = new ArrayList<>(), pads = new ArrayList<>();
         final List<BlockPos> signals = new ArrayList<>();
         StringBuilder trace;
         int tracePads;
@@ -124,9 +124,12 @@ public class Probe {
                 if (state.is(Blocks.SMOOTH_STONE)) {
                     if (floor.is(Blocks.CONCRETE.blue())) attachWireDriver(world, origin, w, l, pos, a);
                     if (floor.is(Blocks.CONCRETE.orange())) attachWireDriver(world, origin, w, l, pos, b);
+                    if (floor.is(Blocks.CONCRETE.magenta())) attachWireDriver(world, origin, w, l, pos, d);
                     if (floor.is(Blocks.CONCRETE.lime())) attachWireDriver(world, origin, w, l, pos, c);
                 }
             }
+            if (ALU && (!wireDriven || a.size()!=1 || b.size()!=1 || c.size()!=1 || d.size()!=1))
+                throw new AssertionError("Expected A, B, C and D once each on " + name);
             boolean tiled2 = !CCA && name.startsWith("tiled2_");
             if (name.startsWith("select_") && (!wireDriven || a.size()!=1 || b.size()!=1 || c.size()!=1))
                 throw new AssertionError("Expected three single wire inputs on " + name);
@@ -161,8 +164,8 @@ public class Probe {
             } else if (!CCA && !name.startsWith("old_") && !name.startsWith("reference") && !name.equals("v2_adder")
                     && (a.size()>1 || b.size()>1 || c.size()>1))
                 throw new AssertionError("Expected one shared input per variable");
-            System.out.printf("HEXWIRE %s %dx%dx%d comparators=%d repeaters=%d torches=%d inputs=%d/%d/%d%s full barrels=%d pads=%s%n",
-                    name,w,h,l,count,repeaters,torches,a.size(),b.size(),c.size(),wireDriven ? "(wire)" : "",constants,pads);
+            System.out.printf("HEXWIRE %s %dx%dx%d comparators=%d repeaters=%d torches=%d inputs=%d/%d/%d%s%s full barrels=%d pads=%s%n",
+                    name,w,h,l,count,repeaters,torches,a.size(),b.size(),c.size(),ALU ? "/"+d.size() : "",wireDriven ? "(wire)" : "",constants,pads);
         }
 
         void load(ServerLevel world, BlockPos origin) {
@@ -234,10 +237,28 @@ public class Probe {
             }
             int sum = x + y + cin;
             int first = read(world,0);
-            int idx = (cin > 0 ? 256 : 0) + 16*x + y;
+            int idx = cin * 256 + 16*x + y;
             int x1 = slice1A(x, y, row), y1 = slice1B(x, y, row);
             String function = name.startsWith("low_") ? name.substring(4) : name;
             boolean ok = switch (function.startsWith("auto_") ? function.substring(5) : function) {
+                case "alu_small", "alu_low" -> first == switch (cin) {
+                    case 0 -> Math.max(0,x-y);
+                    case 1 -> 0;
+                    case 2 -> Math.min(15,x+y);
+                    default -> y;
+                };
+                case "alu_arith", "alu_arith_low" -> first == switch (cin) {
+                    case 0 -> Math.max(0,x-y);
+                    case 1 -> Math.min(15,x+y);
+                    case 2 -> Math.max(0,15-x-y);
+                    default -> 15-Math.max(0,x-y);
+                };
+                case "alu_bus" -> first == switch (cin) {
+                    case 0 -> Math.max(x,y);
+                    case 1 -> y;
+                    case 2 -> x;
+                    default -> 0;
+                };
                 case "select_mux" -> first == (cin==0 ? x : y);
                 case "select_abs" -> first == (cin==0 ? Math.max(0,x-y) : Math.abs(x-y));
                 case "select_min" -> first == (cin==0 ? Math.min(x,y) : Math.max(x,y));
@@ -273,7 +294,7 @@ public class Probe {
                             && read(world,2) == (x1 < y1 + b1 ? 15 : 0);
                 }
                 case "custom" -> {
-                    int rowIdx = tables.get(0).length() == 512 ? idx : 16*x + y;
+                    int rowIdx = tables.get(0).length() >= 512 ? idx : 16*x + y;
                     yield first == Character.digit(tables.get(0).charAt(rowIdx),16)
                         && (tables.size()==1 || read(world,1) == Character.digit(tables.get(1).charAt(rowIdx),16));
                 }
@@ -401,6 +422,8 @@ public class Probe {
         return build;
     }
 
+    static final boolean ALU = Files.exists(Path.of("alu.txt"));
+    static final List<String> ALUS = List.of("alu_small","alu_low","alu_bus","alu_arith","alu_arith_low");
     static final boolean CCA = Files.exists(Path.of("cca.txt"));
     static final int WINDOW = CCA ? 72 : 36;
     // Independently check both glass ladders against the live repeater
@@ -459,6 +482,15 @@ public class Probe {
     int time=-60;
 
     Probe(boolean stress) {
+        if (ALU) {
+            for (int i=0;i<1024;i++) order.add(i);
+            Collections.shuffle(order,new Random(443));
+            // Euler circuit through all twelve directed changes of mode,
+            // including both-bit flips, at each fixed operand pair.
+            if (stress) for (int ab=0;ab<256;ab++)
+                for (int op : new int[]{0,1,2,3,0,2,1,3,2,0,3,1,0}) order.add(256*op+ab);
+            return;
+        }
         for (int i=0;i<256;i++) order.add(i);
         Collections.shuffle(order,new Random(437));
         List<Integer> second=new ArrayList<>(order);
@@ -555,7 +587,12 @@ public class Probe {
 
     void tick(GameTestServer server) {
         var world=server.overworld();
-        if (time==-60 && CCA) {
+        if (time==-60 && ALU) {
+            for (int cx=4;cx<4+ALUS.size();cx++) world.setChunkForced(cx,4,true);
+            if (Files.exists(Path.of("custom.hex")))
+                for (int cx=4+ALUS.size();cx<=7+ALUS.size();cx++)
+                    for (int cz=4;cz<=7;cz++) world.setChunkForced(cx,cz,true);
+        } else if (time==-60 && CCA) {
             for (int cx=4;cx<=16;cx++) world.setChunkForced(cx,4,true);
         } else if (time==-60 && record) {
             try {
@@ -579,7 +616,15 @@ public class Probe {
             if (Files.exists(Path.of("custom.hex")))
                 for (int cx=4;cx<=6;cx++) for (int cz=8;cz<=10;cz++) world.setChunkForced(cx,cz,true);
         }
-        if (time==-40 && CCA) {
+        if (time==-40 && ALU) {
+            var names = new ArrayList<>(ALUS);
+            if (Files.exists(Path.of("custom.hex"))) names.add("custom");
+            for (String id : names) {
+                Build build = new Build(id);
+                build.load(world,new BlockPos(68+16*builds.size(),64,67));
+                builds.add(build);
+            }
+        } else if (time==-40 && CCA) {
             for (String id : List.of("cca2","tiled2_full_adder","cca4","tiled4_full_adder","cca1","cca3")) {
                 Build build = new Build(id);
                 build.load(world,new BlockPos(68+builds.size()*32,64,66));
@@ -666,7 +711,7 @@ public class Probe {
         if (time>=0) {
             int row=time/WINDOW, elapsed=time%WINDOW;
             int value2=order.get(row), x2=value2/16, y2=value2%16;
-            int value3=order3.get(row), c3=value3>=256?1:0, x3=(value3%256)/16, y3=value3%16;
+            int value3=ALU ? value2 : order3.get(row), c3=value3/256, x3=(value3%256)/16, y3=value3%16;
             for (int i=0; i<builds.size(); i++) {
                 Build build=builds.get(row%2==0?i:builds.size()-1-i);
                 if (CCA) {
@@ -687,7 +732,8 @@ public class Probe {
                         build.drive(world,build.a,x);
                         build.drive(world,build.b,y);
                     }
-                    if (!build.c.isEmpty()) build.drive(world,build.c,cin==0?0:15);
+                    if (!build.c.isEmpty()) build.drive(world,build.c,(cin & 1)*15);
+                    if (ALU) build.drive(world,build.d,(cin >> 1)*15);
                 }
                 build.sample(world,x,y,cin,row,elapsed);
             }
@@ -711,7 +757,10 @@ public class Probe {
                 compare("tiled2_full_adder","cca2");
                 compare("tiled4_full_adder","cca4");
             }
-            if (errors==0 && !CCA) {
+            if (errors==0 && ALU) {
+                compare("alu_small","alu_low");
+                compare("alu_arith","alu_arith_low");
+            } else if (errors==0 && !CCA) {
                 compare("select_sat","select_sat_free");
                 for (String id : List.of("wire_min","wire_sort","wire_carry","wire_sat_add","sat_add","full_carry"))
                     compare(id,"auto_"+id);

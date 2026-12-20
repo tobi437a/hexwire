@@ -25,6 +25,13 @@ pub fn builtin(name: &str) -> Result<Spec, String> {
 
 pub fn design_builtin(name: &str) -> Result<Vec<u8>, String> {
     match name {
+        "alu4" => Ok([
+            table(u8::saturating_sub),
+            table(|_, _| 0),
+            table(|a, b| (a + b).min(15)),
+            table(|_, b| b),
+        ]
+        .concat()),
         "full-sum" => Ok(table3(|a, b, c| (a + b + u8::from(c > 0)) % 16)),
         "full-carry" => Ok(table3(|a, b, c| {
             15 * u8::from(a + b + u8::from(c > 0) >= 16)
@@ -38,14 +45,16 @@ pub fn design_builtin(name: &str) -> Result<Vec<u8>, String> {
 pub fn parse_design_table(text: &str) -> Result<Vec<u8>, String> {
     let mut digits = Vec::new();
     for ch in text.chars().filter(|c| !c.is_whitespace()) {
-        let v = ch.to_digit(16).ok_or("expected 256 or 512 hex digits")? as u8;
+        let v = ch
+            .to_digit(16)
+            .ok_or("expected 256, 512 or 1024 hex digits")? as u8;
         digits.push(v);
     }
-    if matches!(digits.len(), 256 | 512) {
+    if matches!(digits.len(), 256 | 512 | 1024) {
         Ok(digits)
     } else {
         Err(format!(
-            "expected 256 or 512 hex digits, got {}",
+            "expected 256, 512 or 1024 hex digits, got {}",
             digits.len()
         ))
     }

@@ -2,7 +2,7 @@
 //! A branch shares one junction. A repeated input shares one physical barrel
 //! or perimeter input wire.
 use crate::{
-    circuit::{A, B, C, FULL, INPUTS, Mode},
+    circuit::{A, B, C, D, FULL, INPUTS, Mode},
     design::{Cell, Constraints, Design, InputMode, Output, RankMode, Score},
     layout::{Block, Dir, Footprint, Layout, Pos},
     settled::{Timing, driver, rank_layout, wire},
@@ -84,7 +84,7 @@ impl Graph {
     }
 
     fn source(&mut self, id: usize, mode: InputMode, barrel_c: bool) -> usize {
-        if matches!(id, A | B | C) {
+        if matches!(id, A | B | C | D) {
             let target = match mode {
                 InputMode::Barrel => Source(id),
                 InputMode::Wire => {
@@ -419,7 +419,7 @@ impl<'a> Placer<'a> {
         flow: bool,
         rank: RankMode,
     ) -> Self {
-        let three_in = targets.iter().any(|t| t.len() == 512);
+        let three_in = targets.iter().any(|t| t.len() >= 512);
         let default_area = if three_in { AREA_3IN } else { AREA_2D };
         let max_area = size.map_or(default_area, |Footprint(w, h)| w * h);
         Self {
@@ -483,7 +483,7 @@ impl<'a> Placer<'a> {
         if self.remaining == 0 {
             return;
         }
-        let three_in = self.targets.iter().any(|t| t.len() == 512);
+        let three_in = self.targets.iter().any(|t| t.len() >= 512);
         let total_fuel = if self.rank == RankMode::GlitchFree {
             self.fuel_per_offer.min(120_000)
         } else {

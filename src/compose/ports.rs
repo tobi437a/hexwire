@@ -403,7 +403,7 @@ fn input_positions(layout: &Layout) -> Vec<Pos> {
     layout
         .0
         .iter()
-        .filter_map(|&(p, b)| matches!(b, Source(A | B | C) | InputWire(A | B | C)).then_some(p))
+        .filter_map(|&(p, b)| matches!(b, Source(A | B | C) | InputWire(_)).then_some(p))
         .collect()
 }
 

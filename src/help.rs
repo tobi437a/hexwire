@@ -2,6 +2,7 @@ pub const HELP: &str = "Hexwire | Analog redstone for Minecraft Java Edition
 
   hexwire design min max --svg sort.svg --nbt sort.nbt
   hexwire design wrap carry --nbt adder.nbt
+  hexwire design alu4 --inputs wire --3d --nbt alu.nbt
   hexwire cca --slices 4 --nbt adder16.nbt
 
   design   Build one or two outputs from named targets or hex tables
@@ -16,9 +17,12 @@ Each target names an output pad, in order. Use --table FILE for a custom pad.
   A, B        min max abs sub cmp complement sat-add excess wrap carry
               wrap-sub borrow generate propagate cancel
   A, B, C     full-sum full-carry full-diff full-borrow
+  A, B, C, D  alu4 (clamped A-B, zero, capped A+B, B). Use --inputs wire.
   --table     256 hex digits (B changes fastest) or 512 (C=0 then C=15)
               Use C as a mode switch with --inputs wire. For example,
               design --table examples/tables/select_sat.hex --inputs wire --3d
+              Four modes take one 1024-digit table, --inputs wire, no tiling.
+              Supply four grids in order DC=00,01,10,11 with 1 meaning 15.
 
 Build
   --nbt FILE          Save a Java structure
@@ -40,7 +44,7 @@ Search both planar and spatial layouts by default, up to four blocks high.
 Choose one priority. The default minimizes devices, then peak and mean ticks.
   --fast              Minimize estimated game ticks first
   --compact           Favor floor area at minimum device count
-  --glitch-free       Minimize extra pad changes on 512 sampled transitions
+  --glitch-free       Minimize glitches on 512 transitions (1024 for four modes)
                       Check the reported count before connecting a latch.";
 
 pub const CCA_HELP: &str = "hexwire cca [--slices 1..4] [--svg FILE] [--nbt FILE]

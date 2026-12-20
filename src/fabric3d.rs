@@ -10,7 +10,7 @@ use crate::{
         Footprint, Layout, Pos,
     },
     physical::Compiled,
-    settled::{Timing, driver, plan},
+    settled::{Timing, driver, plans},
     tile::{TileAxis, check_unchained},
 };
 
@@ -55,14 +55,19 @@ impl Search {
     pub fn new(height: i32, targets: &[Vec<u8>]) -> Self {
         // The router forbids external input stone touching an output pad.
         // Every change must pass at least one diode, including on wire builds.
-        let p = plan(targets[0].len() == 512);
-        let changes = (0..512)
-            .filter(|&i| targets.iter().any(|t| t[p.prev[i]] != t[p.curr[i]]))
-            .count();
+        let batches = plans(targets[0].len());
+        let changes: usize = batches
+            .iter()
+            .map(|p| {
+                (0..512)
+                    .filter(|&i| targets.iter().any(|t| t[p.prev[i]] != t[p.curr[i]]))
+                    .count()
+            })
+            .sum();
         let floor = Timing {
             worst: if changes > 0 { 2 } else { 0 },
             total: 2 * changes as u32,
-            trials: 512,
+            trials: batches.len() as u32 * 512,
             glitches: Default::default(),
         };
         Self {

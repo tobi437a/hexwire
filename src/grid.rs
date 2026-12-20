@@ -1,6 +1,6 @@
 //! Physical occupancy shared by the verifier and the structure writer.
 use crate::{
-    circuit::{A, B, C, FULL, ONE},
+    circuit::{A, B, C, D, FULL, ONE},
     layout::{
         Block::{self, *},
         Dir::{self, *},
@@ -86,7 +86,7 @@ impl Grid {
         // Claim explicit blocks first so placement order cannot hide a collision.
         for &(p, b) in &board.0 {
             if matches!(b, Source(id) if !matches!(id, A | B | C | FULL | ONE))
-                || matches!(b, InputWire(id) if !matches!(id, A | B | C))
+                || matches!(b, InputWire(id) if !matches!(id, A | B | C | D))
             {
                 return Err("unsupported source".into());
             }

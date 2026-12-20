@@ -7,7 +7,7 @@
 Copy [sort.nbt](../examples/sort.nbt) to `generated/hexwire/structure/` inside a Java **26.4.1** test world. In an empty area, set a [structure block](https://minecraft.wiki/w/Structure_Block) to Load, enter `hexwire:sort`, preview the outline and load it. For another file, replace `sort` with its filename without `.nbt`. The [examples](../examples/) and [benchmark fixtures](../verification/fixtures/) use Java structure format 3955. Testing covers the 26.4.1 runtime.
 
 - For **barrel inputs**, set A on blue concrete and B on orange. If present, set C on lime to 0 or 15. Leave barrels marked `15` full and composters marked `1` at level 1.
-- For **wire inputs**, point an external comparator into each smooth stone on blue (A), orange (B) or lime (C).
+- For **wire inputs**, point an external comparator into each smooth stone on blue (A), orange (B), lime (C) or magenta (D).
 - Read the **outputs** from dust on gold after settling. The plan labels them in the order you requested. Without rotation, scan from bottom to top, then north to south, then west to east.
 
 Try A = 9 and B = 7 on the [half adder](../examples/spatial_adder.svg). The sum wraps to 0 and the carry goes to 15. On the [split adder](../verification/fixtures/split_add.nbt), the same inputs produce 15 and 1. The second pad gives the excess above 15.
@@ -21,6 +21,7 @@ Use stable Rust from the repository root. Start with `cargo run --release --lock
 | Half adder with a carry output | `design wrap carry` |
 | Capped sum and the amount above 15 | `design sat-add excess` |
 | Switch between capped subtraction and addition | `design --table examples/tables/select_sat.hex --inputs wire --3d --max 4` |
+| [Four-operation ALU](alu.md) | `design alu4 --inputs wire --3d --glitch-free` |
 | Half subtractor with a borrow output | `design wrap-sub borrow` |
 | Full adder on a west-to-east bus | `design full-sum full-carry --3d --inputs wire --flow` |
 | Two stacked full adders with ripple carry | `design full-sum full-carry --inputs wire --tile y:4 --slices 2 --nbt ripple.nbt` |
@@ -31,6 +32,8 @@ Use stable Rust from the repository root. Start with `cargo run --release --lock
 For a custom output, write 16 rows of 16 hex digits. **A selects the row and B the column**, starting at zero. For example, [min.hex](../examples/tables/min.hex) has `0123333333333333` on the A = 3 row. For binary C, append a second table for C = 15 after the C = 0 table. Use `--table FILE` once per custom output, in pad order. Whitespace is ignored.
 
 For [two selectable operations](selectors.md), give both halves in one file and choose `--inputs wire`. C is the mode input. The first half runs at C = 0 and the second at C = 15. Use `--3d` for the larger composed examples. The solver checks the complete layout on all 512 states.
+
+For [four operations](alu.md), use `alu4` or one 1,024-digit table with `--inputs wire`. Supply four grids in (C, D) order (0, 0), (15, 0), (0, 15), (15, 15). The built-in modes are clamped A−B, zero, capped A+B and B. Four-mode designs have one result and do not support tiling.
 
 ### Flags
 
@@ -62,7 +65,7 @@ For full arithmetic, `cin` or `bin` counts as one when C is 15. Use `design --he
 
 ## Reading a plan
 
-- North is up on each panel. Arrows point toward the output. Use compare mode for `C`, subtract mode for `S` and minimum delay for repeaters. `Ci` marks the carry or borrow input.
+- North is up on each panel. Arrows point toward the output. Use compare mode for `C`, subtract mode for `S` and minimum delay for repeaters. `Ci` marks C, the carry, borrow or mode input.
 - Floor plans show the active layer. Put smooth stone underneath except where the plan calls for concrete or gold. Stacks show all layers, starting at Y = 0. Dimensions are X × Y × Z including supports. The structure limit is 48 × 48 × 48.
 - Keep dust runs the same length. Each hop loses one strength. The [slab example](../examples/slab_loss4.svg) folds four hops into a 3 × 6 × 1 stack to compute `max(0, A − 4)`.
 - Treat timings as estimates in **game ticks**. One redstone tick is two game ticks. A correct final output can change several times while settling. Check [glitch counts](glitches.md) before connecting a latch.
@@ -76,7 +79,7 @@ A standing torch (`T`) reads its support. In the [A ≤ B circuit](../examples/t
 ### Limits
 
 - Search uses a bounded set of routes. It can miss a workable layout or a better design. If a tight floor fails, relax `--size` or allow another layer. For wire-input full adders and subtractors, try `--3d` to skip a long planar search.
-- The verifier handles feed-forward circuits and rejects feedback and repeater locking. It checks all 256 or 512 **settled input states** per slice. The timing sample covers 512 **transitions**. Dust update order can depend on position. Test the final assembly where you plan to use it.
+- The verifier handles feed-forward circuits and rejects feedback and repeater locking. It checks all 256, 512 or 1,024 **settled input states** per slice. Timing covers 512 **transitions**, or 1,024 for four modes. Dust update order can depend on position. Test the final assembly where you plan to use it.
 - Wire input stones and external pads need perimeter space. When stacking, leave room for the external comparators. For a multi-digit sum see the [carry-cancel wiring guide](cca.md#connecting-a-computer).
 
 ## How synthesis and verification work
@@ -84,7 +87,7 @@ A standing torch (`T`) reads its support. In the [A ≤ B circuit](../examples/t
 1. The [logic search](../src/search.rs) and [physical search](../src/design.rs) evaluate many input combinations at once using four bit planes. The physical search can merge signals with dust, attenuate them over distance or drive both sides of a comparator.
 2. [Staged search](../src/stages.rs) can split a two-output problem on a binary flag and share gates between branches. The [composer](../src/compose.rs) connects a half adder or subtractor to a carry or borrow adjustment stage. A one-way bridge combines the flags.
 3. The [planar](../src/fabric.rs) and [spatial](../src/fabric3d.rs) placers share the [grid](../src/grid.rs) with the [NBT writer](../src/nbt.rs). The spatial search tries up to four connections that change height. It prunes partial layouts that cannot beat the current best score.
-4. The [physical verifier](../src/physical.rs) uses the shortest directed dust path from each driver to compute loss. The [timing simulator](../src/settled.rs) queues input changes in A, B, C order. Equal-priority devices fire in scheduling order. Brief changes can schedule a comparator even when the input changes back within the tick.
+4. The [physical verifier](../src/physical.rs) uses the shortest directed dust path from each driver to compute loss. The [timing simulator](../src/settled.rs) queues input changes in A, B, C, D order. Equal-priority devices fire in scheduling order. Brief changes can schedule a comparator even when the input changes back within the tick.
 5. [Tiling checks](../src/tile.rs) compare neighboring copies for unwanted coupling and run a 512-state, two-slice simulation for chained carry or borrow. [Headless Minecraft tests](../verification/README.md#reproduce) check the exported structures separately.
 
 ## Tests

@@ -1,3 +1,8 @@
+alu_small                  nbt+svg  design alu4 --inputs wire --3d --max 5
+alu_low                    nbt+svg  design alu4 --inputs wire --3d --glitch-free --max 8
+alu_bus                    nbt+svg  design --table examples/tables/alu_bus.hex --inputs wire --3d --max 2
+alu_arith                  nbt+svg  design --table examples/tables/alu_arith.hex --inputs wire --3d --max 9
+alu_arith_low              nbt+svg  design --table examples/tables/alu_arith.hex --inputs wire --3d --glitch-free --max 15
 abs                        nbt      design --2d abs
 adder                      nbt+svg  design --2d wrap carry
 auto_full_carry            nbt+svg  design full-carry

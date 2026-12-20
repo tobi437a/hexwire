@@ -1,6 +1,6 @@
 //! Independent verification and discrete-tick timing of placed physical layouts.
-//! Evaluates all 256 (or 512 with binary C) input states in bit-parallel and
-//! simulates 512 transitions at 2 game ticks per timed device.
+//! Evaluates all 256, 512 or 1024 input states in bit-parallel and
+//! simulates batches of 512 transitions at 2 game ticks per timed device.
 use crate::{
     circuit::{INPUTS, Mode},
     design::{Cell, Output},
@@ -55,6 +55,18 @@ impl PadTrace {
 }
 
 impl Timing {
+    fn combine(self, batch: Self) -> Self {
+        Self {
+            worst: self.worst.max(batch.worst),
+            total: self.total + batch.total,
+            trials: self.trials + batch.trials,
+            glitches: Glitches {
+                trials: self.glitches.trials + batch.glitches.trials,
+                extra: self.glitches.extra + batch.glitches.extra,
+            },
+        }
+    }
+
     pub fn mean(self) -> f64 {
         f64::from(self.total) / f64::from(self.trials.max(1))
     }
@@ -142,12 +154,24 @@ pub(crate) fn plan(three_input: bool) -> &'static TransitionPlan {
 }
 
 pub(crate) fn inputs_for<const W: usize>() -> [Signal<W>; INPUTS] {
-    if W == 4 {
+    if W == 16 {
+        let signal = |f: fn(usize) -> u8| Signal::pack(&(0..1024).map(f).collect::<Vec<_>>());
+        [
+            signal(|i| (i / 16 % 16) as u8),
+            signal(|i| (i % 16) as u8),
+            Signal::constant(15),
+            Signal::constant(1),
+            Signal::default(),
+            signal(|i| (i / 256 % 2 * 15) as u8),
+            signal(|i| (i / 512 * 15) as u8),
+        ]
+    } else if W == 4 {
         [
             Signal::pack(&table(|a, _| a)),
             Signal::pack(&table(|_, b| b)),
             Signal::constant(15),
             Signal::constant(1),
+            Signal::default(),
             Signal::default(),
             Signal::default(),
         ]
@@ -159,8 +183,31 @@ pub(crate) fn inputs_for<const W: usize>() -> [Signal<W>; INPUTS] {
             Signal::constant(1),
             Signal::default(),
             Signal::pack(&table3(|_, _, c| c)),
+            Signal::default(),
         ]
     }
+}
+
+pub(crate) fn plans(rows: usize) -> &'static [TransitionPlan] {
+    static FOUR: OnceLock<[TransitionPlan; 2]> = OnceLock::new();
+    if rows != 1024 {
+        return std::slice::from_ref(plan(rows == 512));
+    }
+    FOUR.get_or_init(|| {
+        let mut order: Vec<_> = (0..1024).collect();
+        JavaRng::new(443).shuffle(&mut order);
+        let inputs = inputs_for::<16>();
+        std::array::from_fn(|batch| {
+            let start = 512 * batch;
+            let curr = std::array::from_fn(|i| order[start + i]);
+            let prev = std::array::from_fn(|i| (start + i).checked_sub(1).map_or(0, |j| order[j]));
+            TransitionPlan {
+                prev,
+                curr,
+                inputs: inputs.map(|s| s.permute(&curr)),
+            }
+        })
+    })
 }
 
 fn summarize_wrong(wrong: &[[u64; 8]], glitches: Glitches) -> Timing {
@@ -213,7 +260,19 @@ pub(crate) fn time_network<const W: usize>(
         };
     }
 
-    let p = plan(W == 8);
+    plans(W * 64).iter().fold(Timing::default(), |total, p| {
+        total.combine(time_network_batch(cells, pads, targets, depth, &settled, p))
+    })
+}
+
+fn time_network_batch<const W: usize>(
+    cells: &[Cell],
+    pads: &[Output],
+    targets: &[Signal<W>],
+    depth: usize,
+    settled: &[Signal<W>],
+    p: &TransitionPlan,
+) -> Timing {
     let const8: [Signal<8>; 16] = std::array::from_fn(|k| Signal::constant(k as u8));
     let target8: Vec<Signal<8>> = targets.iter().map(|t| t.permute::<8>(&p.curr)).collect();
     let mut cur = vec![Signal::<8>::default(); INPUTS + cells.len()];
@@ -333,7 +392,21 @@ impl Compiled {
         {
             return Err("physical layout does not match target table".into());
         }
-        let p = plan(W == 8);
+        let mut total = Timing::default();
+        for p in plans(W * 64) {
+            let batch = self.time_batch(&settled, targets, p, |t| competitive(total.combine(t)))?;
+            total = total.combine(batch);
+        }
+        Ok(total)
+    }
+
+    fn time_batch<const W: usize>(
+        &self,
+        settled: &[Signal<W>],
+        targets: &[Signal<W>],
+        p: &TransitionPlan,
+        competitive: impl Fn(Timing) -> bool,
+    ) -> Result<Timing, String> {
         let target8: Vec<Signal<8>> = targets.iter().map(|t| t.permute(&p.curr)).collect();
         let mut wrong = Vec::with_capacity(self.levels.len() + 1);
         let mut traces: Vec<_> = targets
@@ -343,7 +416,7 @@ impl Compiled {
             .collect();
         let mut glitches = Glitches::default();
         let mut seen = [0; 8];
-        let complete = self.simulate(&settled, &p.prev, &p.inputs, |vals| {
+        let complete = self.simulate(settled, &p.prev, &p.inputs, |vals| {
             let mut mask = [0; 8];
             for ((&pad, tgt), trace) in self.pads.iter().zip(&target8).zip(&mut traces) {
                 trace.sample(vals[pad], &mut glitches, &mut seen);
@@ -378,6 +451,9 @@ impl Compiled {
             self.eval_and_time(&sigs, competitive)
         } else if targets.iter().all(|t| t.len() == 512) {
             let sigs: Vec<Signal<8>> = targets.iter().map(|t| Signal::pack(t)).collect();
+            self.eval_and_time(&sigs, competitive)
+        } else if targets.iter().all(|t| t.len() == 1024) {
+            let sigs: Vec<Signal<16>> = targets.iter().map(|t| Signal::pack(t)).collect();
             self.eval_and_time(&sigs, competitive)
         } else {
             Err("mismatched target lengths".into())
@@ -435,6 +511,23 @@ mod tests {
         circuit::{A, B, Mode::Compare},
         layout::{Dir::*, Pos},
     };
+
+    #[test]
+    fn four_mode_schedule_is_one_continuous_permutation() {
+        let mut previous = 0;
+        let mut seen = [false; 1024];
+        for p in plans(1024) {
+            for (lane, &row) in p.curr.iter().enumerate() {
+                assert_eq!(p.prev[lane], previous);
+                assert!(!seen[row]);
+                seen[row] = true;
+                let [a, b, _, _, _, c, d] = p.inputs.map(|s| usize::from(s.at(lane)));
+                assert_eq!(row, 512 * (d / 15) + 256 * (c / 15) + 16 * a + b);
+                previous = row;
+            }
+        }
+        assert!(seen.into_iter().all(|v| v));
+    }
 
     #[test]
     fn charge_each_extra_pad_change_but_each_affected_trial_only_once() {

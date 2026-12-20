@@ -215,6 +215,12 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
         design::search_auto(&targets, limits)?
     };
     let rows = targets[0].len();
+    if rows == 1024 {
+        println!("Select mode 0, 1, 2 or 3 with C (low bit) and D (high bit), each 0 or 15.");
+        if names[0] == "alu4" {
+            println!("Modes in order: clamped A-B, zero, capped A+B, B.");
+        }
+    }
     if verbose || (export.svg.is_none() && export.nbt.is_none()) {
         println!("{d:#}");
     } else {
@@ -296,9 +302,14 @@ fn save(path: String, layout: &layout::Layout, inputs: InputMode) -> Result<(), 
         quantity(structure.repeaters, "repeater", "repeaters"),
         quantity(structure.torches, "torch", "torches")
     );
-    use circuit::{A, B, C};
+    use circuit::{A, B, C, D};
     use layout::Block::{InputWire, Source};
-    let ports = [(A, "A (blue)"), (B, "B (orange)"), (C, "C (lime, 0 or 15)")];
+    let ports = [
+        (A, "A (blue)"),
+        (B, "B (orange)"),
+        (C, "C (lime, 0 or 15)"),
+        (D, "D (magenta, 0 or 15)"),
+    ];
     let labels: Vec<_> = ports
         .into_iter()
         .filter_map(|(id, label)| {

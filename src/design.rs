@@ -2,7 +2,7 @@
 //! port directly, but a side port or dust pad needs a driven signal.
 //! In wire-input mode, perimeter input wires are already driven signals.
 use crate::{
-    circuit::{A, B, C, Gate, INPUTS, Id, Mode, ZERO},
+    circuit::{A, B, C, D, Gate, INPUTS, Id, Mode, ZERO},
     fabric::Placer,
     layout::{Footprint, Layout, Pos},
     search::{LIMIT, Signal},
@@ -336,7 +336,8 @@ impl<const W: usize> Search<'_, W> {
             || (self.input_mode == InputMode::Wire
                 && (signal == self.signals[A]
                     || signal == self.signals[B]
-                    || (W == 8 && signal == self.signals[C])))
+                    || (W >= 8 && signal == self.signals[C])
+                    || (W == 16 && signal == self.signals[D])))
         {
             return;
         }
@@ -363,7 +364,13 @@ impl<const W: usize> Search<'_, W> {
         if left == 1 && self.goals.len() == 2 && self.goals.iter().all(|g| g.pads.is_empty()) {
             return;
         }
-        let vars: &[Id] = if W == 8 { &[A, B, C] } else { &[A, B] };
+        let vars: &[Id] = if W == 16 {
+            &[A, B, C, D]
+        } else if W == 8 {
+            &[A, B, C]
+        } else {
+            &[A, B]
+        };
         if self.torches && count == 0 {
             self.try_cell(Cell::Torch(ZERO), count, left, sinks);
         }
@@ -379,12 +386,12 @@ impl<const W: usize> Search<'_, W> {
             if self.torches {
                 self.try_cell(Cell::Torch(side), count, left, sinks);
             }
-            if side != C {
-                // C is already 0 or 15 so boost(C) == C.
+            if !matches!(side, C | D) {
+                // Binary inputs are already 0 or 15.
                 self.try_cell(Cell::Boost(side), count, left, sinks);
             }
             for rear in 0..INPUTS + count {
-                if rear == ZERO || rear == side || (W == 4 && rear == C) {
+                if rear == ZERO || rear == side || (W == 4 && rear == C) || (W < 16 && rear == D) {
                     continue;
                 }
                 for mode in [Mode::Sub, Mode::Compare] {
@@ -419,13 +426,24 @@ pub fn search(targets: &[Vec<u8>], constraints: Constraints) -> Result<Design, S
     if targets.is_empty() {
         return Err("expected at least one target table".into());
     }
+    if targets.iter().any(|t| t.len() == 1024)
+        && (targets.len() != 1
+            || constraints.inputs != InputMode::Wire
+            || constraints.tile.is_some())
+    {
+        return Err(
+            "four-mode design needs one 1024-row target, --inputs wire and no tiling".into(),
+        );
+    }
     let run = |limits| {
         if targets.iter().all(|t| t.len() == 256) {
             search_width::<4>(targets, limits)
         } else if targets.iter().all(|t| t.len() == 512) {
             search_width::<8>(targets, limits)
+        } else if targets[0].len() == 1024 {
+            search_width::<16>(targets, limits)
         } else {
-            Err("all target tables must have the same length (256 or 512)".into())
+            Err("expected matching 256/512-row targets or one 1024-row wire target".into())
         }
     };
     if constraints.rank != RankMode::GlitchFree {
@@ -537,6 +555,13 @@ fn search_width<const W: usize>(
         torches: constraints.torches && constraints.height.is_some(),
         input_mode: inputs,
     };
+    if W == 16 {
+        return crate::compose::compose_alu(targets, constraints)
+            .or_else(|| search.select_value(targets, constraints))
+            .ok_or_else(|| {
+                "no four-mode layout found within bounded driver and routing search".into()
+            });
+    }
     let has_binary = targets
         .iter()
         .any(|t| t.iter().all(|v| matches!(v, 0 | 15)));
@@ -679,7 +704,7 @@ impl std::fmt::Display for Design {
         writeln!(f)?;
         if self.cells.is_empty() {
             let kind = if grid.is_some() { "3D" } else { "2D" };
-            writeln!(f, "  (composed two-stage {kind} layout)")?;
+            writeln!(f, "  (composed {kind} layout)")?;
         }
         for (i, &cell) in self.cells.iter().enumerate() {
             write!(f, "  {} = ", name(INPUTS + i))?;

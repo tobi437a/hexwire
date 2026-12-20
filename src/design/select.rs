@@ -54,54 +54,56 @@ impl<const W: usize> Parts<W> {
         let (&cell, prefix) = cells.split_last().unwrap();
         let (&value, base) = signals.split_last().unwrap();
         self.record(prefix, base, cell, value);
-        let gated = base[C].apply(&value, Mode::Sub);
-        self.record(
-            cells,
-            signals,
-            Cell::Logic(Gate {
-                rear: C,
-                side: signals.len() - 1,
-                mode: Mode::Sub,
-            }),
-            gated,
-        );
-        if let Cell::Logic(g) = cell
-            && g.rear == C
-            && g.mode == Mode::Sub
-        {
-            for id in [A, B] {
-                let loss = base[id].apply(&Signal::constant(1), Mode::Sub);
-                let masked = base[C].apply(&base[g.side].max(&loss), Mode::Sub);
-                if masked != value && masked.gaps(&self.target).is_some() {
-                    let mut extended = prefix.to_vec();
-                    extended.push(Cell::Buffer(id, 1));
-                    let mut values = base.to_vec();
-                    values.push(loss);
-                    self.record(&extended, &values, Cell::Dual(g, base.len()), masked);
+        for &control in if W == 16 { &[C, D][..] } else { &[C][..] } {
+            let gated = base[control].apply(&value, Mode::Sub);
+            self.record(
+                cells,
+                signals,
+                Cell::Logic(Gate {
+                    rear: control,
+                    side: signals.len() - 1,
+                    mode: Mode::Sub,
+                }),
+                gated,
+            );
+            if let Cell::Logic(g) = cell
+                && g.rear == control
+                && g.mode == Mode::Sub
+            {
+                for id in [A, B] {
+                    let loss = base[id].apply(&Signal::constant(1), Mode::Sub);
+                    let masked = base[control].apply(&base[g.side].max(&loss), Mode::Sub);
+                    if masked != value && masked.gaps(&self.target).is_some() {
+                        let mut extended = prefix.to_vec();
+                        extended.push(Cell::Buffer(id, 1));
+                        let mut values = base.to_vec();
+                        values.push(loss);
+                        self.record(&extended, &values, Cell::Dual(g, base.len()), masked);
+                    }
                 }
             }
-        }
-        // A selector on the spare side input can silence an entire branch.
-        if let Cell::Logic(g) = cell
-            && g.side != C
-            && g.rear != C
-        {
-            let masked = base[g.rear].apply(&base[g.side].max(&base[C]), g.mode);
-            if masked != value {
-                self.record(prefix, base, Cell::Dual(g, C), masked)
-            }
-            let inv = base[FULL].apply(&base[C], Mode::Sub);
-            let masked = base[g.rear].apply(&base[g.side].max(&inv), g.mode);
-            if masked != value && !base.contains(&inv) {
-                let mut extended = prefix.to_vec();
-                extended.push(Cell::Logic(Gate {
-                    rear: FULL,
-                    side: C,
-                    mode: Mode::Sub,
-                }));
-                let mut values = base.to_vec();
-                values.push(inv);
-                self.record(&extended, &values, Cell::Dual(g, base.len()), masked);
+            // A selector on the spare side input can silence an entire branch.
+            if let Cell::Logic(g) = cell
+                && g.side != control
+                && g.rear != control
+            {
+                let masked = base[g.rear].apply(&base[g.side].max(&base[control]), g.mode);
+                if masked != value {
+                    self.record(prefix, base, Cell::Dual(g, control), masked)
+                }
+                let inv = base[FULL].apply(&base[control], Mode::Sub);
+                let masked = base[g.rear].apply(&base[g.side].max(&inv), g.mode);
+                if masked != value && !base.contains(&inv) {
+                    let mut extended = prefix.to_vec();
+                    extended.push(Cell::Logic(Gate {
+                        rear: FULL,
+                        side: control,
+                        mode: Mode::Sub,
+                    }));
+                    let mut values = base.to_vec();
+                    values.push(inv);
+                    self.record(&extended, &values, Cell::Dual(g, base.len()), masked);
+                }
             }
         }
     }
@@ -112,7 +114,7 @@ impl<const W: usize> Parts<W> {
         'pairs: for (i, (left, first)) in groups.iter().enumerate() {
             for (right, second) in &groups[i + 1..] {
                 // Both drivers are bounded by the target. Where one falls
-                // short the other must match exactly, including C changes.
+                // short the other must match exactly, including mode changes.
                 if (0..W).any(|w| left[w] & right[w] != 0) {
                     continue;
                 }
@@ -146,7 +148,7 @@ impl Candidates {
             return;
         }
         if cells.len() <= 5 && !cells.iter().any(|c| matches!(c, Cell::Read(_))) {
-            for id in [A, B, C] {
+            for id in [A, B, C, D] {
                 for n in 1..=2 {
                     let mut alt = vec![Cell::Read(id); n];
                     let mut count = 0;
@@ -232,7 +234,12 @@ impl Candidates {
                     fan[id] += 1;
                 }
             }
-            let key = (cells.len(), fan[C], fan[A] + fan[B], fan[A].max(fan[B]));
+            let key = (
+                cells.len(),
+                fan[C] + fan[D],
+                fan[A] + fan[B],
+                fan[A].max(fan[B]),
+            );
             shortlist.push((key, cells, a, b, d));
         }
         shortlist.sort_by_key(|v| v.0);
