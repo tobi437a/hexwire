@@ -81,3 +81,7 @@ All 74 general benchmark builds, 8 ALU builds, 50 component builds, 4 carry-canc
 | [Components & profiles](docs/primitives.md) · [Instant wire](docs/instant.md) | Material profiles, memory/edge parts, and experimental zero-tick links |
 | [Synthesis](docs/synthesis.md) · [Optimization](docs/optimization.md) · [Glitches](docs/glitches.md) | Decomposition, ROM fallback, Pareto search, and glitch reduction |
 | [Carry-cancel adders](docs/cca.md) · [Benchmarks](verification/README.md) | Multi-digit adders and vanilla GameTest reproduction |
+
+## License
+
+Licensed under the [MIT License](LICENSE).
