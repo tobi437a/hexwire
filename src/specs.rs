@@ -75,6 +75,61 @@ pub fn design_builtin(name: &str) -> Result<Vec<u8>, String> {
     crate::compiler::parse(source)?.single_table()
 }
 
+pub fn recognize(table: &[u8]) -> Option<&'static str> {
+    const TWO: &[&str] = &[
+        "min",
+        "max",
+        "sub",
+        "cmp",
+        "sat-add",
+        "excess",
+        "carry",
+        "wrap",
+        "borrow",
+        "wrap-sub",
+        "abs",
+        "eq",
+        "ne",
+        "complement",
+        "xor",
+        "and",
+        "or",
+        "mul-lo",
+        "mul-hi",
+        "div",
+        "mod",
+        "avg",
+        "inc",
+        "dec",
+        "shl",
+        "shr",
+        "bit",
+        "set-bit",
+        "priority",
+        "signed-min",
+        "propagate",
+        "cancel",
+    ];
+    const MULTI: &[&str] = &[
+        "full-carry",
+        "full-sum",
+        "full-borrow",
+        "full-diff",
+        "alu-mix",
+        "alu4",
+    ];
+    if table.len() == 256 {
+        TWO.iter()
+            .copied()
+            .find(|k| builtin(k).is_ok_and(|t| t.as_slice() == table))
+    } else {
+        MULTI
+            .iter()
+            .copied()
+            .find(|k| design_builtin(k).is_ok_and(|t| t == table))
+    }
+}
+
 #[derive(Default)]
 pub struct Targets {
     pub names: Vec<String>,

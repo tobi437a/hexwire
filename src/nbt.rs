@@ -50,7 +50,7 @@ impl Nbt {
 }
 
 #[derive(PartialEq, Eq)]
-pub(crate) struct State(pub &'static str, pub Vec<(&'static str, &'static str)>);
+pub struct State(pub &'static str, pub Vec<(&'static str, &'static str)>);
 
 pub fn palette_entry(grid: &Grid, pos: Pos, block: Block) -> fastnbt::Value {
     use fastnbt::Value::{Compound, String};
@@ -71,7 +71,7 @@ pub fn palette_entry(grid: &Grid, pos: Pos, block: Block) -> fastnbt::Value {
     Compound(map)
 }
 
-pub(crate) fn state(grid: &Grid, pos: Pos, block: Block) -> State {
+pub fn state(grid: &Grid, pos: Pos, block: Block) -> State {
     let stone = match grid.at(pos.above()) {
         Some(Block::Source(A) | Block::InputWire(A)) => "blue_concrete",
         Some(Block::Source(B) | Block::InputWire(B)) => "orange_concrete",
@@ -406,13 +406,16 @@ struct Volume {
 }
 
 // Air at index zero. X varies fastest in both schematic formats.
-fn volume_data(grid: &Grid) -> Volume {
-    let Pos(w, _, l) = grid.size;
-    let Pos(x0, y0, z0) = grid.min;
+fn volume_data(grid: &Grid, origin: Pos, size: Pos, keep: impl Fn(Pos) -> bool) -> Volume {
+    let Pos(w, _, l) = size;
+    let Pos(x0, y0, z0) = origin;
     let mut palette = vec![State("air", vec![])];
     let mut blocks = Vec::with_capacity(grid.cells.len());
     let mut entities = vec![];
     for &(p @ Pos(x, y, z), b) in &grid.cells {
+        if !keep(p) {
+            continue;
+        }
         let (x, y, z) = (x - x0, y - y0, z - z0);
         blocks.push((
             ((y * l + z) * w + x) as usize,
@@ -431,13 +434,23 @@ fn volume_data(grid: &Grid) -> Volume {
 
 // Litematic indices straddle word boundaries, least significant bits first.
 pub fn litematic(grid: &Grid) -> Result<Vec<u8>, String> {
-    let Pos(w, h, l) = grid.size;
+    litematic_box(grid, grid.min, grid.size, |_| true)
+}
+
+pub fn litematic_box(
+    grid: &Grid,
+    origin: Pos,
+    size: Pos,
+    keep: impl Fn(Pos) -> bool,
+) -> Result<Vec<u8>, String> {
+    let Pos(w, h, l) = size;
     let volume = w * h * l;
     let Volume {
         palette,
         blocks,
         entities,
-    } = volume_data(grid);
+    } = volume_data(grid, origin, size, keep);
+    let total_blocks = blocks.len() as i32;
     let data = pack(volume as usize, palette.len(), blocks);
     let mut n = Nbt::default();
     n.tag(COMPOUND, "");
@@ -450,8 +463,8 @@ pub fn litematic(grid: &Grid) -> Result<Vec<u8>, String> {
     n.string("Description", "Analog redstone");
     n.int("RegionCount", 1);
     n.int("TotalVolume", volume);
-    n.int("TotalBlocks", grid.cells.len() as i32);
-    n.point("EnclosingSize", grid.size);
+    n.int("TotalBlocks", total_blocks);
+    n.point("EnclosingSize", size);
     for field in ["TimeCreated", "TimeModified"] {
         n.tag(4, field);
         n.0.extend(0i64.to_be_bytes())
@@ -460,7 +473,7 @@ pub fn litematic(grid: &Grid) -> Result<Vec<u8>, String> {
     n.tag(COMPOUND, "Regions");
     n.tag(COMPOUND, "Circuit");
     n.point("Position", Pos(0, 0, 0));
-    n.point("Size", grid.size);
+    n.point("Size", size);
     n.palette("BlockStatePalette", palette);
     n.tag(12, "BlockStates");
     n.0.extend((data.len() as i32).to_be_bytes());
@@ -495,12 +508,21 @@ fn varint(data: &mut Vec<u8>, mut value: usize) {
 }
 
 pub fn schem(grid: &Grid) -> Result<Vec<u8>, String> {
-    let Pos(w, h, l) = grid.size;
+    schem_box(grid, grid.min, grid.size, |_| true)
+}
+
+pub fn schem_box(
+    grid: &Grid,
+    origin: Pos,
+    size: Pos,
+    keep: impl Fn(Pos) -> bool,
+) -> Result<Vec<u8>, String> {
+    let Pos(w, h, l) = size;
     let Volume {
         palette,
         blocks,
         entities,
-    } = volume_data(grid);
+    } = volume_data(grid, origin, size, keep);
     let mut n = Nbt::default();
     n.tag(COMPOUND, "");
     n.tag(COMPOUND, "Schematic");

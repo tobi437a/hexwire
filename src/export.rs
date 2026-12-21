@@ -6,8 +6,8 @@ use std::fs;
 pub(crate) struct Exports {
     pub svg: Option<String>,
     pub nbt: Option<String>,
-    litematic: Option<String>,
-    schem: Option<String>,
+    pub litematic: Option<String>,
+    pub schem: Option<String>,
 }
 
 impl Exports {

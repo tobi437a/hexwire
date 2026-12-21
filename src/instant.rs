@@ -1,7 +1,8 @@
 //! Experimental links. Static checks do not certify pulse timing or recovery.
 use crate::{
-    Exports, cca,
+    cca,
     circuit::{A, B, C, Mode::*},
+    export::Exports,
     grid::Grid,
     layout::{Block::*, Dir::*, Layout, Pos},
     physical::Compiled,

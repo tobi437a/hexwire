@@ -422,7 +422,7 @@ pub struct Placer<'a> {
     pub fuel_per_offer: usize,
     remaining: usize,
     best_score: Score,
-    pub spatial: Option<spatial::Search>,
+    pub(crate) spatial: Option<spatial::Search>,
     walls: bool,
 }
 

@@ -2,9 +2,9 @@
 //! any number of taps. Horizontal trunks run below the module connections.
 use super::{Node, Op, Program, Type};
 use crate::{
-    Exports,
     circuit::{A, B, Mode::*},
     design::InputMode,
+    export::Exports,
     grid::Grid,
     layout::{Block::*, Dir::*, Layout, Pos},
     physical::Compiled,

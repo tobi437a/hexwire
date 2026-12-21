@@ -38,225 +38,64 @@ fn stage2_candidates(
         merge,
         loss: 0,
     };
+    let push = |cells: &mut Vec<Cell>, cell: Cell| -> Id {
+        let id = INPUTS + cells.len();
+        cells.push(cell);
+        id
+    };
 
-    if barrel_c {
-        // --- Barrel-C decrement (`full_subtractor`) ---
-        // BDec-6 (6 dev, planar, forked Boost):
-        offer(
-            &mut planar,
-            vec![
-                Cell::Read(C),           // 0
-                sub(ONE, INPUTS),        // 1: 1 - bin
-                sub(ONE, INPUTS + 1),    // 2: bin
-                sub(A, INPUTS + 2),      // 3: A - bin
-                sub(INPUTS + 2, A),      // 4: bin - A
-                Cell::Boost(INPUTS + 4), // 5: borrow2
-            ],
-            [out1(INPUTS + 3, Some(INPUTS + 5)), out1(INPUTS + 5, None)],
-        );
-        // BDec-7 (7 dev, planar, isolated O2):
-        offer(
-            &mut planar,
-            vec![
-                Cell::Read(C),
-                sub(ONE, INPUTS),
-                sub(ONE, INPUTS + 1),
-                sub(A, INPUTS + 2),
-                sub(INPUTS + 2, A),
-                Cell::Boost(INPUTS + 4),
-                Cell::Boost(INPUTS + 4),
-            ],
-            [out1(INPUTS + 3, Some(INPUTS + 5)), out1(INPUTS + 6, None)],
-        );
-        // BDec-7c (7 dev, planar, Read(A) breaks abs cross-coupling):
-        offer(
-            &mut planar,
-            vec![
-                Cell::Read(C),               // 0
-                sub(ONE, INPUTS),            // 1
-                sub(ONE, INPUTS + 1),        // 2: bin
-                Cell::Read(A),               // 3: read(A)
-                sub(INPUTS + 3, INPUTS + 2), // 4: A - bin
-                sub(INPUTS + 2, A),          // 5: bin - A
-                Cell::Boost(INPUTS + 5),     // 6: borrow2
-            ],
-            [out1(INPUTS + 4, Some(INPUTS + 6)), out1(INPUTS + 6, None)],
-        );
-        // BDec-8c (8 dev, planar, Read(A) + isolated O2):
-        offer(
-            &mut planar,
-            vec![
-                Cell::Read(C),
-                sub(ONE, INPUTS),
-                sub(ONE, INPUTS + 1),
-                Cell::Read(A),
-                sub(INPUTS + 3, INPUTS + 2),
-                sub(INPUTS + 2, A),
-                Cell::Boost(INPUTS + 5),
-                Cell::Boost(INPUTS + 5),
-            ],
-            [out1(INPUTS + 4, Some(INPUTS + 6)), out1(INPUTS + 7, None)],
-        );
-        if is_3d {
-            // BDec-7b (7 dev, fast-C, A rear-only, 3D-routable):
-            offer(
-                &mut fast_c,
-                vec![
-                    Cell::Boost(A),
-                    sub(C, INPUTS),
-                    Cell::Read(C),
-                    sub(ONE, INPUTS + 2),
-                    sub(ONE, INPUTS + 3),
-                    sub(A, INPUTS + 4),
-                    Cell::Boost(INPUTS + 1),
-                ],
-                [out1(INPUTS + 5, Some(INPUTS + 6)), out1(INPUTS + 1, None)],
-            );
-            // BDec-8f (8 dev, fast-C, isolated O2 via Boost(1) for flow/direct OR):
-            offer(
-                &mut fast_c,
-                vec![
-                    Cell::Boost(A),
-                    sub(C, INPUTS),
-                    Cell::Read(C),
-                    sub(ONE, INPUTS + 2),
-                    sub(ONE, INPUTS + 3),
-                    sub(A, INPUTS + 4),
-                    Cell::Boost(INPUTS + 1),
-                    Cell::Boost(INPUTS + 1),
-                ],
-                [out1(INPUTS + 5, Some(INPUTS + 6)), out1(INPUTS + 7, None)],
-            );
-        }
-        // BDec-8 (8 dev, fast-C, balanced Read(A), original Dec-D):
-        offer(
-            &mut fast_c,
-            vec![
-                Cell::Boost(A),
-                sub(C, INPUTS),
-                Cell::Read(C),
-                sub(ONE, INPUTS + 2),
-                sub(ONE, INPUTS + 3),
-                Cell::Read(A),
-                sub(INPUTS + 5, INPUTS + 4),
-                Cell::Boost(INPUTS + 1),
-            ],
-            [out1(INPUTS + 6, Some(INPUTS + 7)), out1(INPUTS + 1, None)],
-        );
+    for (read_a, dup_o2) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut cells = Vec::new();
+        let c_id = if barrel_c {
+            push(&mut cells, Cell::Read(C))
+        } else {
+            C
+        };
+        let inv = push(&mut cells, sub(ONE, c_id));
+        let bin = push(&mut cells, sub(ONE, inv));
+        let a_id = if read_a {
+            push(&mut cells, Cell::Read(A))
+        } else {
+            A
+        };
+        let diff = push(&mut cells, sub(a_id, bin));
+        let neg = push(&mut cells, sub(bin, A));
+        let b1 = push(&mut cells, Cell::Boost(neg));
+        let b2 = if dup_o2 {
+            push(&mut cells, Cell::Boost(neg))
+        } else {
+            b1
+        };
+        offer(&mut planar, cells, [out1(diff, Some(b1)), out1(b2, None)]);
+    }
+
+    let fast_variants: &[(bool, bool)] = if !barrel_c {
+        &[(false, false), (false, true), (true, false), (true, true)]
+    } else if is_3d {
+        &[(false, false), (false, true), (true, false)]
     } else {
-        // --- Wire-C decrement (`full_subtractor`) ---
-        // WDec-5 (5 dev, planar, forked Boost):
-        offer(
-            &mut planar,
-            vec![
-                sub(ONE, C),             // 0: 1 - bin
-                sub(ONE, INPUTS),        // 1: bin
-                sub(A, INPUTS + 1),      // 2: A - bin
-                sub(INPUTS + 1, A),      // 3: bin - A
-                Cell::Boost(INPUTS + 3), // 4: borrow2
-            ],
-            [out1(INPUTS + 2, Some(INPUTS + 4)), out1(INPUTS + 4, None)],
-        );
-        // WDec-6b (6 dev, planar, duplicated Boost for isolated O2):
-        offer(
-            &mut planar,
-            vec![
-                sub(ONE, C),
-                sub(ONE, INPUTS),
-                sub(A, INPUTS + 1),
-                sub(INPUTS + 1, A),
-                Cell::Boost(INPUTS + 3),
-                Cell::Boost(INPUTS + 3),
-            ],
-            [out1(INPUTS + 2, Some(INPUTS + 4)), out1(INPUTS + 5, None)],
-        );
-        // WDec-6c (6 dev, planar, Read(A) breaks abs cross-coupling):
-        offer(
-            &mut planar,
-            vec![
-                sub(ONE, C),                 // 0
-                sub(ONE, INPUTS),            // 1: bin
-                Cell::Read(A),               // 2: read(A)
-                sub(INPUTS + 2, INPUTS + 1), // 3: A - bin
-                sub(INPUTS + 1, A),          // 4: bin - A
-                Cell::Boost(INPUTS + 4),     // 5: borrow2
-            ],
-            [out1(INPUTS + 3, Some(INPUTS + 5)), out1(INPUTS + 5, None)],
-        );
-        // WDec-7c (7 dev, planar, Read(A) + isolated O2):
-        offer(
-            &mut planar,
-            vec![
-                sub(ONE, C),
-                sub(ONE, INPUTS),
-                Cell::Read(A),
-                sub(INPUTS + 2, INPUTS + 1),
-                sub(INPUTS + 1, A),
-                Cell::Boost(INPUTS + 4),
-                Cell::Boost(INPUTS + 4),
-            ],
-            [out1(INPUTS + 3, Some(INPUTS + 5)), out1(INPUTS + 6, None)],
-        );
-        // WDec-7 (7 dev, fast-C, 3D-routable with Read(C), A rear-only):
-        offer(
-            &mut fast_c,
-            vec![
-                Cell::Boost(A),
-                sub(C, INPUTS),
-                Cell::Read(C),
-                sub(ONE, INPUTS + 2),
-                sub(ONE, INPUTS + 3),
-                sub(A, INPUTS + 4),
-                Cell::Boost(INPUTS + 1),
-            ],
-            [out1(INPUTS + 5, Some(INPUTS + 6)), out1(INPUTS + 1, None)],
-        );
-        // WDec-8f (8 dev, fast-C, isolated O2 via Boost(1) for flow/direct OR):
-        offer(
-            &mut fast_c,
-            vec![
-                Cell::Boost(A),
-                sub(C, INPUTS),
-                Cell::Read(C),
-                sub(ONE, INPUTS + 2),
-                sub(ONE, INPUTS + 3),
-                sub(A, INPUTS + 4),
-                Cell::Boost(INPUTS + 1),
-                Cell::Boost(INPUTS + 1),
-            ],
-            [out1(INPUTS + 5, Some(INPUTS + 6)), out1(INPUTS + 7, None)],
-        );
-        // WDec-8 (8 dev, fast-C, 3D-routable with Read(C) + Read(A), A rear-only):
-        offer(
-            &mut fast_c,
-            vec![
-                Cell::Boost(A),
-                sub(C, INPUTS),
-                Cell::Read(C),
-                sub(ONE, INPUTS + 2),
-                sub(ONE, INPUTS + 3),
-                Cell::Read(A),
-                sub(INPUTS + 5, INPUTS + 4),
-                Cell::Boost(INPUTS + 1),
-            ],
-            [out1(INPUTS + 6, Some(INPUTS + 7)), out1(INPUTS + 1, None)],
-        );
-        // WDec-9f (9 dev, fast-C, Read(A) + Read(C) + isolated O2 for wide --flow spans):
-        offer(
-            &mut fast_c,
-            vec![
-                Cell::Boost(A),
-                sub(C, INPUTS),
-                Cell::Read(C),
-                sub(ONE, INPUTS + 2),
-                sub(ONE, INPUTS + 3),
-                Cell::Read(A),
-                sub(INPUTS + 5, INPUTS + 4),
-                Cell::Boost(INPUTS + 1),
-                Cell::Boost(INPUTS + 1),
-            ],
-            [out1(INPUTS + 6, Some(INPUTS + 7)), out1(INPUTS + 8, None)],
-        );
+        &[(true, false)]
+    };
+    for &(read_a, dup_o2) in fast_variants {
+        let mut cells = Vec::new();
+        let ba = push(&mut cells, Cell::Boost(A));
+        let flag = push(&mut cells, sub(C, ba));
+        let rc = push(&mut cells, Cell::Read(C));
+        let inv = push(&mut cells, sub(ONE, rc));
+        let bin = push(&mut cells, sub(ONE, inv));
+        let a_id = if read_a {
+            push(&mut cells, Cell::Read(A))
+        } else {
+            A
+        };
+        let diff = push(&mut cells, sub(a_id, bin));
+        let b1 = push(&mut cells, Cell::Boost(flag));
+        let o2 = if dup_o2 {
+            push(&mut cells, Cell::Boost(flag))
+        } else {
+            flag
+        };
+        offer(&mut fast_c, cells, [out1(diff, Some(b1)), out1(o2, None)]);
     }
 
     (planar, fast_c)

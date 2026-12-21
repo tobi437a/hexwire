@@ -236,9 +236,9 @@ pub struct Constraints {
     pub inputs: InputMode,
     pub flow: bool,
     pub tile: Option<crate::tile::TileSpec>,
-    pub(crate) same_edge_inputs: bool,
-    pub(crate) same_edge_outputs: bool,
-    pub(crate) input_pitch: Option<u32>,
+    pub same_edge_inputs: bool,
+    pub same_edge_outputs: bool,
+    pub input_pitch: Option<u32>,
     pub rank: RankMode,
 }
 

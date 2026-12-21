@@ -12,7 +12,7 @@ Hexwire turns analog redstone logic into build plans and loadable Minecraft Java
 | --- | --- | --- | ---: |
 | [Sorter](examples/sort.nbt) | Outputs the smaller and larger inputs | [5 × 4 floor](examples/sort.svg) | 3.918 / 6 |
 | [Half adder](examples/spatial_adder.nbt) | Adds two hex digits and outputs the carry | [6 × 7 floor](examples/spatial_adder.svg) | 6.945 / 10 |
-| [Selectable arithmetic](verification/fixtures/select_sat_free.nbt) | C = 0 subtracts, C = 15 adds, clamped to 0–15 | [4 × 4 floor](verification/fixtures/select_sat_free.svg) | 2.660 / 6 |
+| [Selectable arithmetic](verification/fixtures/select_sat_free.nbt) | C = 0 subtracts, C = 15 adds, clamped to 0–15 | 4 × 4 floor | 2.660 / 6 |
 | [Torch comparison](examples/torch_le.nbt) | Outputs 15 when A ≤ B, otherwise 0 | [3 × 2 floor](examples/torch_le.svg) | 2.039 / 4 |
 | [Slab attenuator](examples/slab_loss4.nbt) | Reduces A by four, stopping at zero | [3 × 1 floor](examples/slab_loss4.svg) | 1.727 / 2 |
 | [Four-digit adder](examples/cca4.nbt) | Adds two 16-bit numbers with carry-in | [16 × 7 floor](examples/cca4.svg) | 17.023 / 18 |
@@ -41,7 +41,7 @@ Choose [one or two outputs](docs/guide.md#built-in-targets) or supply [hex table
 
 Use [material profiles and components](docs/primitives.md) to choose parts for a build. Try `design range:3:8 --inputs wire --3d --profile survival` for a detector with a furnace, cake and wall torch. For a register, run `primitive locked --nbt register.nbt`. All 50 component builds passed 512 steps each in vanilla 26.4.1.
 
-For fixed ports, run `cargo run --release --locked -- route verification/routes/difference.site --nbt difference.nbt`. The [site file](verification/routes/difference.site) sets the size, port locations, device budget and deadline. This [five-comparator subtractor](verification/fixtures/route_difference.svg) reaches the raised east pad in at most eight game ticks across 2,016 vanilla trials. [Route between modules, avoid blocks and stack copies](docs/routing.md).
+For fixed ports, run `cargo run --release --locked -- route verification/routes/difference.site --nbt difference.nbt`. The [site file](verification/routes/difference.site) sets the size, port locations, device budget and deadline. This [five-comparator subtractor](verification/fixtures/route_difference.nbt) reaches the raised east pad in at most eight game ticks across 2,016 vanilla trials. [Route between modules, avoid blocks and stack copies](docs/routing.md).
 
 Try `design carry --2d --pareto` to [compare designs](docs/optimization.md). Add `--pick 2 --nbt carry.nbt` to save the second choice. Use `--optimize` to shrink a single build.
 
@@ -51,13 +51,13 @@ Try [experimental instant wire](docs/instant.md) with `hexwire instant bus --nbt
 
 ## From comparisons to lookup tables
 
-[Equality](verification/fixtures/equal.svg) uses four comparators and a torch. Add a second pad with `design abs eq --inputs wire --3d --torches` to read both the distance and the equality flag with the same five devices.
+[Equality](verification/fixtures/equal.nbt) uses four comparators and a torch. Add a second pad with `design abs eq --inputs wire --3d --torches` to read both the distance and the equality flag with the same five devices.
 
 Try `design within:2 --inputs wire --3d --torches` or `design alu-mix --inputs wire --3d` for capped addition, clamped subtraction, minimum and maximum. The [synthesis guide](docs/synthesis.md) covers custom tables and the automatic lookup fallback. It can build any pair of 256-row outputs with unrestricted ports and enough space. The 4 × 4-bit multiplier takes 6,002 devices and peaked at 228 game ticks.
 
 ## Measured in Minecraft
 
-The [survival range detector](verification/fixtures/survival_range.svg) fits in **two layers**. Its bounding volume fell 30% from [5 × 3 × 4](verification/fixtures/standing_range.svg) to 7 × 2 × 3. The floor grew by one block. Both builds used five devices and matched delay on all 2,016 stress trials, with no observed glitches.
+The [survival range detector](verification/fixtures/survival_range.nbt) fits in **two layers**. Its bounding volume fell 30% from [5 × 3 × 4](verification/fixtures/standing_range.nbt) to 7 × 2 × 3. The floor grew by one block. Both builds used five devices and matched delay on all 2,016 stress trials, with no observed glitches.
 
 The [8-bit multiplier](verification/fixtures/product8.litematic) produced the correct 16-bit result in all 64 vanilla trials. It takes 27,590 devices and peaked at 1,478 game ticks. See [wiring and limits](docs/language.md#two-8-bit-inputs).
 

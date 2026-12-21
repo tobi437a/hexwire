@@ -123,7 +123,7 @@ impl Queue {
     }
 }
 
-pub(crate) struct Compiled {
+pub struct Compiled {
     pub grid: Grid,
     pub pads: Vec<usize>,
     dust: Vec<Dust>,
@@ -379,7 +379,7 @@ fn compile_fanout(
 
 impl Compiled {
     /// Try the opposite tie break when one change wakes several devices.
-    pub(crate) fn reverse_ties(&mut self) {
+    pub fn reverse_ties(&mut self) {
         for out in &mut self.fanout {
             // Keep each dust refresh ahead of its consumers.
             for checks in out.split_mut(|u| matches!(u, Update::Dust(_))) {

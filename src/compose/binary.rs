@@ -163,6 +163,58 @@ pub(super) fn materialize_binary_run(grid: &Grid, path: &[Pos]) -> Option<Vec<(P
     None
 }
 
+pub(super) fn for_dust_steps(grid: &Grid, cur: Pos, is_3d: bool, mut f: impl FnMut(Pos)) {
+    for d in DIRS {
+        let q = cur.step(d);
+        f(q);
+        if is_3d {
+            if grid.at(cur.above()).is_none() && matches!(grid.at(q), None | Some(Solid)) {
+                f(q.above());
+            }
+            if grid.at(q).is_none() {
+                f(q.below());
+            }
+        }
+    }
+}
+
+pub(super) fn seed_wire_starts(
+    grid: &Grid,
+    start: Pos,
+    is_3d: bool,
+    mut push: impl FnMut(Pos, Option<Pos>, Option<Pos>),
+) {
+    for_dust_steps(grid, start, is_3d, |p| push(p, Some(start), None));
+    if !is_3d {
+        return;
+    }
+    let mut conds = Vec::new();
+    if matches!(grid.at(start.below()), Some(Conductor)) {
+        conds.push(start.below());
+    }
+    for d in DIRS {
+        let q = start.step(d);
+        if matches!(grid.at(q), Some(Conductor)) {
+            conds.push(q);
+        }
+    }
+    for cond in conds {
+        push(cond.below(), None, Some(cond));
+        for d in DIRS {
+            push(cond.step(d), Some(cond), None);
+        }
+    }
+}
+
+pub(super) fn trace_path(mut cur: Option<Pos>, parent: impl Fn(Pos) -> Option<Pos>) -> Vec<Pos> {
+    let mut path = Vec::new();
+    while let Some(p) = cur {
+        path.push(p);
+        cur = parent(p);
+    }
+    path
+}
+
 /// Route a binary 0/15 wire + final repeater from `start_o2` (Stage 1 flag pad)
 /// to a repeater pointing directly into `end_o2` (Stage 2 flag pad), in 2D or 3D,
 /// avoiding all existing blocks, supports, and accidental coupling.
@@ -230,61 +282,21 @@ pub(super) fn route_flag_bridge_z(
 
     let mut dist: HashMap<Pos, (u8, Option<Pos>)> = HashMap::new();
     let mut queue = VecDeque::new();
-    let mut push_start = |p: Pos, allow_touch: Option<Pos>, allow_above: Option<Pos>| {
+    seed_wire_starts(&grid, start_o2, max_height.is_some(), |p, touch, above| {
         if in_xz(p)
             && y_fits(&grid, p.1, max_height, start_o2.1)
             && !dist.contains_key(&p)
-            && wire_safe_3d(&grid, p, allow_touch, allow_above, max_height.is_some())
+            && wire_safe_3d(&grid, p, touch, above, max_height.is_some())
         {
             dist.insert(p, (1, None));
             queue.push_back(p);
         }
-    };
-    for d in DIRS {
-        let q = start_o2.step(d);
-        push_start(q, Some(start_o2), None);
-        if max_height.is_some() {
-            // Step up from `start_o2`: requires air above `start_o2` and empty or plain `Solid` at `q`.
-            if grid.at(start_o2.above()).is_none() && matches!(grid.at(q), None | Some(Solid)) {
-                push_start(q.above(), Some(start_o2), None);
-            }
-            // Step down from `start_o2`: requires air at `q`.
-            if grid.at(q).is_none() {
-                push_start(q.below(), Some(start_o2), None);
-            }
-        }
-    }
-    // In 3D, if `start_o2` is driven from a strongly powered `Conductor` directly
-    // below (or horizontally adjacent to) it, dust can also tap any free face of
-    // that `Conductor` (including `cond.below()`) at zero loss!
-    if max_height.is_some() {
-        let mut conds = Vec::new();
-        if matches!(grid.at(start_o2.below()), Some(Conductor)) {
-            conds.push(start_o2.below());
-        }
-        for d in DIRS {
-            let q = start_o2.step(d);
-            if matches!(grid.at(q), Some(Conductor)) {
-                conds.push(q);
-            }
-        }
-        for cond in conds {
-            push_start(cond.below(), None, Some(cond));
-            for d in DIRS {
-                push_start(cond.step(d), Some(cond), None);
-            }
-        }
-    }
+    });
 
     while let Some(cur) = queue.pop_front() {
         let (len, _) = dist[&cur];
         if let Some(&(_, rep, dir)) = goals.iter().find(|&&(rear, _, _)| rear == cur) {
-            let mut path = Vec::new();
-            let mut trace = Some(cur);
-            while let Some(p) = trace {
-                path.push(p);
-                trace = dist[&p].1;
-            }
+            let mut path = trace_path(Some(cur), |p| dist[&p].1);
             // Reverse so `path[0]` is adjacent to `start_o2` (upstream) and `path.last()` feeds `rep`.
             path.reverse();
             if let Some(wire_blocks) = materialize_binary_run(&grid, &path) {
@@ -297,30 +309,18 @@ pub(super) fn route_flag_bridge_z(
         if len >= 26 {
             continue;
         }
-        for d in DIRS {
-            let q = cur.step(d);
-            let mut steps = [Some(q), None, None];
-            if max_height.is_some() {
-                if grid.at(cur.above()).is_none() && matches!(grid.at(q), None | Some(Solid)) {
-                    steps[1] = Some(q.above());
-                }
-                if grid.at(q).is_none() {
-                    steps[2] = Some(q.below());
-                }
+        for_dust_steps(&grid, cur, max_height.is_some(), |nxt| {
+            if !in_xz(nxt) || !y_fits(&grid, nxt.1, max_height, start_o2.1) {
+                return;
             }
-            for nxt in steps.into_iter().flatten() {
-                if !in_xz(nxt) || !y_fits(&grid, nxt.1, max_height, start_o2.1) {
-                    continue;
-                }
-                if dist.contains_key(&nxt) || goals.iter().any(|&(_, rep, _)| rep == nxt) {
-                    continue;
-                }
-                if wire_safe_3d(&grid, nxt, None, None, max_height.is_some()) {
-                    dist.insert(nxt, (len + 1, Some(cur)));
-                    queue.push_back(nxt);
-                }
+            if dist.contains_key(&nxt) || goals.iter().any(|&(_, rep, _)| rep == nxt) {
+                return;
             }
-        }
+            if wire_safe_3d(&grid, nxt, None, None, max_height.is_some()) {
+                dist.insert(nxt, (len + 1, Some(cur)));
+                queue.push_back(nxt);
+            }
+        });
     }
     None
 }
@@ -521,12 +521,7 @@ pub(super) fn route_c_bus_goal(
                 && !dist.contains_key(&drv)
                 && let Some(port_blocks) = port_ok(c_pos, drv_dir, cur, false)
             {
-                let mut path = Vec::new();
-                let mut trace = Some(cur);
-                while let Some(p) = trace {
-                    path.push(p);
-                    trace = dist[&p].1;
-                }
+                let path = trace_path(Some(cur), |p| dist[&p].1);
                 let Some(wire_blocks) = materialize_binary_run(&grid, &path) else {
                     continue;
                 };
@@ -541,30 +536,18 @@ pub(super) fn route_c_bus_goal(
         if len >= 26 {
             continue;
         }
-        for d in DIRS {
-            let q = cur.step(d);
-            let mut steps = [Some(q), None, None];
-            if max_height.is_some() {
-                if grid.at(cur.above()).is_none() && matches!(grid.at(q), None | Some(Solid)) {
-                    steps[1] = Some(q.above());
-                }
-                if grid.at(q).is_none() {
-                    steps[2] = Some(q.below());
-                }
+        for_dust_steps(&grid, cur, max_height.is_some(), |nxt| {
+            if !in_xz(nxt) || !y_fits(&grid, nxt.1, max_height, q2_c.1) {
+                return;
             }
-            for nxt in steps.into_iter().flatten() {
-                if !in_xz(nxt) || !y_fits(&grid, nxt.1, max_height, q2_c.1) {
-                    continue;
-                }
-                if dist.contains_key(&nxt) || nxt == rep {
-                    continue;
-                }
-                if wire_safe_3d(&grid, nxt, None, None, max_height.is_some()) {
-                    dist.insert(nxt, (len + 1, Some(cur), rep, dir));
-                    queue.push_back(nxt);
-                }
+            if dist.contains_key(&nxt) || nxt == rep {
+                return;
             }
-        }
+            if wire_safe_3d(&grid, nxt, None, None, max_height.is_some()) {
+                dist.insert(nxt, (len + 1, Some(cur), rep, dir));
+                queue.push_back(nxt);
+            }
+        });
     }
     None
 }

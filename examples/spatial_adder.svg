@@ -1,103 +1,69 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="714" height="618" viewBox="0 0 714 618">
 <title>Hexwire floor plan, 6 by 7 blocks</title>
+<defs>
+<pattern id="e" width="64" height="64" patternUnits="userSpaceOnUse"><rect x="4" y="4" width="56" height="56" rx="8" fill="#e7edf3"/></pattern>
+<g id="t0"><rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ffb6b0"/><path fill="#b52835" d="M0 -13 L13 0 L0 13 L-13 0Z"/></g>
+<g id="t1"><rect x="-28" y="-28" width="56" height="56" rx="8" fill="#b4e6df"/><path transform="rotate(0)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">C</text></g>
+<g id="t2"><rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
+<g id="t3"><rect x="-28" y="-28" width="56" height="56" rx="8" fill="#fbd463"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">O1</text></g>
+<g id="t4"><rect x="-28" y="-28" width="56" height="56" rx="8" fill="#fbd463"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">O2</text></g>
+<g id="t5"><rect x="-28" y="-28" width="56" height="56" rx="8" fill="#d9c6fd"/><path transform="rotate(180)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">R</text></g>
+<g id="t6"><rect x="-28" y="-28" width="56" height="56" rx="8" fill="#d9c6fd"/><path transform="rotate(0)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">R</text></g>
+<g id="t7"><rect x="-28" y="-28" width="56" height="56" rx="8" fill="#a9cbf8"/><path transform="rotate(-90)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">S</text></g>
+<g id="t8"><rect x="-28" y="-28" width="56" height="56" rx="8" fill="#a9cbf8"/><path transform="rotate(0)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">S</text></g>
+<g id="t9"><rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ebd0ad"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">15</text></g>
+<g id="t10"><rect x="-28" y="-28" width="56" height="56" rx="8" fill="#b4e6df"/><path transform="rotate(-90)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">C</text></g>
+<g id="t11"><rect x="-28" y="-28" width="56" height="56" rx="8" fill="#72b7ff"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">A</text></g>
+<g id="t12"><rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ffae6c"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">B</text></g>
+</defs>
 <rect width="100%" height="100%" fill="#f7fafc"/>
 <g font-family="Arial, sans-serif" fill="#163045" font-size="16">
 <text x="32" y="45" font-weight="bold" font-size="24">Hexwire</text>
 <text x="682" y="44" text-anchor="end">6 × 7 blocks    ·    9 devices    ·    depth 5</text>
 <path d="M32 64 H682" stroke="#cedae4"/>
 <g transform="translate(32 88)">
-<rect x="4" y="4" width="56" height="56" rx="8" fill="#e7edf3"/>
-<rect x="68" y="4" width="56" height="56" rx="8" fill="#e7edf3"/>
-<g transform="translate(160 32) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ffb6b0"/><path fill="#b52835" d="M0 -13 L13 0 L0 13 L-13 0Z"/></g>
-<g transform="translate(224 32) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#b4e6df"/><path transform="rotate(0)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">C</text></g>
-<g transform="translate(288 32) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
-<g transform="translate(352 32) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#fbd463"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">O1</text></g>
-<g transform="translate(32 96) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#fbd463"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">O2</text></g>
-<g transform="translate(96 96) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#d9c6fd"/><path transform="rotate(180)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">R</text></g>
-<g transform="translate(160 96) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ffb6b0"/><path fill="#b52835" d="M0 -13 L13 0 L0 13 L-13 0Z"/></g>
-<g transform="translate(224 96) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#d9c6fd"/><path transform="rotate(0)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">R</text></g>
-<g transform="translate(288 96) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
-<g transform="translate(352 96) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
-<rect x="4" y="132" width="56" height="56" rx="8" fill="#e7edf3"/>
-<g transform="translate(96 160) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ffb6b0"/><path fill="#b52835" d="M0 -13 L13 0 L0 13 L-13 0Z"/></g>
-<g transform="translate(160 160) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#a9cbf8"/><path transform="rotate(-90)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">S</text></g>
-<rect x="196" y="132" width="56" height="56" rx="8" fill="#e7edf3"/>
-<g transform="translate(288 160) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ffb6b0"/><path fill="#b52835" d="M0 -13 L13 0 L0 13 L-13 0Z"/></g>
-<g transform="translate(352 160) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#a9cbf8"/><path transform="rotate(-90)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">S</text></g>
-<rect x="4" y="196" width="56" height="56" rx="8" fill="#e7edf3"/>
-<g transform="translate(96 224) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
-<g transform="translate(160 224) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ffb6b0"/><path fill="#b52835" d="M0 -13 L13 0 L0 13 L-13 0Z"/></g>
-<g transform="translate(224 224) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#a9cbf8"/><path transform="rotate(0)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">S</text></g>
-<g transform="translate(288 224) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
-<g transform="translate(352 224) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ebd0ad"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">15</text></g>
-<g transform="translate(32 288) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ffb6b0"/><path fill="#b52835" d="M0 -13 L13 0 L0 13 L-13 0Z"/></g>
-<g transform="translate(96 288) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#a9cbf8"/><path transform="rotate(-90)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">S</text></g>
-<g transform="translate(160 288) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
-<g transform="translate(224 288) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ffb6b0"/><path fill="#b52835" d="M0 -13 L13 0 L0 13 L-13 0Z"/></g>
-<rect x="260" y="260" width="56" height="56" rx="8" fill="#e7edf3"/>
-<rect x="324" y="260" width="56" height="56" rx="8" fill="#e7edf3"/>
-<g transform="translate(32 352) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#b4e6df"/><path transform="rotate(-90)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">C</text></g>
-<g transform="translate(96 352) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ebd0ad"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">15</text></g>
-<g transform="translate(160 352) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#b4e6df"/><path transform="rotate(-90)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">C</text></g>
-<rect x="196" y="324" width="56" height="56" rx="8" fill="#e7edf3"/>
-<rect x="260" y="324" width="56" height="56" rx="8" fill="#e7edf3"/>
-<rect x="324" y="324" width="56" height="56" rx="8" fill="#e7edf3"/>
-<g transform="translate(32 416) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#72b7ff"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">A</text></g>
-<rect x="68" y="388" width="56" height="56" rx="8" fill="#e7edf3"/>
-<g transform="translate(160 416) scale(1)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ffae6c"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">B</text></g>
-<rect x="196" y="388" width="56" height="56" rx="8" fill="#e7edf3"/>
-<rect x="260" y="388" width="56" height="56" rx="8" fill="#e7edf3"/>
-<rect x="324" y="388" width="56" height="56" rx="8" fill="#e7edf3"/>
+<g><rect width="384" height="448" fill="url(#e)"/>
+<use href="#t0" x="160" y="32"/>
+<use href="#t1" x="224" y="32"/>
+<use href="#t2" x="288" y="32"/>
+<use href="#t3" x="352" y="32"/>
+<use href="#t4" x="32" y="96"/>
+<use href="#t5" x="96" y="96"/>
+<use href="#t0" x="160" y="96"/>
+<use href="#t6" x="224" y="96"/>
+<use href="#t2" x="288" y="96"/>
+<use href="#t2" x="352" y="96"/>
+<use href="#t0" x="96" y="160"/>
+<use href="#t7" x="160" y="160"/>
+<use href="#t0" x="288" y="160"/>
+<use href="#t7" x="352" y="160"/>
+<use href="#t2" x="96" y="224"/>
+<use href="#t0" x="160" y="224"/>
+<use href="#t8" x="224" y="224"/>
+<use href="#t2" x="288" y="224"/>
+<use href="#t9" x="352" y="224"/>
+<use href="#t0" x="32" y="288"/>
+<use href="#t7" x="96" y="288"/>
+<use href="#t2" x="160" y="288"/>
+<use href="#t0" x="224" y="288"/>
+<use href="#t10" x="32" y="352"/>
+<use href="#t9" x="96" y="352"/>
+<use href="#t10" x="160" y="352"/>
+<use href="#t11" x="32" y="416"/>
+<use href="#t12" x="160" y="416"/>
+</g>
 </g>
 <g transform="translate(480 102)">
-<g transform="translate(0 21) scale(0.60714287)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#72b7ff"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">A</text></g><text x="30" y="27">Barrel on blue</text>
-<g transform="translate(0 63) scale(0.60714287)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ffae6c"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">B</text></g><text x="30" y="69">Barrel on orange</text>
-<g transform="translate(0 105) scale(0.60714287)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#fbd463"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">O1</text></g><text x="30" y="111">Dust on gold · wrap</text>
-<g transform="translate(0 147) scale(0.60714287)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#fbd463"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">O2</text></g><text x="30" y="153">Dust on gold · carry</text>
-<g transform="translate(0 189) scale(0.60714287)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#b4e6df"/><path transform="rotate(0)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">C</text></g><text x="30" y="195">Compare</text>
-<g transform="translate(0 231) scale(0.60714287)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#a9cbf8"/><path transform="rotate(0)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">S</text></g><text x="30" y="237">Subtract</text>
-<g transform="translate(0 273) scale(0.60714287)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#d9c6fd"/><path transform="rotate(0)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">R</text></g><text x="30" y="279">Repeater, min delay</text>
-<g transform="translate(0 315) scale(0.60714287)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ffb6b0"/><path fill="#b52835" d="M0 -13 L13 0 L0 13 L-13 0Z"/></g><text x="30" y="321">Redstone dust</text>
-<g transform="translate(0 357) scale(0.60714287)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g><text x="30" y="363">Smooth stone</text>
-<g transform="translate(0 399) scale(0.60714287)">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ebd0ad"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">15</text></g><text x="30" y="405">Full barrel</text>
+<use href="#t11" transform="translate(0 21) scale(0.6071)"/><text x="30" y="27">Barrel on blue</text>
+<use href="#t12" transform="translate(0 63) scale(0.6071)"/><text x="30" y="69">Barrel on orange</text>
+<use href="#t3" transform="translate(0 105) scale(0.6071)"/><text x="30" y="111">Dust on gold · wrap</text>
+<use href="#t4" transform="translate(0 147) scale(0.6071)"/><text x="30" y="153">Dust on gold · carry</text>
+<use href="#t1" transform="translate(0 189) scale(0.6071)"/><text x="30" y="195">Compare</text>
+<use href="#t8" transform="translate(0 231) scale(0.6071)"/><text x="30" y="237">Subtract</text>
+<use href="#t6" transform="translate(0 273) scale(0.6071)"/><text x="30" y="279">Repeater, min delay</text>
+<use href="#t0" transform="translate(0 315) scale(0.6071)"/><text x="30" y="321">Redstone dust</text>
+<use href="#t2" transform="translate(0 357) scale(0.6071)"/><text x="30" y="363">Smooth stone</text>
+<use href="#t9" transform="translate(0 399) scale(0.6071)"/><text x="30" y="405">Full barrel</text>
 </g>
 <path d="M32 562 H682" stroke="#cedae4"/>
 <text x="32" y="595" font-size="15">North is up. Arrows point out. Use smooth stone under unmarked parts.</text>

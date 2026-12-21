@@ -185,7 +185,7 @@ public class Probe {
             if (tiled2) {
                 if (a.size() != 2 || b.size() != 2 || (threeInput ? c.size() != 1 : !c.isEmpty()))
                     throw new AssertionError("Unexpected tiled2 I/O counts for " + name);
-            } else if (!WORD && !CCA && !name.startsWith("old_") && !name.startsWith("reference") && !name.equals("v2_adder")
+            } else if (!WORD && !CCA && !name.startsWith("reference")
                     && (a.size()>1 || b.size()>1 || c.size()>1))
                 throw new AssertionError("Expected one shared input per variable");
             System.out.printf("HEXWIRE %s %dx%dx%d comparators=%d repeaters=%d torches=%d inputs=%d/%d/%d%s%s fixed barrels=%d pads=%s%n",
@@ -193,9 +193,8 @@ public class Probe {
         }
 
         void load(ServerLevel world, BlockPos origin) {
-            boolean wired = name.equals("wired_adder");
             var template = world.getServer().getStructureTemplateManager()
-                    .get(Identifier.parse("hexwire:" + (wired ? "v4_adder" : name))).orElseThrow();
+                    .get(Identifier.parse("hexwire:" + name)).orElseThrow();
             if (name.equals("route_branch")) {
                 for (int y=0;y<4;y++) world.setBlockAndUpdate(origin.offset(12,y,3),Blocks.STONE.defaultBlockState());
             }
@@ -220,18 +219,6 @@ public class Probe {
                     world.setBlockAndUpdate(pad.south(),Blocks.COMPARATOR.defaultBlockState()
                             .setValue(ComparatorBlock.FACING,Direction.NORTH));
                 }
-            }
-            if (wired) {
-                // Read the carry's gold support from the east, under the
-                // conductor. Measure the external dust instead of the pad.
-                var tap = pads.get(1).below().east();
-                world.setBlockAndUpdate(tap.below(),Blocks.SMOOTH_STONE.defaultBlockState());
-                world.setBlockAndUpdate(tap,Blocks.REPEATER.defaultBlockState()
-                        .setValue(RepeaterBlock.FACING,Direction.WEST));
-                world.setBlockAndUpdate(tap.east().below(),Blocks.SMOOTH_STONE.defaultBlockState());
-                world.setBlockAndUpdate(tap.east(),Blocks.REDSTONE_WIRE.defaultBlockState());
-                pads.set(1,tap.east());
-                System.out.printf("HEXWIRE %s adds one repeater and external carry dust at %s%n",name,tap.east());
             }
         }
 
@@ -336,20 +323,20 @@ public class Probe {
                 case "rom_remap" -> first == Character.digit("0B371F95AD268E4C".charAt(x),16);
                 case "rom_product" -> first == (x*y)%16 && read(world,1) == (x*y)/16;
                 case "rom_xor" -> first == (x^y);
-                case "min", "old_min", "v1_min", "wire_min" -> first == Math.min(x,y);
-                case "max", "old_max", "stack_max" -> first == Math.max(x,y);
-                case "abs", "old_abs", "v1_abs", "stack_abs", "wire_abs" -> first == Math.abs(x-y);
-                case "carry", "v1_low_carry", "old_carry", "fast_carry", "wire_carry", "v1_wire_carry", "v2_wire_carry", "tile_carry" ->
+                case "min", "wire_min" -> first == Math.min(x,y);
+                case "max", "stack_max" -> first == Math.max(x,y);
+                case "abs", "stack_abs", "wire_abs" -> first == Math.abs(x-y);
+                case "carry", "fast_carry", "wire_carry", "tile_carry" ->
                     first == (x+y>=16?15:0);
-                case "sort", "v1_sort", "wire_sort" -> first == Math.min(x,y) && read(world,1) == Math.max(x,y);
+                case "sort", "wire_sort" -> first == Math.min(x,y) && read(world,1) == Math.max(x,y);
                 case "overflow" -> first == (x+y>=16?15:0) && read(world,1) == Math.max(0,x+y-16);
-                case "subtractor", "wire_subtractor", "compact_subtractor", "shallow_subtractor", "v1_shallow_subtractor" ->
+                case "subtractor", "wire_subtractor", "compact_subtractor", "shallow_subtractor" ->
                     first == Math.floorMod(x-y,16) && read(world,1) == (x<y?15:0);
                 case "full_carry", "wire_full_carry" -> first == (sum>=16?15:0);
                 case "full_borrow", "wire_full_borrow" -> first == (x < y + cin ? 15 : 0);
                 case "full_adder", "stack_full_adder", "wire_full_adder", "flow_full_adder", "tile_full_adder" ->
                     first == sum%16 && read(world,1) == (sum>=16?15:0);
-                case "full_subtractor", "v1_full_subtractor", "stack_full_subtractor", "wire_full_subtractor", "tile_full_subtractor" ->
+                case "full_subtractor", "stack_full_subtractor", "wire_full_subtractor", "tile_full_subtractor" ->
                     first == Math.floorMod(x-y-cin,16) && read(world,1) == (x < y + cin ? 15 : 0);
                 case "tiled2_route_difference" -> {
                     int lo = Math.max(0,x-y), hi = Math.max(0,x1-y1);
@@ -379,8 +366,8 @@ public class Probe {
                     yield first == Character.digit(tables.get(0).charAt(rowIdx),16)
                         && (tables.size()==1 || read(world,1) == Character.digit(tables.get(1).charAt(rowIdx),16));
                 }
-                case "reference", "sat_add", "old_sat_add", "v2_sat_add", "wire_sat_add" -> first == Math.min(x+y,15);
-                case "split_add", "v1_split_add", "wire_split_add" ->
+                case "reference", "sat_add", "wire_sat_add" -> first == Math.min(x+y,15);
+                case "split_add", "wire_split_add" ->
                     first == Math.min(x+y,15) && read(world,1) == Math.max(0,x+y-15);
                 default -> {
                     if (!name.endsWith("adder")) throw new AssertionError("Missing oracle for " + name);
@@ -750,28 +737,24 @@ public class Probe {
             if (builds.isEmpty()) throw new AssertionError("Missing 3D fixtures");
         } else if (time==-40 && !ROM) {
             builds.add(reference(world,new BlockPos(65,64,65)));
-            for (String id : List.of("old_sat_add","sat_add","old_adder","adder")) {
+            for (String id : List.of("sat_add","adder")) {
                 Build build=new Build(id);
                 build.load(world,new BlockPos(64+builds.size()*16,64,64));
                 builds.add(build);
             }
-            builds.add(referenceAdder(world,new BlockPos(144,64,64)));
-            for (String id : List.of("v2_adder","v3_adder","split_add","wired_adder")) {
-                Build build=new Build(id);
-                build.load(world,new BlockPos(64+builds.size()*16,64,64));
-                builds.add(build);
-            }
+            builds.add(referenceAdder(world,new BlockPos(112,64,64)));
+            Build split = new Build("split_add");
+            split.load(world,new BlockPos(128,64,64));
+            builds.add(split);
             int x = 64;
-            for (String id : List.of("v2_sat_add", "v1_split_add", "old_min", "min", "old_max", "max",
-                                     "old_abs", "abs", "old_carry", "carry", "sort", "overflow")) {
+            for (String id : List.of("min", "max", "abs", "carry", "sort", "overflow")) {
                 Build build=new Build(id);
                 build.load(world,new BlockPos(x,64,96));
                 builds.add(build);
                 x += 16;
             }
             x = 128;
-            for (String id : List.of("v4_adder", "compact_adder", "subtractor", "compact_subtractor",
-                                     "shallow_subtractor", "v1_abs", "v1_sort")) {
+            for (String id : List.of("compact_adder", "subtractor", "compact_subtractor", "shallow_subtractor")) {
                 Build build=new Build(id);
                 build.load(world,new BlockPos(x,64,128));
                 builds.add(build);
@@ -784,30 +767,27 @@ public class Probe {
             }
             // Keep each comparison at its benchmark coordinates across runs.
             int[][] extraPos = {
-                {64,160}, {96,160}, {128,160}, {144,160}, {160,160}, {176,160}, {192,160},
-                {68,196}, {88,196}, {108,196}, {128,196}, {148,196}, {168,196}, {188,196}, {212,196},
-                {68,244}, {84,244}, {100,244}, {116,244}, {132,244}, {148,244}, {164,244}, {180,244},
+                {64,160}, {96,160}, {128,160}, {144,160}, {160,160}, {192,160},
+                {68,196}, {88,196}, {108,196}, {128,196}, {148,196},
+                {68,244}, {84,244}, {100,244}, {116,244}, {132,244}, {148,244}, {164,244},
                 {68,276}, {92,276}, {116,276}, {140,276}, {164,276},
                 {68,308}, {88,308}, {108,308}, {128,308}, {152,308}, {176,308}, {200,308}, {224,308},
                 {68,180}, {88,180}, {108,180}, {128,180}, {148,180}, {168,180},
-                {190,180}, {214,180}, {238,180}, {184,276}, {208,276}, {208,160}, {224,160},
+                {190,180}, {214,180}, {238,180}, {184,276}, {208,276},
                 {68,225}, {88,225}, {108,225}, {128,225}, {148,225}, {168,225},
                 {68,296}, {88,296}, {108,296}, {128,296}, {148,296}, {174,296}, {194,292}, {240,244}, {258,163},
                 {275,100}, {291,100}
             };
             String[] extraIds = {
-                "full_adder", "full_subtractor", "full_carry", "full_borrow",
-                "fast_adder", "v1_min", "fast_carry",
+                "full_adder", "full_subtractor", "full_carry", "full_borrow", "fast_adder", "fast_carry",
                 "wire_sat_add", "wire_split_add", "wire_sort", "wire_min", "wire_carry",
-                "v1_shallow_subtractor", "v1_full_subtractor", "v1_wire_carry",
-                "stack_max", "stack_abs", "wire_abs", "wire_full_borrow", "wire_full_carry", "spatial_adder", "wire_subtractor", "v2_wire_carry",
+                "stack_max", "stack_abs", "wire_abs", "wire_full_borrow", "wire_full_carry", "spatial_adder", "wire_subtractor",
                 "stack_full_adder", "wire_full_adder", "flow_full_adder",
                 "stack_full_subtractor", "wire_full_subtractor",
                 "tile_carry", "tile_half_adder", "tile_full_adder", "tile_full_subtractor",
                 "tiled2_carry", "tiled2_abs", "tiled2_full_adder", "tiled2_full_subtractor",
                 "auto_wire_min", "auto_wire_sort", "auto_wire_carry", "auto_wire_sat_add", "auto_sat_add", "auto_full_carry",
                 "low_adder", "low_full_adder", "low_stack_full_adder", "low_stack_full_subtractor", "low_carry",
-                "v1_fast_adder", "v1_low_carry",
                 "select_mux", "select_abs", "select_min", "select_sat", "select_wrap", "select_sat_free",
                 "equal", "unequal", "within_two", "in_range", "abs_equal",
                 "route_difference", "route_branch", "route_flag", "tiled2_route_difference",
@@ -883,30 +863,22 @@ public class Probe {
                 compare("select_sat","select_sat_free");
                 for (String id : List.of("wire_min","wire_sort","wire_carry","wire_sat_add","sat_add","full_carry"))
                     compare(id,"auto_"+id);
-                for (String name : List.of("reference","old_sat_add","v2_sat_add")) compare(name,"sat_add");
-                for (String name : List.of("old_adder","reference_adder","v2_adder","v3_adder",
-                                           "v4_adder","wired_adder","compact_adder")) compare(name,"adder");
-                compare("v4_adder","wired_adder");
+                compare("reference","sat_add");
+                for (String name : List.of("reference_adder","compact_adder")) compare(name,"adder");
                 compare("subtractor","compact_subtractor");
                 compare("subtractor","shallow_subtractor");
                 compare("compact_subtractor","shallow_subtractor");
-                compare("v1_shallow_subtractor","shallow_subtractor");
                 compare("full_adder","stack_full_adder");
                 compare("adder","low_adder");
                 compare("carry","low_carry");
-                compare("v1_low_carry","low_carry");
-                compare("v1_fast_adder","fast_adder");
                 compare("full_adder","low_full_adder");
                 compare("stack_full_adder","low_stack_full_adder");
                 compare("stack_full_subtractor","low_stack_full_subtractor");
                 compare("full_adder","wire_full_adder");
                 compare("full_adder","flow_full_adder");
                 compare("wire_full_adder","flow_full_adder");
-                compare("v1_full_subtractor","full_subtractor");
                 compare("full_subtractor","stack_full_subtractor");
                 compare("full_subtractor","wire_full_subtractor");
-                compare("v1_wire_carry","wire_carry");
-                compare("v2_wire_carry","wire_carry");
                 compare("max","stack_max");
                 compare("abs","stack_abs");
                 compare("abs","wire_abs");
@@ -914,16 +886,9 @@ public class Probe {
                 compare("full_carry","wire_full_carry");
                 compare("adder","spatial_adder");
                 compare("compact_subtractor","wire_subtractor");
-                compare("v1_abs","abs");
-                compare("v1_sort","sort");
-                compare("v1_split_add","split_add");
-                for (String name : List.of("min","max","abs","carry")) compare("old_"+name,name);
-                compare("old_min","sort","old_max");
                 compare("min","sort","max");
                 compare("adder", "fast_adder");
                 compare("reference_adder", "fast_adder");
-                compare("v1_min", "min");
-                compare("v1_min", "wire_min");
                 compare("carry", "fast_carry");
                 for (String id : List.of("sat_add","split_add","sort","min","carry"))
                     compare(id,"wire_"+id);

@@ -9,7 +9,10 @@ use crate::{
         Layout, Pos,
     },
 };
-use std::{collections::HashSet, fmt::Write};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Write,
+};
 
 fn arrow(d: Dir) -> (char, i32) {
     match d {
@@ -102,12 +105,10 @@ impl Symbol {
         }
     }
 
-    fn draw(&self, x: i32, y: i32, size: i32) -> String {
+    fn draw_def(&self, id: usize) -> String {
         let (color, label) = (self.color, self.label.as_str());
         let mut tile = format!(
-            r#"<g transform="translate({x} {y}) scale({})">
-<rect x="-28" y="-28" width="56" height="56" rx="8" fill="{color}"/>"#,
-            size as f32 / 56.
+            r#"<g id="t{id}"><rect x="-28" y="-28" width="56" height="56" rx="8" fill="{color}"/>"#
         );
         if let Some(d) = self.facing {
             let angle = arrow(d).1;
@@ -174,6 +175,18 @@ fn render(
     let board_height = (64 * l + gap) * rows;
     let pads = layout.pads();
     let mut key = Vec::<Symbol>::new();
+    let mut defs = String::new();
+    let mut def_ids = HashMap::<(String, &'static str, Option<Dir>), usize>::new();
+    let mut define = |s: &Symbol| -> usize {
+        let k = (s.label.clone(), s.color, s.facing);
+        if let Some(&id) = def_ids.get(&k) {
+            return id;
+        }
+        let id = def_ids.len();
+        writeln!(defs, "{}", s.draw_def(id)).unwrap();
+        def_ids.insert(k, id);
+        id
+    };
     let mut board = String::new();
     for layer in 0..h {
         let left = layer % columns * (64 * w + gap);
@@ -192,10 +205,27 @@ fn render(
             )
             .unwrap();
         }
+        let y_off = top + gap;
+        if left == 0 && y_off == 0 {
+            writeln!(
+                board,
+                r#"<g><rect width="{}" height="{}" fill="url(#e)"/>"#,
+                64 * w,
+                64 * l
+            )
+            .unwrap();
+        } else {
+            writeln!(
+                board,
+                r#"<g transform="translate({left} {y_off})"><rect width="{}" height="{}" fill="url(#e)"/>"#,
+                64 * w,
+                64 * l
+            )
+            .unwrap();
+        }
         for row in 0..l {
             for col in 0..w {
                 let p = Pos(x0 + col, y_level, z0 + row);
-                let (x, y) = (left + col * 64 + 32, top + gap + row * 64 + 32);
                 if let Some(b) = stack.as_ref().map_or_else(|| layout.at(p), |g| g.at(p)) {
                     let mut s = Symbol::new(
                         b,
@@ -220,29 +250,30 @@ fn render(
                             s.color = Symbol::new(above, 0, &[]).color;
                         }
                     }
-                    writeln!(board, "{}", s.draw(x, y, 56)).unwrap();
+                    let id = define(&s);
+                    writeln!(
+                        board,
+                        r##"<use href="#t{id}" x="{}" y="{}"/>"##,
+                        col * 64 + 32,
+                        row * 64 + 32
+                    )
+                    .unwrap();
                     if !key.iter().any(|k| k.label == s.label) {
                         key.push(s);
                     }
-                } else {
-                    writeln!(
-                        board,
-                        r##"<rect x="{}" y="{}" width="56" height="56" rx="8" fill="#e7edf3"/>"##,
-                        x - 28,
-                        y - 28
-                    )
-                    .unwrap();
                 }
             }
         }
+        board.push_str("</g>\n");
     }
     key.sort_by_key(|s| {
         [
-            "A", "B", "Ci", "D", "O1", "O2", "O3", "O4", "O5", "C", "S", "R", "T", "..", "##",
-            "GL", "TS", "15", "1",
+            "A", "B", "Ci", "D", "O1", "O2", "O3", "O4", "O5", "C", "S", "R", "T", "WT", "TG",
+            "Ob", "Cu", "P", "=", "||", "RB", "..", "##", "GL", "TS", "15", "1",
         ]
         .iter()
         .position(|&k| k == s.label)
+        .unwrap_or(usize::MAX)
     });
     let grid = board_width.max(if stack.is_some() { 400 } else { 240 });
     let width = grid + 330;
@@ -269,9 +300,25 @@ fn render(
     } else {
         format!("depth {depth}")
     };
-    let mut svg = format!(
+    let mut legend = String::new();
+    for (i, mut s) in key.into_iter().enumerate() {
+        let y = 21 + i as i32 * 42;
+        s.facing = s.facing.map(|_| West);
+        let id = define(&s);
+        writeln!(
+            legend,
+            r##"<use href="#t{id}" transform="translate(0 {y}) scale(0.6071)"/><text x="30" y="{}">{}</text>"##,
+            y + 6,
+            s.description
+        )
+        .unwrap();
+    }
+    format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
 <title>{title}</title>
+<defs>
+<pattern id="e" width="64" height="64" patternUnits="userSpaceOnUse"><rect x="4" y="4" width="56" height="56" rx="8" fill="#e7edf3"/></pattern>
+{defs}</defs>
 <rect width="100%" height="100%" fill="#f7fafc"/>
 <g font-family="Arial, sans-serif" fill="#163045" font-size="16">
 <text x="32" y="45" font-weight="bold" font-size="24">Hexwire</text>
@@ -280,36 +327,19 @@ fn render(
 <g transform="translate({} {})">
 {board}</g>
 <g transform="translate({} {})">
+{legend}</g>
+<path d="M32 {} H{}" stroke="#cedae4"/>
+<text x="32" y="{}" font-size="15">{note}</text>
+</g></svg>
 "##,
         width - 32,
         width - 32,
         32 + (grid - board_width) / 2,
         88 + (body - board_height) / 2,
         grid + 96,
-        88 + (body - 42 * key.len() as i32) / 2
-    );
-    for (i, mut s) in key.into_iter().enumerate() {
-        let y = 21 + i as i32 * 42;
-        s.facing = s.facing.map(|_| West);
-        writeln!(
-            svg,
-            r#"{}<text x="30" y="{}">{}</text>"#,
-            s.draw(0, y, 34),
-            y + 6,
-            s.description
-        )
-        .unwrap();
-    }
-    writeln!(
-        svg,
-        r##"</g>
-<path d="M32 {} H{}" stroke="#cedae4"/>
-<text x="32" y="{}" font-size="15">{note}</text>
-</g></svg>"##,
+        88 + (body - 42 * (legend.lines().count() as i32)) / 2,
         height - 56,
         width - 32,
         height - 23
     )
-    .unwrap();
-    svg
 }

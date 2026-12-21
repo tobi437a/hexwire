@@ -11,7 +11,7 @@ cargo run --release --locked -- compile examples/programs/near.hw --inputs wire 
 python verification/run.py --check near.nbt target/near/O1_enabled.hex
 ```
 
-The [six-device structure](../verification/fixtures/within_two.nbt) uses five comparators and a torch. With A = 4 and B = 6 the gold pad reads 15. Change B to 7 and it settles at 0. See the [layer plan](../verification/fixtures/within_two.svg). The compiled circuit passed 512 vanilla trials with a mean of 2.613 game ticks, a peak of 6 and no observed glitches. Without `--torches` the compiler looks for a torchless design.
+The [six-device structure](../verification/fixtures/within_two.nbt) uses five comparators and a torch. With A = 4 and B = 6 the gold pad reads 15. Change B to 7 and it settles at 0. The compiled circuit passed 512 vanilla trials with a mean of 2.613 game ticks, a peak of 6 and no observed glitches. Without `--torches` the compiler looks for a torchless design.
 
 ## Switching operations
 

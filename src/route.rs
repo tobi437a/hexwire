@@ -6,7 +6,7 @@ mod site;
 mod tests;
 
 use crate::{
-    Exports,
+    export::Exports,
     grid::Grid,
     layout::{
         Block::{self, *},
@@ -293,7 +293,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--profile" => profile.parse(&mut args)?,
-            "--nbt" | "--svg" => export.parse(&flag, &mut args)?,
+            flag if Exports::accepts(flag) => export.parse(flag, &mut args)?,
             _ => return Err(format!("unknown route option '{flag}'")),
         }
     }
@@ -359,6 +359,16 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     if let Some(file) = export.nbt {
         let nbt = nbt::encode(&grid, Pos(0, 0, 0), size, |p| !build.keep.contains(&p))?;
         fs::write(&file, nbt.data).map_err(|e| format!("{file}: {e}"))?;
+        println!("Saved {file}.");
+    }
+    if let Some(file) = export.litematic {
+        let data = nbt::litematic_box(&grid, Pos(0, 0, 0), size, |p| !build.keep.contains(&p))?;
+        fs::write(&file, data).map_err(|e| format!("{file}: {e}"))?;
+        println!("Saved {file}.");
+    }
+    if let Some(file) = export.schem {
+        let data = nbt::schem_box(&grid, Pos(0, 0, 0), size, |p| !build.keep.contains(&p))?;
+        fs::write(&file, data).map_err(|e| format!("{file}: {e}"))?;
         println!("Saved {file}.");
     }
     Ok(())

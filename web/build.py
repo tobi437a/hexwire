@@ -40,7 +40,7 @@ def main():
     os.chdir(ROOT)
     flags = [f"--remap-path-prefix={Path.home()}=/home", f"--remap-path-prefix={ROOT}=/hexwire",
              "-Cstrip=symbols", "-Clink-arg=-zstack-size=8388608"]
-    subprocess.run(["cargo", "build", "--release", "--locked", "-j", "2", "--target", WASM],
+    subprocess.run(["cargo", "build", "--release", "--locked", "-j", "2", "--target", WASM, "--bin", "hexwire"],
                    check=True, env={**os.environ, "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags)})
     wasm = (TARGET / WASM / "release/hexwire.wasm").read_bytes()
     assets = {"library": json.dumps(library(), separators=(",", ":")),

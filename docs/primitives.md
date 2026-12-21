@@ -1,6 +1,6 @@
 # Components and material profiles
 
-For a compact zero detector, try a wall torch on the input stone. This fits one device on a 3 Ã— 1 floor with two layers including supports.
+For a compact zero detector, try a wall torch on the input stone. This fits one device on a 3 × 1 floor with two layers including supports.
 
 ```sh
 cargo run --release --locked -- design range:0:0 --inputs wire --flow --height 2 --max 1 --profile survival
@@ -11,7 +11,7 @@ cargo run --release --locked -- primitive repeater --delay 3 --litematic delay.l
 
 ## Choosing parts
 
-Use one `--profile NAME` with `design`, `compile`, `adder`, `split-add`, `route`, `cca` or `primitive`. Omitting the flag keeps the original build recipes. Fixed templates such as the word compiler and CCA use the same material rules and retain their geometry. The logical `solve` command has no blocks.
+Use one `--profile NAME` with `design`, `compile`, `route`, `cca` or `primitive`. Omitting the flag keeps the original build recipes. Fixed templates such as the word compiler and CCA use the same material rules and retain their geometry. The logical `solve` command has no blocks.
 
 | Profile | Choices |
 | --- | --- |
@@ -25,10 +25,10 @@ Use one `--profile NAME` with `design`, `compile`, `adder`, `split-add`, `route`
 Profiles set preferences and exclusions. They do not estimate crafting costs. A named component must be allowed by the profile. Input barrels stay adjustable. The solver preserves full blocks where supports or surrounding wires need them. Keep projectiles away from targets and leave books and inventories alone during operation.
 
 - With a profile, spatial torch search tries wall and standing mounts. Enable `--torches` explicitly where the profile leaves torches off. The site router can turn dust with a target and accepts `limit targets 0` to disable those turns.
-- With a profile and `--glitch-free`, untiled designs up to 512 devices try settings 1â€“4 at each existing repeater. Every accepted change improves the glitch-first score across two simulated update orders. `--pareto` also considers these variants. A slower path can remove a glitch but increase settling time. The reported depth counts devices, independent of their settings.
-- The example range detector outputs 15 for A from 3 through 8. Both profiles above give a 7 Ã— 2 Ã— 3 build with four comparators and a wall torch. Survival uses a strength-3 furnace and a strength-8 cake. Creative keeps a barrel at 3 and sets the lectern to page 8. The barrel is next to dust.
+- With a profile and `--glitch-free`, untiled designs up to 512 devices try settings 1–4 at each existing repeater. Every accepted change improves the glitch-first score across two simulated update orders. `--pareto` also considers these variants. A slower path can remove a glitch but increase settling time. The reported depth counts devices, independent of their settings.
+- The example range detector outputs 15 for A from 3 through 8. Both profiles above give a 7 × 2 × 3 build with four comparators and a wall torch. Survival uses a strength-3 furnace and a strength-8 cake. Creative keeps a barrel at 3 and sets the lectern to page 8. The barrel is next to dust.
 
-For the [survival build](../verification/fixtures/survival_range.nbt), use the [one-layer plan](../verification/fixtures/survival_range.svg) on top of a support floor. Set the furnace output to 28 stone with both other slots empty and remove three slices from the cake. Compare it with the [standing-torch version](../verification/fixtures/standing_range.svg).
+The [survival build](../verification/fixtures/survival_range.nbt) fits in one active layer on top of a support floor (run with `--svg` for a layer plan). Set the furnace output to 28 stone with both other slots empty and remove three slices from the cake. Compare it with the [standing-torch version](../verification/fixtures/standing_range.nbt).
 
 ## Standalone components
 
@@ -39,9 +39,9 @@ Run `primitive NAME` with any of `--nbt FILE`, `--svg FILE` and `--litematic FIL
 | `repeater --delay N` | Set N from 1 to 4 redstone ticks, or 2 to 8 game ticks. Any positive A gives 15. Plans show R for 1 and R2 through R4 for the others. |
 | `wall-torch` | WT attaches to A and points away from it. Output 15 only at A = 0. Allow cooldown to avoid burnout. |
 | `target` | A repeater boosts A, then dust turns into a target (TG) and a comparator reads through it. |
-| `furnace --level N` | F0 through F15. For N > 0 use min(192, 1 + floor((N âˆ’ 1) Ã— 192 / 14)) items. Fill output with stone, then fuel with coal, then input with cobblestone, up to 64 each. A full output stops smelting. |
+| `furnace --level N` | F0 through F15. For N > 0 use min(192, 1 + floor((N − 1) × 192 / 14)) items. Fill output with stone, then fuel with coal, then input with cobblestone, up to 64 each. A full output stops smelting. |
 | `lectern --level N` | L1 through L15. Use page N of the supplied 15-page writable book. Page changes can briefly power the lectern. |
-| `cake --level N` | K2 through K14, even levels. Eat (14 âˆ’ N) / 2 slices from a fresh cake. |
+| `cake --level N` | K2 through K14, even levels. Eat (14 − N) / 2 slices from a fresh cake. |
 | `locked` | A sets a bit. Raise B and let the side repeater lock before changing A. Lower B to follow A again. |
 | `feedback` | Hold the highest A seen. Write with B off. For reset, lower A, raise B, wait for the loop to clear, then lower B. The subtracting feedback comparator clears even strength 15. |
 | `observer` | A dust change triggers a two-game-tick pulse. |

@@ -105,7 +105,7 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
         for name in ("cca1", "cca2", "cca3", "cca4", "tiled2_full_adder", "tiled4_full_adder"):
             shutil.copyfile(fixture(name + ".nbt"), data / "structure" / (name + ".nbt"))
     elif args.three_d:
-        probes = ["cargo", "run", "--quiet", "--locked", "-j", "2", "--", "probes-3d", str(work)]
+        probes = ["cargo", "run", "--quiet", "--locked", "-j", "2", "--bin", "probes", "--", str(work)]
         subprocess.run(probes, cwd=ROOT, check=True)
         for path in work.glob("*.nbt"):
             shutil.copyfile(path, data / "structure" / path.name)
@@ -127,10 +127,6 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
             if name.startswith("alu_") != args.alu or name.startswith("rom_") != args.rom:
                 continue
             shutil.copyfile(fixture(name + ".nbt"), data / "structure" / (name + ".nbt"))
-        if not args.alu and not args.rom:
-            for path in (ROOT / "verification/before").glob("*.nbt"):
-                name = path.name if path.name.startswith("v") else "old_" + path.name
-                shutil.copyfile(path, data / "structure" / name)
         if tables:
             shutil.copyfile(args.check[0], data / "structure/custom.nbt")
             (work / "custom.hex").write_text("\n".join(tables), encoding="ascii")

@@ -1,6 +1,7 @@
 use crate::circuit::{A, B, C, Circuit, D, FULL, Gate, INPUTS, Mode, ONE, ZERO};
 
 pub mod beam;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod sat;
 
 pub const LIMIT: usize = 6;
@@ -19,7 +20,7 @@ pub fn table3(f: impl Fn(u8, u8, u8) -> u8) -> Vec<u8> {
 
 // Four bit planes, each carrying W * 64 input combinations (256 for A/B, doubled per control).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct Signal<const W: usize = 4>(pub [[u64; W]; 4]);
+pub struct Signal<const W: usize = 4>(pub [[u64; W]; 4]);
 
 impl<const W: usize> Default for Signal<W> {
     fn default() -> Self {
@@ -28,19 +29,19 @@ impl<const W: usize> Default for Signal<W> {
 }
 
 impl<const W: usize> Signal<W> {
-    pub(crate) fn constant(value: u8) -> Self {
+    pub fn constant(value: u8) -> Self {
         Self(std::array::from_fn(|bit| {
             [0u64.wrapping_sub(u64::from((value >> bit) & 1)); W]
         }))
     }
 
-    pub(crate) fn at(&self, row: usize) -> u8 {
+    pub fn at(&self, row: usize) -> u8 {
         self.0.iter().rev().fold(0, |n, plane| {
             2 * n + ((plane[row / 64] >> (row % 64)) & 1) as u8
         })
     }
 
-    pub(crate) fn pack(spec: &[u8]) -> Self {
+    pub fn pack(spec: &[u8]) -> Self {
         assert_eq!(spec.len(), W * 64);
         Self::from_fn(|i| spec[i])
     }
@@ -147,7 +148,7 @@ impl<const W: usize> Signal<W> {
         Self(out)
     }
 
-    pub(crate) fn permute<const N: usize>(&self, order: &[usize]) -> Signal<N> {
+    pub fn permute<const N: usize>(&self, order: &[usize]) -> Signal<N> {
         assert_eq!(order.len(), N * 64);
         let mut out = Signal::<N>::default();
         for (t, &row) in order.iter().enumerate() {

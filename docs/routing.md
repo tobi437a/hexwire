@@ -1,6 +1,6 @@
 # Route a circuit into a machine
 
-Use `route` when the machine already has sockets. Coordinates in the site, NBT and layer plan share the same origin. Empty margins are preserved. For a free-standing circuit, [design](guide.md) can usually use fewer devices.
+Use `route` when the machine already has sockets. Coordinates in the site, exports (`--nbt`, `--litematic`, `--schem`) and `--svg` layer plan share the same origin. Empty margins are preserved. For a free-standing circuit, [design](guide.md) can usually use fewer devices.
 
 ```sh
 cargo run --release --locked -- route verification/routes/difference.site --nbt difference.nbt --svg difference.svg
@@ -16,7 +16,7 @@ output result 11 3 4 east ticks 8 strength 15
 limit comparators 10
 ```
 
-The [plan](../verification/fixtures/route_difference.svg) uses five comparators including four for transmission. The [structure](../verification/fixtures/route_difference.nbt) occupies 34 blocks including supports. The site reserves the full 12 × 6 × 10.
+The [structure](../verification/fixtures/route_difference.nbt) uses five comparators including four for transmission and occupies 34 blocks including supports. The site reserves the full 12 × 6 × 10.
 
 ## Site file
 
@@ -58,8 +58,8 @@ The general GameTest in Java 26.4.1 checked these structures side by side. All f
 | Build | Devices | Standard | Stress | Stress trials with extra pad changes |
 | --- | ---: | ---: | ---: | ---: |
 | [Raised difference](../verification/fixtures/route_difference.nbt) | 5 | 5.547 / 8 | 3.917 / 8 | 0 |
-| [Maximum and difference](../verification/fixtures/route_branch.svg) | 14 | 12.316 / 14 | 11.557 / 14 | 461 |
-| [Carry at strength 11](../verification/fixtures/route_flag.svg) | 5 | 4.352 / 10 | 4.300 / 10 | 0 |
+| [Maximum and difference](../verification/fixtures/route_branch.nbt) | 14 | 12.316 / 14 | 11.557 / 14 | 461 |
+| [Carry at strength 11](../verification/fixtures/route_flag.nbt) | 5 | 4.352 / 10 | 4.300 / 10 | 0 |
 | [Two stacked differences](../verification/fixtures/tiled2_route_difference.nbt) | 10 | 7.531 / 8 | 7.091 / 8 | 0 |
 
 The branch keeps a four-block stone column and sends max(A,B) to the north pad and a subtractor. The second pad reads max(A,B) − B. Wait for settling before sampling it. The two pads made 814 extra changes in stress. The [stack](../verification/routes/stack.site) turns the bus north to south and repeats it at pitch six. The test drives different values on each slice and checks both south-facing connections through external comparators. Its delay covers both pads together.

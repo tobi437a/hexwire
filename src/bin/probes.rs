@@ -1,6 +1,6 @@
 //! Small, fixed and synthesized structures with independently specified pad functions.
 //! GameTest records every dust, diode and torch, including internal signals.
-use crate::{
+use hexwire::{
     circuit::{
         A, B, C,
         Mode::{Compare, Sub},
@@ -354,7 +354,7 @@ fn routed() -> Result<Vec<Probe>, String> {
         ]),
         targets: vec![table(|a, _| 15 * u8::from(a > 0)).to_vec()],
     });
-    use crate::profile::Profile;
+    use hexwire::profile::Profile;
     for (name, profile, required) in [
         ("survival_range", Profile::Survival, Cake(8)),
         ("creative_range", Profile::Creative, Lectern(8)),
@@ -368,7 +368,7 @@ fn routed() -> Result<Vec<Probe>, String> {
             ..Default::default()
         };
         let targets = vec![table(|a, _| 15 * u8::from((3..=8).contains(&a))).to_vec()];
-        let board = crate::synthesis::optimize::Options::default()
+        let board = hexwire::synthesis::optimize::Options::default()
             .build(&targets, limits, limits)?
             .layout;
         if !board.0.iter().any(|&(_, b)| b == required)
@@ -523,7 +523,7 @@ pub fn run(dir: &Path, check: Option<&str>) -> Result<(), String> {
         None => None,
         Some("--check") => Some(512),
         Some("--stress") => Some(2016),
-        _ => return Err("expected probes-3d DIR [--check|--stress]".into()),
+        _ => return Err("expected probes DIR [--check|--stress]".into()),
     };
     let mut total = 0;
     let mut manifest = String::new();
@@ -555,6 +555,26 @@ pub fn run(dir: &Path, check: Option<&str>) -> Result<(), String> {
         fs::write(dir.join("probes.txt"), manifest).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+fn main() -> std::process::ExitCode {
+    let mut args = std::env::args().skip(1);
+    let Some(dir) = args.next() else {
+        eprintln!("probes DIR [--check|--stress]");
+        return std::process::ExitCode::FAILURE;
+    };
+    let mode = args.next();
+    if args.next().is_some() {
+        eprintln!("probes DIR [--check|--stress]");
+        return std::process::ExitCode::FAILURE;
+    }
+    match run(Path::new(&dir), mode.as_deref()) {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(msg) => {
+            eprintln!("{msg}");
+            std::process::ExitCode::FAILURE
+        }
+    }
 }
 
 #[cfg(test)]

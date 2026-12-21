@@ -17,9 +17,6 @@ fn help_starts_with_builds_and_groups_options_by_command() {
         ("route", "module result sub A B"),
         ("solve", "logical comparators"),
         ("cca", "carry-cancel"),
-        ("adder", "design wrap carry"),
-        ("split-add", "design sat-add excess"),
-        ("probes-3d", "--stress"),
     ] {
         let out = cli().args([command, "--help"]).output().unwrap();
         assert!(out.status.success());
@@ -875,4 +872,37 @@ fn instant_bus_exports_three_passive_pads() {
     let svg = fs::read_to_string(&plan).unwrap();
     fs::remove_file(plan).unwrap();
     assert!(svg.contains("depth 0") && svg.contains("O3"));
+}
+
+#[test]
+fn route_exports_litematic_and_schem() {
+    let dir = std::env::temp_dir().join(format!("hexwire-route-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let lite = dir.join("diff.litematic");
+    let schem = dir.join("diff.schem");
+    let out = cli()
+        .args([
+            "route",
+            "verification/routes/difference.site",
+            "--litematic",
+        ])
+        .arg(&lite)
+        .arg("--schem")
+        .arg(&schem)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{:?}", out.stderr);
+    assert!(
+        unpack(&fs::read(&lite).unwrap())
+            .windows(11)
+            .any(|w| w == b"BlockStates")
+    );
+    assert!(
+        unpack(&fs::read(&schem).unwrap())
+            .windows(9)
+            .any(|w| w == b"Schematic")
+    );
+    fs::remove_file(lite).unwrap();
+    fs::remove_file(schem).unwrap();
+    fs::remove_dir(dir).unwrap();
 }

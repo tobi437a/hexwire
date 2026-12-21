@@ -1,6 +1,6 @@
 //! Offline browser worker. The only mutable state is the displayed build
 //! and a byte buffer borrowed by JS between calls. No filesystem or WASI.
-use crate::{
+use hexwire::{
     circuit::{self, PORTS},
     compiler,
     design::{Constraints, InputMode, RankMode},

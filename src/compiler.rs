@@ -2,6 +2,7 @@
 mod parse;
 #[cfg(test)]
 mod tests;
+#[cfg(not(target_arch = "wasm32"))]
 mod wide;
 
 use crate::specs::Targets;
@@ -198,7 +199,7 @@ impl Program {
             })
             .collect()
     }
-    pub(crate) fn tables(&self) -> Result<Targets, String> {
+    pub fn tables(&self) -> Result<Targets, String> {
         if self.wide() {
             return Err("uint8 inputs require a word build".into());
         }
@@ -256,6 +257,7 @@ impl Program {
         }
         Ok(targets.tables.remove(0))
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn compile(self, args: impl Iterator<Item = String>) -> Result<(), String> {
         if self.wide() {
             return wide::build(self, args);
@@ -269,6 +271,6 @@ impl Program {
             .collect::<Vec<_>>();
         println!("Inputs: {}", labels.join(", "));
         let mode = targets.tables[0].len() > 256;
-        crate::run_design(args, targets, mode)
+        crate::cli::run_design(args, targets, mode)
     }
 }

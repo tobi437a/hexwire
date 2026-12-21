@@ -1,6 +1,6 @@
 # Building from truth tables
 
-Start with `cargo run --release --locked -- design within:2 --inputs wire --3d --torches`. With A = 9 and B = 7 the output is 15. Move B to 6 and it falls to zero. The [plan](../verification/fixtures/within_two.svg) computes both positive differences, merges them, loses two levels over dust, then uses a torch to test for zero.
+Start with `cargo run --release --locked -- design within:2 --inputs wire --3d --torches`. With A = 9 and B = 7 the output is 15. Move B to 6 and it falls to zero. The [structure](../verification/fixtures/within_two.nbt) computes both positive differences, merges them, loses two levels over dust, then uses a torch to test for zero.
 
 ## Targets
 

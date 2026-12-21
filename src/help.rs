@@ -79,9 +79,7 @@ Enumerate 0..6 logical comparators (default limit 4).
   --beam  Heuristic search with a larger bound (0..12), no minimality proof
 Use design for physical builds, timing and SVG plans.";
 
-pub const PROBE_HELP: &str = "hexwire probes-3d DIR [--check|--stress]";
-
-pub const ROUTE_HELP: &str = "hexwire route SITE [--profile NAME] [--nbt FILE] [--svg FILE]
+pub const ROUTE_HELP: &str = "hexwire route SITE [--profile NAME] [--nbt FILE] [--litematic FILE] [--schem FILE] [--svg FILE]
 
 Specify one slice, including supports. Faces point out of the area.
   area 12 6 10

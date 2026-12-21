@@ -36,40 +36,7 @@ impl Compiled {
                 time[id] = delay[id] + prev[id].map_or(0, |i| time[i]);
             }
             let table: Vec<_> = (0..rows).map(|i| values[pad].at(i)).collect();
-            let label = if rows == 256 {
-                [
-                    "min",
-                    "max",
-                    "sub",
-                    "cmp",
-                    "sat-add",
-                    "excess",
-                    "carry",
-                    "wrap",
-                    "borrow",
-                    "wrap-sub",
-                    "abs",
-                    "eq",
-                    "complement",
-                    "xor",
-                    "and",
-                    "or",
-                ]
-                .into_iter()
-                .find(|k| crate::specs::builtin(k).is_ok_and(|t| t.as_slice() == table))
-            } else {
-                [
-                    "full-carry",
-                    "full-sum",
-                    "full-borrow",
-                    "full-diff",
-                    "alu-mix",
-                    "alu4",
-                ]
-                .into_iter()
-                .find(|k| crate::specs::design_builtin(k).is_ok_and(|t| t == table))
-            }
-            .unwrap_or("table");
+            let label = crate::specs::recognize(&table).unwrap_or("table");
             let mut path = vec![];
             let mut next = Some(pad);
             while let Some(id) = next {

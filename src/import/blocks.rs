@@ -117,7 +117,9 @@ fn block(cell: &Cell, id: &str) -> Result<Option<Block>, String> {
 
 pub struct Board {
     pub layout: Layout,
+    #[cfg(not(target_arch = "wasm32"))]
     pub materials: BTreeMap<String, usize>,
+    #[cfg(not(target_arch = "wasm32"))]
     pub ports: Ports,
 }
 
@@ -125,6 +127,7 @@ impl Board {
     pub fn read(file: &file::File, manual: &Ports) -> Result<Self, String> {
         let cells = file.cells()?;
         let mut layout = Layout::default();
+        #[cfg(not(target_arch = "wasm32"))]
         let mut materials = BTreeMap::new();
         let mut ports = manual.clone();
         let mut empty = vec![];
@@ -137,7 +140,10 @@ impl Board {
             let Some(b) = block(cell, id).map_err(|why| format!("{p:?}: {why}"))? else {
                 continue;
             };
-            *materials.entry(id.to_string()).or_default() += 1;
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                *materials.entry(id.to_string()).or_default() += 1;
+            }
             let floor = cells.get(&p.below()).map(name).transpose()?;
             if b == Wire {
                 dust.push(p);
@@ -264,7 +270,9 @@ impl Board {
         }
         Ok(Self {
             layout,
+            #[cfg(not(target_arch = "wasm32"))]
             materials,
+            #[cfg(not(target_arch = "wasm32"))]
             ports,
         })
     }

@@ -4,30 +4,36 @@ mod file;
 #[cfg(test)]
 mod tests;
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::{
-    circuit::{self, A, B, C, D, FULL, Mode, ONE},
+    circuit,
     design::{Constraints, Design, RankMode},
+    physical::{Compiled, rewrite},
+    settled::{Timing, rank_layout},
+};
+use crate::{
+    circuit::{A, B, C, D, FULL, Mode, ONE},
     grid::Grid,
     layout::{
         Block::{self, *},
         Dir, Layout, Pos,
     },
     nbt,
-    physical::{Compiled, rewrite},
-    settled::{Timing, rank_layout},
 };
+use std::collections::{BTreeMap, HashMap, HashSet};
+#[cfg(not(target_arch = "wasm32"))]
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
     fs,
     io::{Read, Write},
     path::Path,
 };
 
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn library_layout(bytes: &[u8]) -> Result<Layout, String> {
+pub fn library_layout(bytes: &[u8]) -> Result<Layout, String> {
     Ok(blocks::Board::read(&file::File::parse(bytes)?, &Ports::default())?.layout)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub const HELP: &str = "hexwire analyze FILE [options]
 hexwire optimize FILE --preserve-ports [--fast | --glitch-free] --output NEW_FILE
 
@@ -58,6 +64,7 @@ impl Ports {
         }
         Ok(())
     }
+    #[cfg(not(target_arch = "wasm32"))]
     fn rows(&self) -> usize {
         if self.inputs.contains_key(&D) {
             1024
@@ -68,6 +75,7 @@ impl Ports {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn preserved(&self, before: &Grid, after: &Grid) -> bool {
         before.cells.len() == after.cells.len()
             && self
@@ -78,6 +86,7 @@ impl Ports {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn pos(text: &str) -> Result<Pos, String> {
     let v = text
         .split(',')
@@ -90,6 +99,7 @@ fn pos(text: &str) -> Result<Pos, String> {
     Ok(Pos(x, y, z))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn timing(label: &str, count: usize, t: Timing) {
     println!(
         "{label}: {count} devices, {:.3} mean / {} peak game ticks, glitches on {}/{} transitions ({} extra changes).",
@@ -101,6 +111,7 @@ fn timing(label: &str, count: usize, t: Timing) {
     );
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn search(
     seed: Design,
     tables: &[Vec<u8>],
@@ -169,6 +180,7 @@ fn search(
     Ok(best)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn run(mut args: impl Iterator<Item = String>, optimize: bool) -> Result<(), String> {
     let path = args.next().ok_or(HELP)?;
     let mut manual = Ports::default();
@@ -176,7 +188,6 @@ pub fn run(mut args: impl Iterator<Item = String>, optimize: bool) -> Result<(),
     let mut output = None;
     let mut emit = None;
     let mut verbose = false;
-    let mut preserve = false;
     while let Some(flag) = args.next() {
         let mut value = || {
             args.next()
@@ -200,7 +211,7 @@ pub fn run(mut args: impl Iterator<Item = String>, optimize: bool) -> Result<(),
             "--verbose" => verbose = true,
             "--emit-tables" if !optimize && emit.is_none() => emit = Some(value()?),
             "--output" if optimize && output.is_none() => output = Some(value()?),
-            "--preserve-ports" if optimize && !preserve => preserve = true,
+            "--preserve-ports" if optimize => {}
             "--fast" | "--glitch-free" if rank == RankMode::Latency => {
                 rank = if flag == "--fast" {
                     RankMode::Fast

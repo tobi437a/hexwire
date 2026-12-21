@@ -24,11 +24,11 @@ The [GameTest probe](../verification/README.md#reproduce) drives paired barrel-i
 
 | Target and mode | Devices | Affected / 512 | Extra changes / 512 trials | Affected / 2,016 | Extra changes / 2,016 trials |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Carry](../verification/fixtures/low_carry.svg) `--2d` | 4 → 5 | 42 → 0 | 84 → 0 | 65 → 0 | 130 → 0 |
-| [Half adder](../verification/fixtures/low_adder.svg) `--2d` | 11 → 12 | 349 → 296 | 546 → 537 | 913 → 809 | 1,355 → 1,337 |
-| [Full adder](../verification/fixtures/low_full_adder.svg) `--2d` | 23 → 24 | 402 → 394 | 706 → 717 | 1,523 → 1,512 | 2,609 → 2,718 |
-| [Full adder](../verification/fixtures/low_stack_full_adder.svg) `--3d` | 20 → 21 | 349 → 247 | 614 → 353 | 1,326 → 955 | 2,283 → 1,353 |
-| [Full subtractor](../verification/fixtures/low_stack_full_subtractor.svg) `--3d` | 18 → 22 | 222 → 222 | 307 → 291 | 887 → 887 | 1,237 → 1,185 |
+| [Carry](../verification/fixtures/low_carry.nbt) `--2d` | 4 → 5 | 42 → 0 | 84 → 0 | 65 → 0 | 130 → 0 |
+| [Half adder](../verification/fixtures/low_adder.nbt) `--2d` | 11 → 12 | 349 → 296 | 546 → 537 | 913 → 809 | 1,355 → 1,337 |
+| [Full adder](../verification/fixtures/low_full_adder.nbt) `--2d` | 23 → 24 | 402 → 394 | 706 → 717 | 1,523 → 1,512 | 2,609 → 2,718 |
+| [Full adder](../verification/fixtures/low_stack_full_adder.nbt) `--3d` | 20 → 21 | 349 → 247 | 614 → 353 | 1,326 → 955 | 2,283 → 1,353 |
+| [Full subtractor](../verification/fixtures/low_stack_full_subtractor.nbt) `--3d` | 18 → 22 | 222 → 222 | 307 → 291 | 887 → 887 | 1,237 → 1,185 |
 
 | Structure | X × Y × Z | Standard mean ticks | Stress mean ticks | Peak ticks, both | Stress faster / tied / slower |
 | --- | ---: | ---: | ---: | ---: | ---: |

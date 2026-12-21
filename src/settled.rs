@@ -109,13 +109,13 @@ impl JavaRng {
     }
 }
 
-pub(crate) struct TransitionPlan {
+pub struct TransitionPlan {
     pub prev: [usize; 512],
     pub curr: [usize; 512],
     pub inputs: [Signal<8>; INPUTS],
 }
 
-pub(crate) fn inputs_for<const W: usize>() -> [Signal<W>; INPUTS] {
+pub fn inputs_for<const W: usize>() -> [Signal<W>; INPUTS] {
     [
         Signal::from_fn(|i| (i / 16 % 16) as u8),
         Signal::from_fn(|i| (i % 16) as u8),
@@ -128,7 +128,7 @@ pub(crate) fn inputs_for<const W: usize>() -> [Signal<W>; INPUTS] {
 }
 
 // Keep each input order continuous across 512-lane simulation batches.
-pub(crate) fn plans(rows: usize) -> &'static [TransitionPlan] {
+pub fn plans(rows: usize) -> &'static [TransitionPlan] {
     static TWO: OnceLock<Vec<TransitionPlan>> = OnceLock::new();
     static THREE: OnceLock<Vec<TransitionPlan>> = OnceLock::new();
     static FOUR: OnceLock<Vec<TransitionPlan>> = OnceLock::new();

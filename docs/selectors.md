@@ -8,14 +8,14 @@ cargo run --release --locked -- design --table examples/tables/select_sat.hex --
 
 Each [table](../examples/tables/) contains two 16 × 16 grids, first C = 0 and then C = 15. Rows select A, columns select B. The solver reads only the digits. Use [the export commands](../verification/exports.txt) for exact reproduction.
 
-| Structure | C = 0 | C = 15 | Plan, X × Y × Z | Comparators + repeaters |
+| Structure | C = 0 | C = 15 | X × Y × Z | Comparators + repeaters |
 | --- | --- | --- | --- | ---: |
-| [Mux](../verification/fixtures/select_mux.nbt) | A | B | [4 × 2 × 5](../verification/fixtures/select_mux.svg) | 3 + 0 |
-| [Difference](../verification/fixtures/select_abs.nbt) | max(0, A−B) | absolute difference | [4 × 4 × 7](../verification/fixtures/select_abs.svg) | 5 + 0 |
-| [Min/max](../verification/fixtures/select_min.nbt) | min(A,B) | max(A,B) | [11 × 4 × 6](../verification/fixtures/select_min.svg) | 19 + 2 |
-| [Saturating](../verification/fixtures/select_sat.nbt) | max(0, A−B) | min(15, A+B) | [4 × 4 × 6](../verification/fixtures/select_sat.svg) | 5 + 0 |
-| [Saturating, flexible ports](../verification/fixtures/select_sat_free.nbt) | max(0, A−B) | min(15, A+B) | [4 × 3 × 4](../verification/fixtures/select_sat_free.svg) | 4 + 0 |
-| [Wrapping](../verification/fixtures/select_wrap.nbt) | (A+B) mod 16 | (A−B) mod 16 | [10 × 4 × 9](../verification/fixtures/select_wrap.svg) | 17 + 2 |
+| [Mux](../verification/fixtures/select_mux.nbt) | A | B | 4 × 2 × 5 | 3 + 0 |
+| [Difference](../verification/fixtures/select_abs.nbt) | max(0, A−B) | absolute difference | 4 × 4 × 7 | 5 + 0 |
+| [Min/max](../verification/fixtures/select_min.nbt) | min(A,B) | max(A,B) | 11 × 4 × 6 | 19 + 2 |
+| [Saturating](../verification/fixtures/select_sat.nbt) | max(0, A−B) | min(15, A+B) | 4 × 4 × 6 | 5 + 0 |
+| [Saturating, flexible ports](../verification/fixtures/select_sat_free.nbt) | max(0, A−B) | min(15, A+B) | 4 × 3 × 4 | 4 + 0 |
+| [Wrapping](../verification/fixtures/select_wrap.nbt) | (A+B) mod 16 | (A−B) mod 16 | 10 × 4 × 9 | 17 + 2 |
 
 All six use one wire input per operand and one for C. All except the flexible build take inputs on the west and give the result on the east. Dimensions include supports. See [loading and wiring](guide.md#load-a-structure).
 

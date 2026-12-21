@@ -1,8 +1,8 @@
 //! Small exportable circuits. Feedback and state changes are verified by
 //! sequence in PrimitiveProbe, never passed off as truth-table functions.
 use crate::{
-    Exports,
     circuit::{A, B, FULL, Mode::Compare},
+    export::Exports,
     grid::Grid,
     layout::{
         Block::{self, *},

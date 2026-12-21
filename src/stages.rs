@@ -50,7 +50,6 @@ struct ExtBranch<const W: usize> {
     cells: Vec<Cell>,
     signals: Vec<Signal<W>>,
     mask: Mask,
-    loss: u8,
 }
 
 pub struct Branches<const W: usize> {
@@ -505,7 +504,7 @@ fn search_extensions<const W: usize>(
     let base_len = base_sigs.len();
     let sigs = base_sigs.to_vec();
     let cells = Vec::with_capacity(max_ext);
-    let mut highs = Vec::new();
+    let highs = Vec::new();
     let lows = Vec::new();
     let rears: &[Id] = if W == 8 {
         &[A, B, C, FULL, ONE]
@@ -513,17 +512,6 @@ fn search_extensions<const W: usize>(
         &[A, B, FULL, ONE]
     };
 
-    // Check if an existing signal in `base_sigs` already matches high or low.
-    for &x in &sigs[INPUTS..base_len] {
-        if x == high {
-            highs.push(ExtBranch {
-                cells: Vec::new(),
-                signals: Vec::new(),
-                mask: Mask::None,
-                loss: 0,
-            });
-        }
-    }
     struct ExtCtx<'a, const W: usize> {
         base_len: usize,
         flag_id: Id,
@@ -547,14 +535,12 @@ fn search_extensions<const W: usize>(
                     cells: self.cells.clone(),
                     signals: ext_sigs.clone(),
                     mask: Mask::None,
-                    loss: 0,
                 });
             } else if self.flag.apply(&x, Mode::Sub) == self.high {
                 self.highs.push(ExtBranch {
                     cells: self.cells.clone(),
                     signals: ext_sigs.clone(),
                     mask: Mask::RearFlag,
-                    loss: 0,
                 });
             }
             if x == self.low {
@@ -562,14 +548,12 @@ fn search_extensions<const W: usize>(
                     cells: self.cells.clone(),
                     signals: ext_sigs.clone(),
                     mask: Mask::None,
-                    loss: 0,
                 });
             } else if x.apply(&self.flag, Mode::Sub) == self.low {
                 self.lows.push(ExtBranch {
                     cells: self.cells.clone(),
                     signals: ext_sigs.clone(),
                     mask: Mask::Side,
-                    loss: 0,
                 });
             }
             let sides = x.max(&self.flag);
@@ -582,7 +566,6 @@ fn search_extensions<const W: usize>(
                             cells: self.cells.clone(),
                             signals: ext_sigs.clone(),
                             mask: Mask::Both(r, mode),
-                            loss: 0,
                         });
                     }
                 }
@@ -757,13 +740,7 @@ fn combine_merged<const W: usize>(
         share_cse,
     )?;
     let high_id = match hi.mask {
-        Mask::None => {
-            if hi.loss > 0 {
-                push(&mut cells, Cell::Buffer(hx, hi.loss))
-            } else {
-                hx
-            }
-        }
+        Mask::None => hx,
         Mask::RearFlag => {
             signals.push(Signal::default());
             push(&mut cells, sub(flag_id, hx))

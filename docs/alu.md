@@ -1,6 +1,6 @@
 # Four operations on one analog output
 
-[Load the six-comparator structure](../verification/fixtures/alu_low.nbt) using the [structure instructions](guide.md#load-a-structure) or follow its [layer plan](../verification/fixtures/alu_low.svg). Point one external comparator into each marked stone. Set **A on blue** and **B on orange** to strengths 0–15. The two mode inputs take only 0 or 15. Read the dust on gold after settling.
+[Load the six-comparator structure](../verification/fixtures/alu_low.nbt) using the [structure instructions](guide.md#load-a-structure) or inspect it in [Hexwire Studio](studio.md). Point one external comparator into each marked stone. Set **A on blue** and **B on orange** to strengths 0–15. The two mode inputs take only 0 or 15. Read the dust on gold after settling.
 
 | Mode | C on lime (`Ci`) | D on magenta | `alu4` output | A = 12, B = 7 |
 | ---: | ---: | ---: | --- | ---: |
@@ -19,7 +19,7 @@ Omit `--glitch-free` to minimize device count first. Both versions use one share
 
 The [composer](../src/compose/alu.rs) tests whether changing one mode bit is equivalent to clearing or complementing an operand in both settings of the other bit. It checks every row before handing the reduced table to the [two-operation solver](selectors.md).
 
-For `alu4`, one comparator computes **X = max(0, A−C)**. The other four form the same arithmetic circuit used for [selectable subtraction and addition](../verification/fixtures/select_sat_free.svg). One branch always supplies the clamped difference X−B. The other subtracts the shortfall below 15 of X+B from D. When D is high, the capped sum dominates at the dust junction. Clearing X makes those same branches produce zero or B.
+For `alu4`, one comparator computes **X = max(0, A−C)**. The other four form the same arithmetic circuit used for [selectable subtraction and addition](../verification/fixtures/select_sat_free.nbt). One branch always supplies the clamped difference X−B. The other subtracts the shortfall below 15 of X+B from D. When D is high, the capped sum dominates at the dust junction. Clearing X makes those same branches produce zero or B.
 
 The layout search tries moving the remaining ports through short chains of comparators. One extra comparator delays D so it reaches the junction closer to the new data. The six-comparator build keeps the same peak but occupies 35 floor blocks instead of 24.
 
@@ -61,13 +61,13 @@ All three passed every trial. The 102-device version made 37 replacements and se
 
 Each pair ran side by side in 72-game-tick windows, alternating which build was driven first. Standard covers all 1,024 states once in shuffled order. Stress includes standard and visits all 12 directed mode changes at each fixed A,B pair, including simultaneous changes of both bits. Each pair gets a starting state and 12 transitions, bringing the total to 4,352 trials. These tests do not cover every simultaneous change of operands and controls.
 
-| Structure | Plan, X × Y × Z | Comparators | Standard mean / peak | Stress mean / peak | Glitch trials, standard / stress | Extra changes, stress |
+| Structure | X × Y × Z | Comparators | Standard mean / peak | Stress mean / peak | Glitch trials, standard / stress | Extra changes, stress |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| [Small](../verification/fixtures/alu_small.nbt) | [6 × 3 × 4](../verification/fixtures/alu_small.svg) | 5 | 3.541 / 6 | 3.157 / 6 | 262 / 941 | 1,022 |
-| [Small, delayed D](../verification/fixtures/alu_low.nbt) | [5 × 3 × 7](../verification/fixtures/alu_low.svg) | 6 | 3.541 / 6 | 3.538 / 6 | 71 / 120 | 124 |
-| [Arithmetic](../verification/fixtures/alu_arith.nbt) | [4 × 3 × 7](../verification/fixtures/alu_arith.svg) | 9 | 5.379 / 10 | 4.276 / 10 | 502 / 1,244 | 1,391 |
-| [Arithmetic, delayed C](../verification/fixtures/alu_arith_low.nbt) | [4 × 3 × 11](../verification/fixtures/alu_arith_low.svg) | 12 | 6.350 / 10 | 6.354 / 10 | 400 / 806 | 891 |
-| [Bus](../verification/fixtures/alu_bus.nbt) | [5 × 2 × 2](../verification/fixtures/alu_bus.svg) | 2 | 1.764 / 2 | 1.593 / 2 | 0 / 0 | 0 |
+| [Small](../verification/fixtures/alu_small.nbt) | 6 × 3 × 4 | 5 | 3.541 / 6 | 3.157 / 6 | 262 / 941 | 1,022 |
+| [Small, delayed D](../verification/fixtures/alu_low.nbt) | 5 × 3 × 7 | 6 | 3.541 / 6 | 3.538 / 6 | 71 / 120 | 124 |
+| [Arithmetic](../verification/fixtures/alu_arith.nbt) | 4 × 3 × 7 | 9 | 5.379 / 10 | 4.276 / 10 | 502 / 1,244 | 1,391 |
+| [Arithmetic, delayed C](../verification/fixtures/alu_arith_low.nbt) | 4 × 3 × 11 | 12 | 6.350 / 10 | 6.354 / 10 | 400 / 806 | 891 |
+| [Bus](../verification/fixtures/alu_bus.nbt) | 5 × 2 × 2 | 2 | 1.764 / 2 | 1.593 / 2 | 0 / 0 | 0 |
 
 All five had **zero final errors**. Delaying D settled sooner on 655 stress trials, tied on 2,183 and took longer on 1,514. Delaying C in the arithmetic build was faster on 86, tied on 2,433 and slower on 1,833. The timings are game ticks after subtracting two ticks for the external comparator. Dimensions include supports.
 

@@ -1,9 +1,15 @@
 //! Keep the original NBT tree. Only edited block states, affected dust
 //! arms and obsolete comparator entities change on export.
 use super::*;
-use fastnbt::{LongArray, Value};
-use flate2::{Compression, read::GzDecoder, write::GzEncoder};
-use std::io::{Read, Write};
+#[cfg(not(target_arch = "wasm32"))]
+use fastnbt::LongArray;
+use fastnbt::Value;
+use flate2::read::GzDecoder;
+#[cfg(not(target_arch = "wasm32"))]
+use flate2::{Compression, write::GzEncoder};
+use std::io::Read;
+#[cfg(not(target_arch = "wasm32"))]
+use std::io::Write;
 
 pub type Map = HashMap<String, Value>;
 
@@ -173,6 +179,7 @@ impl File {
         Ok(Self { root, region, size })
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn extension(&self) -> &'static str {
         if self.region.is_some() {
             "litematic"
@@ -252,6 +259,7 @@ impl File {
         Ok(cells)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn export(mut self, before: &Grid, after: &Grid) -> Result<Vec<u8>, String> {
         let mut edits = HashMap::new();
         for &(p, b) in &after.cells {

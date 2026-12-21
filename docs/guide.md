@@ -62,7 +62,7 @@ See [additional targets](synthesis.md#targets) for comparisons, multiplication, 
 For full arithmetic, `cin` or `bin` counts as one when C is 15. Use `design --help` for all options and [export commands](../verification/exports.txt) to reproduce a particular layout.
 
 ### Optimization and logic experiments
-Use [`--optimize` or `--pareto`](optimization.md) on untiled designs. Try `design carry --2d --pareto --pick 2 --nbt carry.nbt`. The shortcuts `adder` and `split-add` run `design wrap carry` and `design sat-add excess` respectively.
+Use [`--optimize` or `--pareto`](optimization.md) on untiled designs. Try `design carry --2d --pareto --pick 2 --nbt carry.nbt`.
 `solve min --max 4` enumerates logical networks with lossless connections and free fan-out. Add `--sat` for count proofs through six gates or `--beam` for heuristic search through 12 gates. Use `design` for physical exports.
 
 ## Reading a plan
