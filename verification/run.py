@@ -22,6 +22,7 @@ suite.add_argument("--primitives", action="store_true", help="Test exported comp
 suite.add_argument("--word", action="store_true", help="Compile and test the 8-bit multiplier schematic")
 suite.add_argument("--3d", dest="three_d", action="store_true",
                     help="Compare every signal and tick on the Rust-generated 3D probes")
+suite.add_argument("--imports", action="store_true", help="Compare a fresh Litematic with both imported ALU rewrites")
 suite.add_argument("--alu", action="store_true", help="Check all four modes and compare control delays")
 suite.add_argument("--rom", action="store_true", help="Run the longer lookup-table trials")
 suite.add_argument("--cca", action="store_true", help="Compare multi-digit carry-cancel and ripple adders")
@@ -31,8 +32,9 @@ parser.add_argument("--check", type=Path, nargs="+", metavar="FILE",
 parser.add_argument("--minecraft", type=Path, default=Path(os.environ.get("APPDATA", Path.home())) / ".minecraft")
 parser.add_argument("--jdk", type=Path, default=Path(shutil.which("javac") or "javac").resolve().parents[1])
 args = parser.parse_args()
-if args.check and (args.primitives or args.word or args.cca or args.three_d):
+if args.check and (args.imports or args.primitives or args.word or args.cca or args.three_d):
     parser.error("--check can only extend the general, ROM or ALU suite")
+args.alu = args.alu or args.imports
 tables = []
 if args.check:
     if len(args.check) not in (2, 3):
@@ -96,6 +98,15 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
             (work / "rom.txt").touch()
         if args.alu:
             (work / "alu.txt").touch()
+        if args.imports:
+            subprocess.run(["cargo", "build", "--release", "--locked", "-j", "2"], cwd=ROOT, check=True)
+            exe = target / "release" / ("hexwire.exe" if os.name == "nt" else "hexwire")
+            source = work / "import_original.litematic"
+            subprocess.run([exe, "design", "alu-mix", "--3d", "--inputs", "wire", "--flow",
+                            "--litematic", source], cwd=ROOT, check=True)
+            for name, flag in [("import_fast", "--fast"), ("import_low", "--glitch-free")]:
+                subprocess.run([exe, "optimize", source, "--preserve-ports", flag, "--output",
+                                work / (name + ".litematic")], cwd=ROOT, check=True)
         for name in sorted({line.split()[0] for line in recipes if line.split()[1].startswith("nbt")}):
             if name.startswith("alu_") != args.alu or name.startswith("rom_") != args.rom:
                 continue

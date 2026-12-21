@@ -443,23 +443,6 @@ impl<const W: usize> Search<'_, W> {
     }
 }
 
-#[cfg(test)]
-pub fn design(
-    targets: &[[u8; 256]],
-    budget: usize,
-    size: Option<Footprint>,
-) -> Result<Design, String> {
-    let vecs: Vec<Vec<u8>> = targets.iter().map(|t| t.to_vec()).collect();
-    search(
-        &vecs,
-        Constraints {
-            budget,
-            size,
-            ..Default::default()
-        },
-    )
-}
-
 pub fn search(targets: &[Vec<u8>], constraints: Constraints) -> Result<Design, String> {
     if targets.is_empty() {
         return Err("expected at least one target table".into());
@@ -813,6 +796,22 @@ impl std::fmt::Display for Design {
 mod tests {
     use super::*;
     use crate::{layout::Block, search::table, settled::check, specs::builtin};
+
+    fn design(
+        targets: &[[u8; 256]],
+        budget: usize,
+        size: Option<Footprint>,
+    ) -> Result<Design, String> {
+        let vecs: Vec<Vec<u8>> = targets.iter().map(|t| t.to_vec()).collect();
+        search(
+            &vecs,
+            Constraints {
+                budget,
+                size,
+                ..Default::default()
+            },
+        )
+    }
 
     #[test]
     fn spatial_torch_distinguishes_zero_from_every_powered_strength() {

@@ -30,6 +30,18 @@ pub struct Circuit {
     pub output: Id,
 }
 
+pub const PORTS: [Id; 4] = [A, B, C, D];
+
+pub fn input(name: &str) -> Option<Id> {
+    Some(match name {
+        "A" => A,
+        "B" => B,
+        "C" => C,
+        "D" => D,
+        _ => return None,
+    })
+}
+
 pub fn name(id: Id) -> String {
     match id {
         A => "A".into(),

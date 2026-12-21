@@ -2,9 +2,47 @@
 //! source of truth, so this also works after composition discards the DAG.
 use super::*;
 use crate::{
-    design::{Constraints, Design},
-    settled::inputs_for,
+    design::{Constraints, Design, RankMode},
+    settled::{inputs_for, rank_layout},
 };
+
+// Try the four physical settings at each existing repeater. Changing
+// one delay can mask or expose a pulse elsewhere, so recheck every pad.
+pub fn tune(
+    d: &mut Design,
+    targets: &[Vec<u8>],
+    rank: RankMode,
+    mut permit: impl FnMut(&Layout) -> Result<bool, String>,
+) -> Result<(), String> {
+    if d.devices > 512 {
+        return Ok(());
+    }
+    let score = |t| rank.score(t, d.devices, [0; 3]);
+    d.timing = rank_layout(&d.layout, targets, true)?.1;
+    for i in 0..d.layout.0.len() {
+        if rank == RankMode::GlitchFree && d.timing.glitches.trials == 0 {
+            break;
+        }
+        let Repeater(dir, mut best) = d.layout.0[i].1 else {
+            continue;
+        };
+        for delay in 1..=4 {
+            if delay == best {
+                continue;
+            }
+            d.layout.0[i].1 = Repeater(dir, delay);
+            if let Ok((_, t)) = rank_layout(&d.layout, targets, true)
+                && score(t) < score(d.timing)
+                && permit(&d.layout)?
+            {
+                best = delay;
+                d.timing = t;
+            }
+        }
+        d.layout.0[i].1 = Repeater(dir, best);
+    }
+    Ok(())
+}
 
 const WIDTH: usize = 5;
 type Patch = Vec<(usize, Block)>;
@@ -122,6 +160,7 @@ impl<const W: usize> Snapshot<W> {
         targets: &[Vec<u8>],
         limits: Constraints,
         patch: &[(usize, Block)],
+        permit: &impl Fn(&Grid, &Grid) -> bool,
     ) -> Option<(Self, Design)> {
         let mut layout = base.layout.clone();
         let mut inside = vec![false; layout.0.len()];
@@ -135,6 +174,7 @@ impl<const W: usize> Snapshot<W> {
         if devices >= base.devices
             || depth > limits.depth.max(base.depth)
             || next.net.grid.size != self.net.grid.size
+            || !permit(&self.net.grid, &next.net.grid)
         {
             return None;
         }
@@ -152,7 +192,7 @@ impl<const W: usize> Snapshot<W> {
         {
             return None;
         }
-        let timing = crate::settled::rank_layout(&layout, targets, true).ok()?.1;
+        let timing = rank_layout(&layout, targets, true).ok()?.1;
         if limits.rank.score(timing, devices, [0; 3])
             >= limits.rank.score(base.timing, base.devices, [0; 3])
         {
@@ -176,6 +216,7 @@ fn reduce<const W: usize>(
     d: &mut Design,
     targets: &[Vec<u8>],
     limits: Constraints,
+    permit: impl Fn(&Grid, &Grid) -> bool,
     mut accepted: impl FnMut(&Design, usize) -> Result<(), String>,
 ) -> Result<usize, String> {
     let mut state = Snapshot::<W>::new(&d.layout, targets.len())?;
@@ -184,7 +225,7 @@ fn reduce<const W: usize>(
         let before = changes;
         if d.devices > 512 {
             for patch in runs(&state.net) {
-                if let Some((new, candidate)) = state.splice(d, targets, limits, &patch) {
+                if let Some((new, candidate)) = state.splice(d, targets, limits, &patch, &permit) {
                     state = new;
                     *d = candidate;
                     changes += 1;
@@ -200,7 +241,9 @@ fn reduce<const W: usize>(
                     continue;
                 }
                 for patch in choices(&d.layout, &ids) {
-                    if let Some((new, candidate)) = state.splice(d, targets, limits, &patch) {
+                    if let Some((new, candidate)) =
+                        state.splice(d, targets, limits, &patch, &permit)
+                    {
                         for (i, _) in patch {
                             used[i] = true;
                         }
@@ -223,12 +266,13 @@ pub(crate) fn shrink(
     d: &mut Design,
     targets: &[Vec<u8>],
     limits: Constraints,
+    permit: impl Fn(&Grid, &Grid) -> bool,
     accepted: impl FnMut(&Design, usize) -> Result<(), String>,
 ) -> Result<usize, String> {
     match targets[0].len() {
-        256 => reduce::<4>(d, targets, limits, accepted),
-        512 => reduce::<8>(d, targets, limits, accepted),
-        1024 => reduce::<16>(d, targets, limits, accepted),
+        256 => reduce::<4>(d, targets, limits, permit, accepted),
+        512 => reduce::<8>(d, targets, limits, permit, accepted),
+        1024 => reduce::<16>(d, targets, limits, permit, accepted),
         _ => Err("unsupported truth table length".into()),
     }
 }
@@ -263,10 +307,12 @@ fn shrink_connected_chains_to_a_fixed_point_with_two_pads() {
     // Both pads must still work even if only one chain is edited.
     assert!(
         state
-            .splice(&d, &targets, limits, &[(7, Solid), (6, Solid)])
+            .splice(&d, &targets, limits, &[(7, Solid), (6, Solid)], &|_, _| {
+                true
+            })
             .is_none()
     );
-    assert!(shrink(&mut d, &targets, limits, |_, _| Ok(())).unwrap() > 1);
+    assert!(shrink(&mut d, &targets, limits, |_, _| true, |_, _| Ok(())).unwrap() > 1);
     assert_eq!(d.layout.pads(), before);
     assert_eq!(d.devices, d.layout.devices());
     assert!(d.devices < 14 && d.depth < depth);
@@ -274,5 +320,8 @@ fn shrink_connected_chains_to_a_fixed_point_with_two_pads() {
         rank_layout(&d.layout, &targets, true).unwrap(),
         (d.depth, d.timing)
     );
-    assert_eq!(shrink(&mut d, &targets, limits, |_, _| Ok(())).unwrap(), 0);
+    assert_eq!(
+        shrink(&mut d, &targets, limits, |_, _| true, |_, _| Ok(())).unwrap(),
+        0
+    );
 }

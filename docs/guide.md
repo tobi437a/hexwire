@@ -14,7 +14,7 @@ Try A = 9 and B = 7 on the [half adder](../examples/spatial_adder.svg). The sum 
 
 ## Design CLI
 
-Use stable Rust from the repository root. Start with `cargo run --release --locked -- design min max` for a text plan or [`compile FILE.hw`](language.md) for your own expressions. Add `--svg sort.svg --nbt sort.nbt --litematic sort.litematic` to save all three formats. Exports and builds above 24 devices print a short report by default. Add `--verbose` for the text plan and available gate equations. Use [`route SITE`](routing.md) for fixed ports, obstacles and deadlines.
+Use stable Rust from the repository root. To work from a schematic, [analyze the existing ports and optimize a copy](import.md). Start with `cargo run --release --locked -- design min max` for a text plan or [`compile FILE.hw`](language.md) for your own expressions. Add `--svg sort.svg --nbt sort.nbt --litematic sort.litematic` to save all three formats. Exports and builds above 24 devices print a short report by default. Add `--verbose` for the text plan and available gate equations. Use [`route SITE`](routing.md) for fixed ports, obstacles and deadlines.
 
 | To build | Use after `cargo run --release --locked --` |
 | --- | --- |

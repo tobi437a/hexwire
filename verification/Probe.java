@@ -25,7 +25,8 @@ public class Probe {
     public static void main(String[] args) throws Exception {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
-        if (WORD) WordProbe.prepare();
+        if (WORD) WordProbe.prepare("product");
+        if (IMPORTS) for (String id : IMPORTED) WordProbe.prepare(id);
         var storage = LevelStorageSource.createDefault(Path.of(".")).createAccess("world");
         var packs = ServerPacksSource.createPackRepository(storage);
         MinecraftServer.spin(thread -> {
@@ -148,7 +149,7 @@ public class Probe {
             if (name.startsWith("select_") && (!wireDriven || a.size()!=1 || b.size()!=1 || c.size()!=1))
                 throw new AssertionError("Expected three single wire inputs on " + name);
             threeInput = !c.isEmpty() || (!tables.isEmpty() && tables.get(0).length() == 512)
-                    || name.startsWith("full_") || name.contains("full_");
+                    || name.contains("full_");
             boolean twoOutputs = name.equals("rom_product") || name.equals("abs_equal") || name.equals("route_branch") || name.endsWith("adder") || name.endsWith("subtractor") || name.endsWith("split_add")
                     || name.endsWith("sort") || name.equals("overflow");
             int outputs = tiled2 ? (threeInput ? 3 : 2)
@@ -292,7 +293,7 @@ public class Probe {
                     case 2 -> Math.min(15,x+y);
                     default -> y;
                 };
-                case "alu_mix", "alu_mix_opt", "alu_mix_low" -> first == switch (cin) {
+                case "alu_mix", "alu_mix_opt", "alu_mix_low", "import_original", "import_fast", "import_low" -> first == switch (cin) {
                     case 0 -> Math.min(15,x+y);
                     case 1 -> Math.max(0,x-y);
                     case 2 -> Math.min(x,y);
@@ -498,6 +499,8 @@ public class Probe {
     static final boolean WORD = Files.exists(Path.of("product.litematic"));
     static final boolean ROM = Files.exists(Path.of("rom.txt"));
     static final boolean ALU = Files.exists(Path.of("alu.txt"));
+    static final boolean IMPORTS = Files.exists(Path.of("import_original.litematic"));
+    static final List<String> IMPORTED = List.of("import_original","import_fast","import_low");
     static final List<String> ALUS = List.of("alu_small","alu_low","alu_bus","alu_arith","alu_arith_low","alu_mix","alu_mix_opt","alu_mix_low");
     // The mixed ALUs span two chunks, as can the external drivers.
     static int aluX(int index) { return 68 + 16 * (index + Math.max(0, index - 5)); }
@@ -668,7 +671,7 @@ public class Probe {
             for (int cx=4;cx<=18;cx++) for (int cz=4;cz<=7;cz++) world.setChunkForced(cx,cz,true);
         } else if (time==-60 && ALU) {
             boolean custom = Files.exists(Path.of("custom.hex"));
-            int end = aluX(ALUS.size()) + (custom ? 50 : -1);
+            int end = aluX(ALUS.size() + (IMPORTS ? IMPORTED.size() : 0)) + (custom ? 50 : -1);
             for (int cx=4;cx<=end/16;cx++)
                 for (int cz=4;cz<=(custom ? 7 : 5);cz++) world.setChunkForced(cx,cz,true);
         } else if (time==-60 && CCA) {
@@ -706,6 +709,7 @@ public class Probe {
             }
         } else if (time==-40 && ALU) {
             var names = new ArrayList<>(ALUS);
+            if (IMPORTS) names.addAll(IMPORTED);
             if (Files.exists(Path.of("custom.hex"))) names.add("custom");
             for (String id : names) {
                 Build build = new Build(id);
@@ -856,6 +860,10 @@ public class Probe {
                 compare("alu_mix","alu_mix_opt");
                 compare("alu_mix","alu_mix_low");
                 compare("alu_mix_opt","alu_mix_low");
+                if (IMPORTS) {
+                    compare("import_original","import_fast");
+                    compare("import_original","import_low");
+                }
             } else if (errors==0 && !CCA && !ROM) {
                 compare("standing_range","survival_range");
                 compare("select_sat","select_sat_free");

@@ -1,9 +1,6 @@
 //! A site is one repeatable slice. Coordinates include floors and empty margins.
 use super::*;
-use crate::{
-    circuit::{A, B, C, D},
-    specs,
-};
+use crate::{circuit::input, specs};
 use std::path::Path;
 
 pub struct Module {
@@ -34,18 +31,6 @@ pub struct Site {
     pub copies: i32,
 }
 
-pub const IDS: [usize; 4] = [A, B, C, D];
-
-pub fn input(name: &str) -> Option<usize> {
-    Some(match name {
-        "A" => A,
-        "B" => B,
-        "C" => C,
-        "D" => D,
-        _ => return None,
-    })
-}
-
 fn number(s: &str) -> Result<i32, String> {
     s.parse()
         .ok()
@@ -58,20 +43,6 @@ fn pos(fields: &[&str]) -> Result<Pos, String> {
         return Err("expected X Y Z".into());
     };
     Ok(Pos(number(x)?, number(y)?, number(z)?))
-}
-
-fn dir(s: &str) -> Result<Dir, String> {
-    match s {
-        "west" => Ok(Dir::West),
-        "east" => Ok(Dir::East),
-        "north" => Ok(Dir::North),
-        "south" => Ok(Dir::South),
-        _ => Err(format!("expected west, east, north or south, got '{s}'")),
-    }
-}
-
-pub fn inside(Pos(w, h, l): Pos, Pos(x, y, z): Pos) -> bool {
-    (0..w).contains(&x) && (0..h).contains(&y) && (0..l).contains(&z)
 }
 
 impl Site {
@@ -111,7 +82,7 @@ impl Site {
         let mut occupied = HashSet::new();
         for port in site.inputs.iter().chain(&site.outputs) {
             let p = port.pos;
-            if !inside(size, p) || p.1 == 0 || inside(size, p.step(port.face)) {
+            if !p.inside(size) || p.1 == 0 || p.step(port.face).inside(size) {
                 return Err(format!(
                     "{} must face out from the boundary with room for its support",
                     port.net
@@ -159,7 +130,7 @@ impl Site {
                 let mut port = Port {
                     net: net.to_string(),
                     pos: pos(&[x, y, z])?,
-                    face: dir(f)?,
+                    face: Dir::parse(f)?,
                     ticks: None,
                     strength: None,
                 };
@@ -199,7 +170,7 @@ impl Site {
                 names @ ..,
             ] if names.len() >= 2 => {
                 let mut p = pos(&[x, y, z])?;
-                let face = dir(f)?;
+                let face = Dir::parse(f)?;
                 let pitch = number(pitch)?;
                 if pitch == 0 {
                     return Err("bus pitch must be positive".into());
@@ -245,7 +216,7 @@ impl Site {
                 }
                 let fixed = match &args[n..] {
                     [] => None,
-                    ["at", x, y, z, d] => Some((pos(&[x, y, z])?, dir(d)?)),
+                    ["at", x, y, z, d] => Some((pos(&[x, y, z])?, Dir::parse(d)?)),
                     _ => {
                         return Err(format!(
                             "expected {n} operands then optional at X Y Z DIRECTION"
@@ -266,7 +237,7 @@ impl Site {
                 } else {
                     pos(end)?
                 };
-                if a > u || b > v || c > w || !inside(self.size, last) {
+                if a > u || b > v || c > w || !last.inside(self.size) {
                     return Err("invalid or out-of-area obstacle".into());
                 }
                 let existing = if fields[0] == "keep" {

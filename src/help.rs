@@ -5,6 +5,8 @@ pub const HELP: &str = "Hexwire | Analog redstone for Minecraft Java Edition
   hexwire design alu4 --inputs wire --3d --nbt alu.nbt
   hexwire cca --slices 4 --nbt adder16.nbt
 
+  analyze  Inspect a feed-forward Litematic or Java structure
+  optimize  Rewrite an imported circuit with fixed ports
   primitive  Export a component, including memory and edge detectors
   compile  Compile an expression file, see compile --help
   design   Build one or two outputs from named targets or hex tables

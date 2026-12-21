@@ -74,7 +74,7 @@ impl Site {
         let mut nets = Signals::new();
         let base = inputs_for::<16>();
         for port in &self.inputs {
-            let input = base[site::input(&port.net).unwrap()];
+            let input = base[crate::circuit::input(&port.net).unwrap()];
             nets.insert(port.net.clone(), (0..rows).map(|i| input.at(i)).collect());
         }
         for m in &self.modules {

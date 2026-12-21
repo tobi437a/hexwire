@@ -52,6 +52,25 @@ impl Nbt {
 #[derive(PartialEq, Eq)]
 struct State(&'static str, Vec<(&'static str, &'static str)>);
 
+pub fn palette_entry(grid: &Grid, pos: Pos, block: Block) -> fastnbt::Value {
+    use fastnbt::Value::{Compound, String};
+    let State(name, props) = state(grid, pos, block);
+    let mut map =
+        std::collections::HashMap::from([("Name".into(), String(format!("minecraft:{name}")))]);
+    if !props.is_empty() {
+        map.insert(
+            "Properties".into(),
+            Compound(
+                props
+                    .into_iter()
+                    .map(|(k, v)| (k.into(), String(v.into())))
+                    .collect(),
+            ),
+        );
+    }
+    Compound(map)
+}
+
 fn state(grid: &Grid, pos: Pos, block: Block) -> State {
     let stone = match grid.at(pos.above()) {
         Some(Block::Source(A) | Block::InputWire(A)) => "blue_concrete",
@@ -343,6 +362,28 @@ fn index(palette: &mut Vec<State>, v: State) -> usize {
     })
 }
 
+pub fn palette_bits(colors: usize) -> usize {
+    ((colors.saturating_sub(1).max(1)).ilog2() + 1).max(2) as usize
+}
+
+pub fn pack(
+    volume: usize,
+    colors: usize,
+    blocks: impl IntoIterator<Item = (usize, usize)>,
+) -> Vec<u64> {
+    let bits = palette_bits(colors);
+    let mut data = vec![0u64; (volume * bits).div_ceil(64)];
+    for (slot, value) in blocks {
+        let bit = slot * bits;
+        let offset = bit % 64;
+        data[bit / 64] |= (value as u64) << offset;
+        if offset + bits > 64 {
+            data[bit / 64 + 1] |= (value as u64) >> (64 - offset);
+        }
+    }
+    data
+}
+
 // Single-region Litematic. Index zero is air. Unlike modern chunk sections,
 // palette indices here straddle word boundaries, least significant bits first.
 pub fn litematic(grid: &Grid) -> Result<Vec<u8>, String> {
@@ -362,16 +403,7 @@ pub fn litematic(grid: &Grid) -> Result<Vec<u8>, String> {
             entities.push((x, y, z, b, name))
         }
     }
-    let bits = ((palette.len() - 1).ilog2() + 1).max(2) as usize;
-    let mut data = vec![0u64; (volume as usize * bits).div_ceil(64)];
-    for (slot, value) in blocks {
-        let bit = slot * bits;
-        let offset = bit % 64;
-        data[bit / 64] |= (value as u64) << offset;
-        if offset + bits > 64 {
-            data[bit / 64 + 1] |= (value as u64) >> (64 - offset);
-        }
-    }
+    let data = pack(volume as usize, palette.len(), blocks);
     let mut n = Nbt::default();
     n.tag(COMPOUND, "");
     n.int("Version", 6);

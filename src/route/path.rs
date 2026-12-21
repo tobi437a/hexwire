@@ -119,7 +119,7 @@ pub fn connect(
             .parent
             .and_then(|i| matches!(steps[i].state, State::Diode(_)).then_some(steps[i].p));
         let mut offer = |q: Pos, next: State| {
-            if !site::inside(site.size, q) || site.blocked.contains(&q) {
+            if !q.inside(site.size) || site.blocked.contains(&q) {
                 return;
             }
             let b = next.block();

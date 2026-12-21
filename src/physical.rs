@@ -12,6 +12,7 @@ use crate::{
 };
 use std::collections::VecDeque;
 
+mod analyze;
 pub(crate) mod rewrite;
 
 struct Dust {

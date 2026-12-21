@@ -19,6 +19,10 @@ These are 512-trial measurements in vanilla Java 26.4.1. Wire timings exclude th
 
 ![Sorter floor plan](examples/sort.svg)
 
+## Start with an existing build
+
+Run `cargo run --release --locked -- analyze examples/spatial_adder.nbt` to see the ports, output functions, critical paths and simulated glitches. For a supported feed-forward schematic, try `hexwire optimize adder.litematic --preserve-ports --fast --output improved.litematic`. Hexwire reads the result back and checks every settled input combination. [Choose ports and compare rewrites](docs/import.md).
+
 ## Design your own
 
 Write `output enabled = abs(A - B) <= 2` in a [Hexwire program](docs/language.md) to detect nearby values. Run `cargo run --release --locked -- compile examples/programs/near.hw --inputs wire --3d --torches --nbt near.nbt`. The same language handles [four-way selection](examples/programs/alu.hw) and [8-bit multiplication](examples/programs/product.hw).
@@ -53,7 +57,7 @@ The [survival range detector](verification/fixtures/survival_range.svg) fits in 
 
 The [8-bit multiplier](verification/fixtures/product8.litematic) produced the correct 16-bit result in all 64 vanilla trials. It takes 27,590 devices and peaked at 1,478 game ticks. See [wiring and limits](docs/language.md#two-8-bit-inputs).
 
-The [mixed ALU](docs/alu.md#combining-arithmetic-and-comparisons) went from 158 devices to [102](verification/fixtures/alu_mix_opt.nbt) and from 60 to 46 peak game ticks. Glitch trials rose from 659 to 1,689 out of 4,352. The [124-device alternative](verification/fixtures/alu_mix_low.nbt) kept the 46-tick peak and reduced glitch trials to 551.
+[Importing the mixed ALU](docs/import.md#vanilla-results) and running `optimize --fast` cut 158 devices to **101** and peak delay from 60 to 46 game ticks. Glitch trials rose from 659 to 1,560 out of 4,352. The 124-device `--glitch-free` build kept the 46-tick peak and reduced glitch trials to 551.
 
 On 4,352 transitions the [six-comparator ALU](verification/fixtures/alu_low.nbt) glitched on **120 trials** versus **941** for the [five-comparator version](verification/fixtures/alu_small.nbt). Both peaked at six game ticks. The extra comparator increased mean delay from 3.157 to 3.538 ticks. [Plans, wiring and results](docs/alu.md)
 

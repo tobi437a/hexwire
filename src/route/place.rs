@@ -26,9 +26,10 @@ impl Shape {
         for (p, b) in &mut cells.0 {
             *p = p.offset(-x, -y, -z);
             match *b {
-                InputWire(id) => {
-                    inputs.push((site::IDS.iter().position(|&i| i == id).unwrap(), *p))
-                }
+                InputWire(id) => inputs.push((
+                    crate::circuit::PORTS.iter().position(|&i| i == id).unwrap(),
+                    *p,
+                )),
                 Pad => out = Some(*p),
                 _ => (),
             }
@@ -119,7 +120,7 @@ impl Placement {
             }
             let b = match block {
                 InputWire(id) => {
-                    let operand = site::IDS.iter().position(|&j| j == id)?;
+                    let operand = crate::circuit::PORTS.iter().position(|&j| j == id)?;
                     let name = &m.args[operand];
                     if self.nets[name] == p && self.board[&p] == block_for(name)? {
                         continue;
@@ -178,7 +179,7 @@ impl Placement {
         if grid
             .cells
             .iter()
-            .any(|&(p, _)| !site::inside(site.size, p) || site.blocked.contains(&p))
+            .any(|&(p, _)| !p.inside(site.size) || site.blocked.contains(&p))
         {
             return None;
         }
@@ -188,7 +189,7 @@ impl Placement {
 }
 
 fn block_for(net: &str) -> Option<Block> {
-    site::input(net).map(InputWire)
+    crate::circuit::input(net).map(InputWire)
 }
 
 fn choices(site: &Site, base: &Placement, m: &Module, shapes: &[Shape]) -> Vec<(i32, usize, Pos)> {
@@ -255,7 +256,7 @@ pub fn search(site: &Site, expected: &Signals) -> Result<Build, String> {
         let loss = o.loss(expected);
         let mut reserve = |p: Pos, b| {
             for (q, block) in [(p, b), (p.below(), Solid)] {
-                if !site::inside(site.size, q)
+                if !q.inside(site.size)
                     || site.blocked.contains(&q)
                     || start.board.insert(q, block).is_some()
                 {

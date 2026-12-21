@@ -7,6 +7,11 @@ pub struct Footprint(pub i32, pub i32);
 pub struct Pos(pub i32, pub i32, pub i32);
 
 impl Pos {
+    pub fn inside(self, Pos(w, h, l): Pos) -> bool {
+        let Pos(x, y, z) = self;
+        (0..w).contains(&x) && (0..h).contains(&y) && (0..l).contains(&z)
+    }
+
     pub fn step(self, dir: Dir) -> Pos {
         let Pos(x, y, z) = self;
         match dir {
@@ -52,6 +57,16 @@ pub enum Dir {
 }
 
 impl Dir {
+    pub fn parse(s: &str) -> Result<Dir, String> {
+        match s {
+            "west" => Ok(Dir::West),
+            "east" => Ok(Dir::East),
+            "north" => Ok(Dir::North),
+            "south" => Ok(Dir::South),
+            _ => Err(format!("expected west, east, north or south, got '{s}'")),
+        }
+    }
+
     pub fn rotate(self) -> Self {
         match self {
             Self::West => Self::North,

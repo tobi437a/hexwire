@@ -20,8 +20,8 @@ class WordProbe {
     }
 
     static int width, length;
-    static void prepare() throws IOException {
-        var root = NbtIo.readCompressed(Path.of("product.litematic"), NbtAccounter.create(64000000));
+    static void prepare(String name) throws IOException {
+        var root = NbtIo.readCompressed(Path.of(name + ".litematic"), NbtAccounter.create(64000000));
         var region = root.getCompoundOrEmpty("Regions").getCompoundOrEmpty("Circuit");
         var size = region.getCompoundOrEmpty("Size");
         width = coord(size,"x");
@@ -57,7 +57,7 @@ class WordProbe {
             throw new AssertionError("Inconsistent schematic");
         data.put("blocks",blocks);
         data.put("entities",new ListTag());
-        NbtIo.writeCompressed(data,Path.of("world/datapacks/hexwire/data/hexwire/structure/product.nbt"));
+        NbtIo.writeCompressed(data,Path.of("world/datapacks/hexwire/data/hexwire/structure/" + name + ".nbt"));
     }
 
     final Probe.Build build = new Probe.Build("product");

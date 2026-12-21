@@ -9,6 +9,8 @@ fn cli() -> Command {
 fn help_starts_with_builds_and_groups_options_by_command() {
     for (command, expected) in [
         ("--help", "design min max"),
+        ("analyze", "--pad"),
+        ("optimize", "--preserve-ports"),
         ("compile", "--emit-tables"),
         ("design", "--glitch-free"),
         ("route", "module result sub A B"),
@@ -26,6 +28,159 @@ fn help_starts_with_builds_and_groups_options_by_command() {
             assert!(!help.contains("--glitch-free"));
         }
     }
+}
+
+#[test]
+fn import_reports_both_tables_and_rejects_bad_ports() {
+    let dir = std::env::temp_dir().join(format!("hexwire-tables-{}", std::process::id()));
+    let result = cli()
+        .args([
+            "analyze",
+            "examples/sort.nbt",
+            "--input",
+            "A=4,1,3",
+            "--input",
+            "B=3,1,2",
+            "--pad",
+            "4,1,0",
+            "--pad",
+            "0,1,0",
+            "--verbose",
+            "--emit-tables",
+        ])
+        .arg(&dir)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{:?}", result.stderr);
+    let report = String::from_utf8(result.stdout).unwrap();
+    for msg in [
+        "5 x 2 x 4",
+        "5 comparator",
+        "O1 (min)",
+        "O2 (max)",
+        "Critical path",
+        "dust loss",
+        "3.918 mean",
+        "glitches",
+    ] {
+        assert!(report.contains(msg), "{report}");
+    }
+    for (i, name) in [(1, "min"), (2, "max")] {
+        let path = dir.join(format!("O{i}_{name}.hex"));
+        let text = |p| {
+            fs::read_to_string(p)
+                .unwrap()
+                .split_whitespace()
+                .collect::<String>()
+                .to_lowercase()
+        };
+        assert_eq!(
+            text(&path),
+            text(&std::path::PathBuf::from(format!(
+                "examples/tables/{name}.hex"
+            )))
+        );
+        fs::remove_file(path).unwrap();
+    }
+    fs::remove_dir(dir).unwrap();
+    for flags in [
+        &["--input", "Z=0,0,0"][..],
+        &["--input", "A=4,1,3", "--input", "A=3,1,2"],
+        &["--pad", "4,1,3"],
+        &["--pad", "999,1,0"],
+        &["--fast", "--glitch-free"],
+    ] {
+        assert!(
+            !cli()
+                .args(["analyze", "examples/sort.nbt"])
+                .args(flags)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    }
+}
+
+#[test]
+fn imported_repeater_tunes_delay_without_overwriting_source() {
+    let dir = std::env::temp_dir().join(format!("hexwire-import-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let src = dir.join("before.litematic");
+    let dst = dir.join("after.litematic");
+    assert!(
+        cli()
+            .args(["primitive", "repeater", "--delay", "4", "--litematic"])
+            .arg(&src)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let bytes = fs::read(&src).unwrap();
+    let optimize = |path: &std::path::Path| {
+        cli()
+            .arg("optimize")
+            .arg(&src)
+            .args(["--preserve-ports", "--fast", "--output"])
+            .arg(path)
+            .output()
+            .unwrap()
+    };
+    assert!(!optimize(&src).status.success());
+    let result = optimize(&dst);
+    assert!(result.status.success(), "{:?}", result.stderr);
+    let report = String::from_utf8(result.stdout).unwrap();
+    for msg in ["8 peak game ticks", "2 peak game ticks", "verified all 256"] {
+        assert!(report.contains(msg), "{report}");
+    }
+    assert!(!optimize(&dst).status.success());
+    assert_eq!(fs::read(&src).unwrap(), bytes);
+    fs::remove_file(src).unwrap();
+    fs::remove_file(dst).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn import_rejects_stateful_primitives_and_merged_inputs() {
+    let dir = std::env::temp_dir().join(format!("hexwire-stateful-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    for (name, reason) in [
+        ("locked", "locking"),
+        ("feedback", "input wire merged"),
+        ("observer", "unsupported block"),
+    ] {
+        let path = dir.join(format!("{name}.litematic"));
+        assert!(
+            cli()
+                .args(["primitive", name, "--litematic"])
+                .arg(&path)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+        let out = cli().arg("analyze").arg(&path).output().unwrap();
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(!out.status.success() && err.contains(reason), "{err}");
+        if name == "feedback" {
+            // Only drive the reset port. The data port is now an ordinary
+            // stone, leaving the active loop as the reason for rejection.
+            let out = cli()
+                .arg("analyze")
+                .arg(&path)
+                .args(["--input", "A=2,1,3"])
+                .output()
+                .unwrap();
+            let err = String::from_utf8(out.stderr).unwrap();
+            assert!(
+                !out.status.success() && err.contains("feedback through a device"),
+                "{err}"
+            );
+        }
+        fs::remove_file(path).unwrap();
+    }
+    fs::remove_dir(dir).unwrap();
 }
 
 #[test]

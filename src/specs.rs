@@ -82,6 +82,24 @@ pub struct Targets {
 }
 
 impl Targets {
+    pub fn emit(&self, dir: &str) -> Result<(), String> {
+        use std::fs;
+        fs::create_dir_all(dir).map_err(|e| format!("{dir}: {e}"))?;
+        for (i, (name, table)) in self.names.iter().zip(&self.tables).enumerate() {
+            let path = std::path::Path::new(dir).join(format!("O{}_{name}.hex", i + 1));
+            let mut text = String::new();
+            for row in table.as_chunks::<16>().0 {
+                for &v in row {
+                    text.push(char::from_digit(v.into(), 16).unwrap());
+                }
+                text.push('\n');
+            }
+            fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+            println!("Saved {}.", path.display());
+        }
+        Ok(())
+    }
+
     pub fn push(&mut self, name: String, table: Vec<u8>) {
         self.names.push(name);
         self.tables.push(table);

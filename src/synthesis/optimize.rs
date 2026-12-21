@@ -4,7 +4,7 @@ use super::{dag, fallback, lookup};
 use crate::{
     design::{self, Constraints, Design, RankMode},
     grid::Grid,
-    layout::{Block::Repeater, Pos},
+    layout::Pos,
     physical::rewrite,
     profile::Profile,
     search::beam,
@@ -137,38 +137,6 @@ fn materialize(d: &mut Design, targets: &[Vec<u8>], limits: Constraints) -> Resu
     Ok(())
 }
 
-// Try the four physical settings at each existing repeater. Changing
-// one delay can mask or expose a pulse elsewhere, so recheck every pad.
-fn balance(d: &mut Design, targets: &[Vec<u8>], limits: Constraints) -> Result<(), String> {
-    if limits.profile == Profile::Default || limits.tile.is_some() || d.devices > 512 {
-        return Ok(());
-    }
-    let score = |t| RankMode::GlitchFree.score(t, d.devices, [0; 3]);
-    d.timing = rank_layout(&d.layout, targets, true)?.1;
-    for i in 0..d.layout.0.len() {
-        if d.timing.glitches.trials == 0 {
-            break;
-        }
-        let Repeater(dir, mut best) = d.layout.0[i].1 else {
-            continue;
-        };
-        for delay in 1..=4 {
-            if delay == best {
-                continue;
-            }
-            d.layout.0[i].1 = Repeater(dir, delay);
-            if let Ok((_, t)) = rank_layout(&d.layout, targets, true)
-                && score(t) < score(d.timing)
-            {
-                best = delay;
-                d.timing = t;
-            }
-        }
-        d.layout.0[i].1 = Repeater(dir, best);
-    }
-    Ok(())
-}
-
 impl Options {
     pub fn build(
         &self,
@@ -196,8 +164,11 @@ impl Options {
                 })
             }?;
             materialize(&mut d, targets, limits)?;
-            if limits.rank == RankMode::GlitchFree {
-                balance(&mut d, targets, limits)?;
+            if limits.rank == RankMode::GlitchFree
+                && limits.profile != Profile::Default
+                && limits.tile.is_none()
+            {
+                rewrite::tune(&mut d, targets, RankMode::GlitchFree, |_| Ok(true))?;
             }
             return Ok(d);
         }
@@ -281,6 +252,7 @@ impl Options {
                     &mut current,
                     targets,
                     Constraints { rank, ..expanded },
+                    |_, _| true,
                     |candidate, changes| front.offer(candidate.clone(), start, changes, expanded),
                 )?;
             }
@@ -295,7 +267,7 @@ impl Options {
                 .collect::<Vec<_>>()
             {
                 let (mut d, start, changes) = c;
-                balance(&mut d, targets, limits)?;
+                rewrite::tune(&mut d, targets, RankMode::GlitchFree, |_| Ok(true))?;
                 front.offer(d, start, changes, expanded)?;
             }
         }
@@ -356,15 +328,7 @@ fn balance_a_merge_without_adding_a_device() {
         cells: vec![],
         pads: vec![],
     };
-    balance(
-        &mut d,
-        &targets,
-        Constraints {
-            profile: Profile::Computational,
-            ..Default::default()
-        },
-    )
-    .unwrap();
+    rewrite::tune(&mut d, &targets, RankMode::GlitchFree, |_| Ok(true)).unwrap();
     assert!(timing.glitches.trials > 0);
     assert_eq!(d.timing.glitches.trials, 0);
     assert_eq!(d.layout.0[5].1, Repeater(East, 3));

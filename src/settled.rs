@@ -115,40 +115,6 @@ pub(crate) struct TransitionPlan {
     pub inputs: [Signal<8>; INPUTS],
 }
 
-fn build_plan(three_input: bool) -> TransitionPlan {
-    let mut curr = [0usize; 512];
-    if !three_input {
-        let mut first: Vec<usize> = (0..256).collect();
-        JavaRng::new(437).shuffle(&mut first);
-        let mut second = first.clone();
-        JavaRng::new(438).shuffle(&mut second);
-        curr[..256].copy_from_slice(&first);
-        curr[256..].copy_from_slice(&second);
-    } else {
-        let mut order: Vec<usize> = (0..512).collect();
-        JavaRng::new(439).shuffle(&mut order);
-        curr.copy_from_slice(&order);
-    }
-    let mut prev = [0usize; 512];
-    prev[1..].copy_from_slice(&curr[..511]);
-    let inputs = if three_input {
-        inputs_for::<8>().map(|v| v.permute(&curr))
-    } else {
-        inputs_for::<4>().map(|v| v.permute(&curr))
-    };
-    TransitionPlan { prev, curr, inputs }
-}
-
-pub(crate) fn plan(three_input: bool) -> &'static TransitionPlan {
-    static PLAN2: OnceLock<TransitionPlan> = OnceLock::new();
-    static PLAN3: OnceLock<TransitionPlan> = OnceLock::new();
-    if three_input {
-        PLAN3.get_or_init(|| build_plan(true))
-    } else {
-        PLAN2.get_or_init(|| build_plan(false))
-    }
-}
-
 pub(crate) fn inputs_for<const W: usize>() -> [Signal<W>; INPUTS] {
     [
         Signal::from_fn(|i| (i / 16 % 16) as u8),
@@ -161,25 +127,41 @@ pub(crate) fn inputs_for<const W: usize>() -> [Signal<W>; INPUTS] {
     ]
 }
 
+// Keep each input order continuous across 512-lane simulation batches.
 pub(crate) fn plans(rows: usize) -> &'static [TransitionPlan] {
-    static FOUR: OnceLock<[TransitionPlan; 2]> = OnceLock::new();
-    if rows != 1024 {
-        return std::slice::from_ref(plan(rows == 512));
-    }
-    FOUR.get_or_init(|| {
-        let mut order: Vec<_> = (0..1024).collect();
-        JavaRng::new(443).shuffle(&mut order);
+    static TWO: OnceLock<Vec<TransitionPlan>> = OnceLock::new();
+    static THREE: OnceLock<Vec<TransitionPlan>> = OnceLock::new();
+    static FOUR: OnceLock<Vec<TransitionPlan>> = OnceLock::new();
+    let (cache, seed) = match rows {
+        256 => (&TWO, 437),
+        512 => (&THREE, 439),
+        1024 => (&FOUR, 443),
+        _ => unreachable!("unsupported transition plan"),
+    };
+    cache.get_or_init(|| {
+        let mut order: Vec<_> = (0..rows).collect();
+        JavaRng::new(seed).shuffle(&mut order);
+        if rows == 256 {
+            order.extend_from_within(..);
+            JavaRng::new(438).shuffle(&mut order[256..]);
+        }
         let inputs = inputs_for::<16>();
-        std::array::from_fn(|batch| {
-            let start = 512 * batch;
-            let curr = std::array::from_fn(|i| order[start + i]);
-            let prev = std::array::from_fn(|i| (start + i).checked_sub(1).map_or(0, |j| order[j]));
-            TransitionPlan {
-                prev,
-                curr,
-                inputs: inputs.map(|s| s.permute(&curr)),
-            }
-        })
+        order
+            .as_chunks::<512>()
+            .0
+            .iter()
+            .enumerate()
+            .map(|(batch, &curr)| {
+                let start = 512 * batch;
+                let prev =
+                    std::array::from_fn(|i| (start + i).checked_sub(1).map_or(0, |j| order[j]));
+                TransitionPlan {
+                    prev,
+                    curr,
+                    inputs: inputs.map(|s| s.permute(&curr)),
+                }
+            })
+            .collect()
     })
 }
 
@@ -346,6 +328,36 @@ impl Compiled {
             total = total.combine(batch);
         }
         Ok(total)
+    }
+
+    // Change only C/D, covering every ordered pair of different modes
+    // at each fixed A/B. Each batch contains two complete operand grids.
+    pub fn mode_changes(mut self, rows: usize) -> Result<Timing, String> {
+        let inputs = inputs_for::<16>();
+        let values = self.settled(&inputs);
+        let targets: Vec<_> = self.pads.iter().map(|&id| values[id]).collect();
+        let mut worst = Timing::default();
+        for order in 0..2 {
+            if order == 1 {
+                self.reverse_ties();
+            }
+            let mut total = Timing::default();
+            for flip in 1..rows / 256 {
+                for start in (0..rows).step_by(512) {
+                    let curr = std::array::from_fn(|i| start + i);
+                    let p = TransitionPlan {
+                        prev: curr.map(|row| row ^ (flip * 256)),
+                        curr,
+                        inputs: inputs.map(|s| s.permute(&curr)),
+                    };
+                    total = total.combine(self.time_batch(&values, &targets, &p, |_| true)?);
+                }
+            }
+            if order == 0 || total.glitches > worst.glitches {
+                worst = total;
+            }
+        }
+        Ok(worst)
     }
 
     fn time_batch<const W: usize>(

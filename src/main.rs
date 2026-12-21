@@ -6,6 +6,7 @@ mod design;
 mod fabric;
 mod grid;
 mod help;
+mod import;
 mod layout;
 mod nbt;
 mod physical;
@@ -220,25 +221,13 @@ fn run_design(
         return Err("--profile torchless conflicts with --torches".into());
     }
     program.align()?;
+    if let Some(dir) = emit {
+        program.emit(&dir)?;
+    }
     let Targets {
         names,
         tables: targets,
     } = program;
-    if let Some(dir) = emit {
-        fs::create_dir_all(&dir).map_err(|e| format!("{dir}: {e}"))?;
-        for (i, (name, table)) in names.iter().zip(&targets).enumerate() {
-            let path = std::path::Path::new(&dir).join(format!("O{}_{name}.hex", i + 1));
-            let mut text = String::new();
-            for row in table.as_chunks::<16>().0 {
-                for &v in row {
-                    text.push(char::from_digit(v.into(), 16).unwrap());
-                }
-                text.push('\n');
-            }
-            fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
-            println!("Saved {}.", path.display());
-        }
-    }
     if slices > 1 && limits.tile.is_none() {
         return Err("--slices requires --tile".into());
     }
@@ -478,6 +467,8 @@ fn run() -> Result<(), String> {
     let help = matches!(args.peek().map(String::as_str), Some("--help" | "-h"));
     let usage = match command.as_str() {
         "" | "help" | "-h" | "--help" => HELP,
+        "analyze" | "optimize" if !help => return import::run(args, command == "optimize"),
+        "analyze" | "optimize" => import::HELP,
         "primitive" if !help => return primitive::run(args),
         "primitive" => primitive::HELP,
         "route" if !help => return route::run(args),

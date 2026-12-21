@@ -11,7 +11,7 @@ use crate::{
     nbt,
     physical::Compiled,
     search::{Signal, table, table3},
-    settled::{check_and_time, inputs_for, plan},
+    settled::{check_and_time, inputs_for, plans},
 };
 use std::{fs, path::Path};
 
@@ -454,7 +454,7 @@ impl Probe {
             rows.push(row);
             observations.push(samples.as_bytes());
         }
-        if rows.len() != trials || rows.get(..512) != Some(&plan(W == 8).curr[..]) {
+        if rows.len() != trials || rows.get(..512) != Some(&plans(W * 64)[0].curr[..]) {
             return Err(format!("{}: wrong trial count or shuffle", self.name));
         }
 
@@ -670,7 +670,7 @@ mod tests {
             targets: vec![vec![0; 256]],
         };
         let mut trace = String::from("p,0,1,0ssss\n");
-        for row in plan(false).curr {
+        for row in plans(256)[0].curr {
             trace.push_str(&format!("{row} {}\n", "0".repeat(36)));
         }
         assert_eq!(probe.compare::<4>(&trace, 512).unwrap(), 512 * 36);
