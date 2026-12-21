@@ -1,6 +1,6 @@
 # Hexwire Studio
 
-[Download Hexwire.html](https://github.com/tobi437a/hexwire/raw/refs/heads/main/Hexwire.html) and open the saved file in a modern browser with JavaScript and WebAssembly enabled. If the browser displays source text, save the link as `Hexwire.html`. The app runs offline. It needs no server, account, Rust installation or Minecraft installation.
+[Download Hexwire.html](https://github.com/tobi437a/hexwire/releases/latest/download/Hexwire.html) and open the saved file in a modern browser with JavaScript and WebAssembly enabled. The app runs offline. It needs no server, account, Rust installation or Minecraft installation.
 
 ## Try the sorter
 
@@ -49,4 +49,4 @@ node web/test.mjs
 python verification/run.py --stress --check target/studio-sort.nbt examples/tables/min.hex examples/tables/max.hex
 ```
 
-The build embeds the worker, WebAssembly, UI and selected structures in `target/Hexwire.html`. The Node check exercises that bundle, verifies all library entries, reimports both supported input formats, tests custom searches and writes the sorter used by the optional vanilla command. Rust tests decode the Sponge container and check palette positions, variable-length indices and inventory data. After testing, copy the generated HTML to the repository root to update the public download. Edit the sources under [web](../web/) and [src/studio.rs](../src/studio.rs).
+The build embeds the worker, WebAssembly, UI and selected structures in `target/Hexwire.html`. The Node check exercises that bundle, verifies all library entries, reimports both supported input formats, tests custom searches and writes the sorter used by the optional vanilla command. Rust tests decode the Sponge container and check palette positions, variable-length indices and inventory data. After testing, copy the generated HTML to the repository root and upload it to the latest GitHub Release to update the public download. Edit the sources under [web](../web/) and [src/studio.rs](../src/studio.rs).
