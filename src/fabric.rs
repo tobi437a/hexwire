@@ -1242,13 +1242,15 @@ impl Routing<'_> {
             return;
         }
         best.best_score = real_score;
-        best.best = Some(Design {
+        let design = Design {
             layout,
             depth: self.depth,
             timing: phys_timing,
             devices: self.devices,
             cells: self.cells.to_vec(),
             pads: self.pads.to_vec(),
-        });
+        };
+        crate::design::report_progress(&design, best.targets);
+        best.best = Some(design);
     }
 }

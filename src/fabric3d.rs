@@ -836,14 +836,16 @@ impl Router<'_, '_> {
             return;
         };
         self.space.best = key(timing);
-        self.placer.best = Some(Design {
+        let design = Design {
             layout,
             depth,
             timing,
             devices: self.devices,
             cells: self.cells.to_vec(),
             pads: self.pads.to_vec(),
-        });
+        };
+        crate::design::report_progress(&design, self.placer.targets);
+        self.placer.best = Some(design);
     }
 }
 

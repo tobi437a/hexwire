@@ -12,16 +12,21 @@ const script = (id) =>
     .split("</script>")[0];
 const lib = JSON.parse(script("catalog"));
 const module = new WebAssembly.Module(Buffer.from(script("wasm"), "base64"));
-assert.deepEqual(WebAssembly.Module.imports(module), []);
+assert.deepEqual(WebAssembly.Module.imports(module), [
+  { module: "env", name: "progress", kind: "function" },
+]);
 let message;
+let updates = [];
 const self = {
   postMessage: (m) => {
-    message = m;
+    if (m.progress) updates.push(m.progress);
+    else message = m;
   },
 };
 runInNewContext(script("worker"), { self, TextEncoder, TextDecoder });
 let id = 0;
 function send(op, data = {}) {
+  updates = [];
   self.onmessage({ data: { module: id ? null : module, id: ++id, command: { op, ...data } } });
   assert.equal(message.id, id);
   if (message.error) throw new Error(message.error);
@@ -72,6 +77,12 @@ for (const { outputs, variants } of lib) {
 }
 const design = { source: "output low = min(A,B)", wire: true, rank: "devices" };
 const { pads } = send("build", design);
+assert.ok(updates.length >= 1, "expected at least one live progress update");
+const live = updates.at(-1);
+assert.equal(live.power.length, live.cells.length);
+assert.ok(Array.isArray(live.nbt) && live.nbt.length > 0);
+const reloaded = send("compare", { source: design.source, fixture: live.nbt });
+assert.equal(reloaded.cells.length, live.cells.length);
 assert.throws(() => send("build", { ...design, source: "output bad =" }));
 assert.throws(() => send("trace", { from: 0, to: 256 }));
 assert.equal(send("trace", { from: 0, to: 147 }).frames.at(-1)[pads[0]], 3);

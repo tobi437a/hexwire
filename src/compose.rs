@@ -387,17 +387,16 @@ impl Ranked<'_> {
         };
         let score = spatial::score(limits.rank, devs, timing, fw * fh, h, blocks);
         if self.best.as_ref().is_none_or(|(best, _)| score < *best) {
-            self.best = Some((
-                score,
-                Design {
-                    layout: final_layout,
-                    depth: d,
-                    timing,
-                    devices: devs,
-                    cells: vec![],
-                    pads: vec![],
-                },
-            ));
+            let design = Design {
+                layout: final_layout,
+                depth: d,
+                timing,
+                devices: devs,
+                cells: vec![],
+                pads: vec![],
+            };
+            crate::design::report_progress(&design, targets);
+            self.best = Some((score, design));
         }
     }
 }

@@ -497,8 +497,43 @@ pub fn search(targets: &[Vec<u8>], constraints: Constraints) -> Result<Design, S
 
 pub const DEFAULT_HEIGHT: i32 = 4;
 
+#[cfg(target_arch = "wasm32")]
+type ProgressHook = Box<dyn FnMut(&Design, &[Vec<u8>])>;
+
+#[cfg(target_arch = "wasm32")]
+std::thread_local! {
+    static PROGRESS: std::cell::RefCell<Option<ProgressHook>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn with_progress<T>(
+    hook: impl FnMut(&Design, &[Vec<u8>]) + 'static,
+    f: impl FnOnce() -> T,
+) -> T {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            PROGRESS.with_borrow_mut(|slot| *slot = None);
+        }
+    }
+    PROGRESS.with_borrow_mut(|slot| *slot = Some(Box::new(hook)));
+    let _guard = Reset;
+    f()
+}
+
+pub(crate) fn report_progress(design: &Design, targets: &[Vec<u8>]) {
+    #[cfg(target_arch = "wasm32")]
+    PROGRESS.with_borrow_mut(|slot| {
+        if let Some(f) = slot.as_mut() {
+            f(design, targets);
+        }
+    });
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (design, targets);
+}
+
 impl Design {
-    pub(crate) fn physical_score(&self, rank: RankMode) -> Score {
+    pub fn physical_score(&self, rank: RankMode) -> Score {
         let grid = crate::grid::Grid::new(&self.layout).expect("verified layout");
         let Pos(w, h, l) = grid.size;
         crate::fabric::spatial::score(rank, self.devices, self.timing, w * l, h, grid.cells.len())
@@ -613,10 +648,10 @@ fn search_width<const W: usize>(
             .as_ref()
             .is_none_or(|b| better(&winner, b, spatial, rank))
         {
+            report_progress(&winner, targets);
             best = Some(winner);
         }
-        (rank.devices_first() || rank == RankMode::GlitchFree && composed)
-            .then(|| best.take().unwrap())
+        (rank.devices_first() || composed).then(|| best.take().unwrap())
     };
     search.goals.clear();
     if W == 4

@@ -369,6 +369,19 @@ input[type="checkbox"] {
   background: #f8faf9ed;
   font-weight: 600;
 }
+#busy.live {
+  inset: auto 16px 46px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #ffffffeb;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  font-size: 13px;
+}
 #deck {
   padding: 18px 5%;
   border-top: 1px solid var(--line);

@@ -13,9 +13,22 @@ function request(engine, command) {
 }
 
 let engine;
+let activeId = 0;
+function init(module) {
+  const imports = {
+    env: {
+      progress(ptr, len) {
+        const bytes = new Uint8Array(engine.memory.buffer, ptr, len);
+        self.postMessage({ id: activeId, progress: JSON.parse(new TextDecoder().decode(bytes)) });
+      },
+    },
+  };
+  engine = new WebAssembly.Instance(module, imports).exports;
+}
 self.onmessage = ({ data: { id, module, command } }) => {
   try {
-    if (module) engine = new WebAssembly.Instance(module).exports;
+    activeId = id;
+    if (module) init(module);
     self.postMessage({ id, result: request(engine, command) });
   } catch (error) {
     self.postMessage({ id, error: error.message });

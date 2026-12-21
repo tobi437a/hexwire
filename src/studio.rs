@@ -3,9 +3,9 @@
 use hexwire::{
     circuit::{self, PORTS},
     compiler,
-    design::{Constraints, InputMode, RankMode},
+    design::{self, Constraints, InputMode, RankMode},
     import,
-    layout::{Block::*, Pos},
+    layout::{Block::*, Layout, Pos},
     nbt,
     physical::Compiled,
     search::Signal,
@@ -15,6 +15,11 @@ use hexwire::{
 };
 use serde_json::{Value, json};
 use std::cell::RefCell;
+
+#[link(wasm_import_module = "env")]
+unsafe extern "C" {
+    fn progress(ptr: *const u8, len: usize);
+}
 
 struct Build {
     net: Compiled,
@@ -39,6 +44,45 @@ fn targets(req: &Value) -> Result<Targets, String> {
 }
 
 impl Build {
+    fn from_layout(
+        layout: Layout,
+        names: Vec<String>,
+        tables: &[Vec<u8>],
+        rows: usize,
+    ) -> Result<(Self, Value), String> {
+        let (_, t) = rank_layout(&layout, tables, true)?;
+        let net = Compiled::build(&layout, tables.len())?;
+        let grid = &net.grid;
+        let Pos(w, h, l) = grid.size;
+        let Pos(x0, y0, z0) = grid.min;
+        let mut cells = vec![];
+        for (i, &(p @ Pos(x, y, z), b)) in grid.cells.iter().enumerate() {
+            let nbt::State(kind, props) = nbt::state(grid, p, b);
+            let port = match b {
+                Source(id) | InputWire(id) if PORTS.contains(&id) => Some(circuit::name(id)),
+                Pad => Some(format!(
+                    "O{}",
+                    net.pads.iter().position(|&j| j == i).unwrap() + 1
+                )),
+                _ => None,
+            };
+            let fixed = match b {
+                Barrel(n) | Cake(n) | Furnace(n) | Lectern(n) => Some(n),
+                _ => None,
+            };
+            let props: serde_json::Map<_, _> = props
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), json!(v)))
+                .collect();
+            cells.push(json!({"x":x-x0, "y":y-y0, "z":z-z0, "kind":kind,
+                "props":props, "port":port, "fixed":fixed}));
+        }
+        let info = json!({"size":[w,h,l], "names":names, "cells":cells, "rows":rows, "pads":net.pads,
+            "devices": layout.devices(), "mean": t.mean(), "peak":t.worst,
+            "glitches":t.glitches.trials, "trials":t.trials});
+        Ok((Self { net, rows }, info))
+    }
+
     fn new(req: &Value) -> Result<(Self, Value), String> {
         let Targets { names, tables } = targets(req)?;
         let rows = tables.first().ok_or("Missing output")?.len();
@@ -75,39 +119,47 @@ impl Build {
                 depth: 512,
                 ..limits
             };
-            Options::default().build(&tables, limits, expanded)?.layout
+            let report_live = req["op"] == "build";
+            let preview_row = req["preview"]
+                .as_u64()
+                .filter(|&v| v < rows as u64)
+                .unwrap_or(0) as usize;
+            let expected_tables = tables.clone();
+            let preview_names = names.clone();
+            let mut best_score = None;
+            let inputs = inputs_for::<16>();
+            design::with_progress(
+                move |candidate, seen_targets| {
+                    if !report_live || seen_targets != expected_tables.as_slice() {
+                        return;
+                    }
+                    let score = candidate.physical_score(limits.rank);
+                    if best_score.is_some_and(|b| score >= b) {
+                        return;
+                    }
+                    best_score = Some(score);
+                    if let Ok((preview, mut info)) = Self::from_layout(
+                        candidate.layout.clone(),
+                        preview_names.clone(),
+                        &expected_tables,
+                        rows,
+                    ) {
+                        let grid = &preview.net.grid;
+                        if let Ok(encoded) = nbt::encode(grid, grid.min, grid.size, |_| true) {
+                            let stable = preview.net.settled(&inputs);
+                            let power: Vec<u8> = stable.iter().map(|s| s.at(preview_row)).collect();
+                            info["power"] = json!(power);
+                            info["nbt"] = json!(encoded.data);
+                            let payload = info.to_string().into_bytes();
+                            unsafe { progress(payload.as_ptr(), payload.len()) };
+                        }
+                    }
+                },
+                || Options::default().build(&tables, limits, expanded),
+            )?
+            .layout
         };
-        let (_, t) = rank_layout(&layout, &tables, true)?;
-        let net = Compiled::build(&layout, tables.len())?;
-        let grid = &net.grid;
-        let Pos(w, h, l) = grid.size;
-        let Pos(x0, y0, z0) = grid.min;
-        let mut cells = vec![];
-        for (i, &(p @ Pos(x, y, z), b)) in grid.cells.iter().enumerate() {
-            let nbt::State(kind, props) = nbt::state(grid, p, b);
-            let port = match b {
-                Source(id) | InputWire(id) if PORTS.contains(&id) => Some(circuit::name(id)),
-                Pad => Some(format!(
-                    "O{}",
-                    net.pads.iter().position(|&j| j == i).unwrap() + 1
-                )),
-                _ => None,
-            };
-            let fixed = match b {
-                Barrel(n) | Cake(n) | Furnace(n) | Lectern(n) => Some(n),
-                _ => None,
-            };
-            let props: serde_json::Map<_, _> = props
-                .into_iter()
-                .map(|(k, v)| (k.to_string(), json!(v)))
-                .collect();
-            cells.push(json!({"x":x-x0, "y":y-y0, "z":z-z0, "kind":kind,
-                "props":props, "port":port, "fixed":fixed}));
-        }
-        let info = json!({"size":[w,h,l], "names":names, "cells":cells, "rows":rows, "pads":net.pads,
-            "devices": layout.devices(), "mean": t.mean(), "peak":t.worst,
-            "glitches":t.glitches.trials, "trials":t.trials});
-        Ok((Self { net, rows }, info))
+        Self::from_layout(layout, names, &tables, rows)
     }
 
     fn trace(&self, req: &Value) -> Result<Vec<u8>, String> {

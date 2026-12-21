@@ -82,8 +82,13 @@ function session(module) {
   const worker = new Worker(workerURL);
   let count = 0;
   const waiting = new Map();
-  worker.onmessage = ({ data: { id, error, result } }) => {
+  worker.onmessage = ({ data: { id, error, result, progress } }) => {
     const task = waiting.get(id);
+    if (!task) return;
+    if (progress) {
+      task.onProgress?.(progress);
+      return;
+    }
     waiting.delete(id);
     if (error) task.reject(new Error(error));
     else task.resolve(result);
@@ -96,10 +101,10 @@ function session(module) {
   }
   return {
     stop,
-    send: (command) =>
+    send: (command, onProgress) =>
       new Promise((resolve, reject) => {
         const id = ++count;
-        waiting.set(id, { resolve, reject });
+        waiting.set(id, { resolve, reject, onProgress });
         worker.postMessage({ id, command, module: id === 1 ? module : null });
       }),
   };
@@ -107,7 +112,9 @@ function session(module) {
 const scene = new Scene($("scene"), (i) => {
   $("inspect").hidden = i == null;
   if (i == null) return;
-  const cell = board.cells[i];
+  const activeBoard = scene.build || board;
+  const cell = activeBoard?.cells[i];
+  if (!cell) return;
   const value = signal(cell) ? " · Power " + scene.power[i] : "";
   $("inspect").textContent = coords(cell) + " · " + describe(cell) + value;
 });
@@ -205,10 +212,11 @@ $("designer").onsubmit = (e) => {
   if (fn === "custom") s.source = $("code").value;
   openSpec(s);
 };
-function command(s, op = "build") {
+function command(s, op = "build", preview = 0) {
   const g = findGroup(s.id || s.fn);
   if (s.id) return { op, outputs: g.outputs, fixture: [...decode(g.variants[s.id])] };
-  return { op, outputs: g?.outputs, source: s.source, rank: s.rank, wire: s.wire, torches: s.torches };
+  if (s.kept) return { op, outputs: g?.outputs, source: s.source, fixture: s.kept };
+  return { op, outputs: g?.outputs, source: s.source, rank: s.rank, wire: s.wire, torches: s.torches, preview };
 }
 function label(s) {
   if (s.id) {
@@ -227,37 +235,69 @@ function label(s) {
   }
   return (
     { speed: "Speed", devices: "Devices", floor: "Floor", quiet: "Glitches" }[s.rank] +
-    (s.torches ? " · torches allowed" : "")
+    (s.torches ? " · torches allowed" : "") +
+    (s.kept ? " · best so far" : "")
   );
 }
 function inputMode(r) {
   const input = r.cells.find((c) => c.port && !c.port.startsWith("O"));
   return !input ? "No" : input.kind === "barrel" ? "Barrel" : "Wire";
 }
-function busy(value) {
+let bestProgress = null;
+function busy(value, live = false) {
   $("busy").hidden = !value;
-  $("cancel").hidden = !active;
-  $("busy").querySelector("span").textContent = "Generating and verifying…";
+  $("busy").classList.toggle("live", value && live);
+  $("cancel").hidden = !active && !live;
+  $("cancel").textContent = live ? "Stop & keep best" : "Cancel";
+  if (!live) $("busy").querySelector("span").textContent = "Generating and verifying…";
   for (const id of ["export", "share", "compare", "buildTab"]) $(id).disabled = value || !active;
 }
-$("cancel").onclick = () => pending?.stop();
-const keyOf = (s) => JSON.stringify(s);
+$("cancel").onclick = () => pending?.stop(bestProgress ? "KeepBest" : "Cancelled");
+const keyOf = (s) => JSON.stringify({ ...s, kept: !!s.kept });
 async function openSpec(s, start) {
   pause();
   pending?.stop();
-  busy(true);
+  bestProgress = null;
+  busy(true, false);
   let job;
+  let previewed = false;
+  const g = findGroup(s.id || s.fn);
+  const same = board && (g ? g === group : spec?.source === s.source);
+  const next = start ?? (same ? [from, to] : [0, 9 * 16 + 3]);
   try {
     job = pending = session(await wasm);
-    const result = await job.send(command(s));
+    const result = await job.send(command(s, "build", next[1]), (p) => {
+      if (pending !== job) return;
+      bestProgress = p;
+      scene.build = p;
+      scene.power = p.power;
+      scene.selected = null;
+      scene.layer = null;
+      if (!previewed) {
+        scene.reset();
+        previewed = true;
+      } else {
+        scene.draw();
+      }
+      $("title").textContent = g?.title || "Custom circuit";
+      $("variant").textContent = inputMode(p) + " inputs · " + label(s) + " · searching…";
+      results(p, true);
+      busy(true, true);
+      $("busy").querySelector("span").textContent =
+        "Best so far: " +
+        p.devices +
+        " devices · " +
+        p.mean.toFixed(2) +
+        " / " +
+        p.peak +
+        " ticks · still searching…";
+    });
     if (pending !== job) return;
-    const g = findGroup(s.id || s.fn);
-    const same = board && (g ? g === group : spec.source === s.source);
-    const next = start ?? (same ? [from, to] : [0, 9 * 16 + 3]);
     const trace = await job.send({ op: "trace", from: next[0], to: next[1] });
     if (pending !== job) return;
     active?.stop();
     active = job;
+    bestProgress = null;
     board = result;
     spec = s;
     group = g;
@@ -281,7 +321,7 @@ async function openSpec(s, start) {
     formMode();
     $("title").textContent = g?.title || "Custom circuit";
     $("variant").textContent = inputMode(board) + " inputs · " + label(s);
-    $("variant").title = s.id || "Generated in this session";
+    $("variant").title = s.id || (s.kept ? "Best build found before stopping" : "Generated in this session");
     $("note").textContent =
       g?.note || s.source + "\n" + board.names.map((name, i) => "O" + (i + 1) + " = " + name).join(" · ");
     list();
@@ -292,6 +332,28 @@ async function openSpec(s, start) {
     if (matchMedia("(max-width:680px)").matches) $("center").scrollIntoView();
   } catch (e) {
     if (job !== active) job?.stop();
+    const saved = e.message === "KeepBest" && job === pending ? bestProgress : null;
+    bestProgress = null;
+    if (saved) {
+      pending = null;
+      await openSpec({ ...s, kept: saved.nbt }, next);
+      notice(
+        "Stopped search — kept best build found so far (" +
+          saved.devices +
+          " devices, " +
+          saved.peak +
+          " peak ticks).",
+      );
+      return;
+    }
+    if (previewed && board) {
+      scene.build = board;
+      scene.power = frames?.at(tick);
+      scene.reset();
+      $("title").textContent = group?.title || "Custom circuit";
+      $("variant").textContent = inputMode(board) + " inputs · " + label(spec);
+      results();
+    }
     if (!active) $("busy").querySelector("span").textContent = "Unable to open the studio. " + e.message;
     if (e.message !== "Cancelled") notice(e.message);
   } finally {
@@ -352,11 +414,10 @@ function describe(c) {
   else if (c.port) text += " · " + c.port + (k === "barrel" ? " input" : " · strongly power");
   return text;
 }
-function results() {
-  const r = board;
+function results(r = board, searching = false) {
   const badge = clear("verified");
   icon(badge, "check");
-  add(badge, "span", "Verified · " + r.rows.toLocaleString() + " states");
+  add(badge, "span", (searching ? "Best so far · " : "Verified · ") + r.rows.toLocaleString() + " states");
   const m = clear("metrics");
   row(m, "Size (X × Y × Z)", r.size.join(" × "));
   row(m, "Devices", r.devices);
@@ -615,7 +676,8 @@ $("export").onclick = () => {
   }
 };
 function shareCode() {
-  const raw = JSON.stringify({ s: spec, from, to });
+  const { kept, ...shared } = spec;
+  const raw = JSON.stringify({ s: shared, from, to });
   return "HW1-" + btoa(String.fromCharCode(...new TextEncoder().encode(raw)));
 }
 function parseCode(text) {
