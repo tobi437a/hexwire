@@ -41,7 +41,7 @@ Each face must point out from a horizontal boundary. Leave space immediately out
 
 Append `ticks N` and/or `strength N` to an individual output. The deadline is in game ticks from a driven stone to a settled pad. External devices are excluded. Strength is the required peak across the composed table. Analog values must match exactly. For a 0/15 flag, a lower requested high level of 1–14 adds a repeater and a straight attenuating dust line behind that pad. Other destinations retain the original signal.
 
-Material names are `blocks`, `devices`, `comparators`, `repeaters`, `torches`, `dust`, `stone`, `glass`, `slabs`, `barrels`, `composters`, `redstone-blocks` and `markers`. Markers count the colored concrete and gold supports separately from stone. Devices count comparators, repeaters and torches.
+Material names are `blocks`, `devices`, `comparators`, `repeaters`, `torches`, `dust`, `stone`, `glass`, `slabs`, `barrels`, `composters`, `redstone-blocks`, `markers`, `targets`, `cakes`, `furnaces` and `lecterns`. A [material profile](primitives.md) lets the router use targets to turn dust. Markers count the colored concrete and gold supports separately from stone. Devices count comparators, repeaters and torches.
 
 ## What gets checked
 

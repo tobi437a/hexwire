@@ -97,7 +97,7 @@ pub fn place_flags(targets: &[Vec<u8>], limits: Constraints) -> Option<Design> {
     for z in [0, 2] {
         board.0.extend([
             (Pos(5, 0, z), Wire),
-            (Pos(6, 0, z), Repeater(West)),
+            (Pos(6, 0, z), Repeater(West, 1)),
             (Pos(7, 0, z), Wire),
         ]);
     }
@@ -114,10 +114,10 @@ pub fn place_flags(targets: &[Vec<u8>], limits: Constraints) -> Option<Design> {
         };
         let out = z + 2 * step;
         board.0.extend([
-            (Pos(5, h, z + step), Repeater(dir)),
+            (Pos(5, h, z + step), Repeater(dir, 1)),
             (Pos(5, h, out), Solid),
             (Pos(6, h, out), Wire),
-            (Pos(7, h, out), Repeater(West)),
+            (Pos(7, h, out), Repeater(West, 1)),
             (Pos(8, h, out), Pad),
         ]);
     }

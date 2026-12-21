@@ -67,12 +67,55 @@ fn state(grid: &Grid, pos: Pos, block: Block) -> State {
         Dir::North => "north",
         Dir::South => "south",
     };
+    let digit = |n: u8| ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"][n as usize];
     match block {
-        Block::Repeater(dir) => State(
+        Block::WallTorch(d) => State(
+            "redstone_wall_torch",
+            vec![("facing", facing(d.opposite())), ("lit", "true")],
+        ),
+        Block::Target => State("target", vec![("power", "0")]),
+        Block::Cake(n) => State("cake", vec![("bites", digit(7 - n / 2))]),
+        Block::Furnace(_) => State("furnace", vec![("facing", "north"), ("lit", "false")]),
+        Block::Lectern(_) => State(
+            "lectern",
+            vec![
+                ("facing", "north"),
+                ("powered", "false"),
+                ("has_book", "true"),
+            ],
+        ),
+        Block::Observer(d) => State(
+            "observer",
+            vec![("facing", facing(d)), ("powered", "false")],
+        ),
+        Block::Bulb => State(
+            "waxed_copper_bulb",
+            vec![("lit", "false"), ("powered", "false")],
+        ),
+        Block::StickyPiston(d) => State(
+            "sticky_piston",
+            vec![("facing", facing(d.opposite())), ("extended", "false")],
+        ),
+        Block::PoweredRail(d) => State(
+            "powered_rail",
+            vec![
+                (
+                    "shape",
+                    if matches!(d, Dir::East | Dir::West) {
+                        "east_west"
+                    } else {
+                        "north_south"
+                    },
+                ),
+                ("powered", "false"),
+                ("waterlogged", "false"),
+            ],
+        ),
+        Block::Repeater(dir, delay) => State(
             "repeater",
             vec![
                 ("facing", facing(dir)),
-                ("delay", "1"),
+                ("delay", digit(delay)),
                 ("locked", "false"),
                 ("powered", "false"),
             ],
@@ -159,7 +202,7 @@ pub fn encode(
         }
         comparators += usize::from(matches!(block, Block::Comparator(..)));
         repeaters += usize::from(matches!(block, Block::Repeater(..)));
-        torches += usize::from(block == Block::Torch);
+        torches += usize::from(block.torch());
         let idx = index(&mut palette, state(grid, pos, block));
         placed.push(([x - x0, y - y0, z - z0], idx as i32, block));
     }
@@ -174,9 +217,9 @@ pub fn encode(
     for (pos, state, block) in placed {
         n.xyz("pos", pos);
         n.int("state", state);
-        if let Some(name) = barrel(block) {
+        if let Some(name) = entity(block) {
             n.tag(COMPOUND, "nbt");
-            n.barrel(block, &name);
+            n.entity(block, &name);
             n.end();
         }
         n.end();
@@ -193,16 +236,58 @@ pub fn encode(
     })
 }
 
-fn barrel(block: Block) -> Option<String> {
+fn entity(block: Block) -> Option<String> {
     match block {
         Block::Source(id @ (A | B | C)) => Some(crate::circuit::name(id)),
-        Block::Barrel(level) => Some(level.to_string()),
+        Block::Barrel(level) | Block::Furnace(level) | Block::Lectern(level) => {
+            Some(level.to_string())
+        }
         _ => None,
     }
 }
 
 impl Nbt {
-    fn barrel(&mut self, block: Block, name: &str) {
+    fn entity(&mut self, block: Block, name: &str) {
+        if let Block::Lectern(n) = block {
+            self.string("id", "minecraft:lectern");
+            self.int("Page", i32::from(n) - 1);
+            self.tag(COMPOUND, "Book");
+            self.string("id", "minecraft:writable_book");
+            self.int("count", 1);
+            self.tag(COMPOUND, "components");
+            self.tag(COMPOUND, "minecraft:writable_book_content");
+            self.list("pages", STRING, 15);
+            for level in 1..=15 {
+                self.text(&format!("Hexwire {level}"));
+            }
+            self.end();
+            self.end();
+            self.end();
+            return;
+        }
+        if let Block::Furnace(level) = block {
+            self.string("id", "minecraft:furnace");
+            // Fill the output first. When both fuel and input are present,
+            // a full output prevents smelting and preserves the signal.
+            let mut items = if level == 0 {
+                0
+            } else {
+                ((i32::from(level) - 1) * 192 / 14 + 1).min(192)
+            };
+            self.list("Items", COMPOUND, ((items + 63) / 64) as usize);
+            for (slot, item) in [(2, "stone"), (1, "coal"), (0, "cobblestone")] {
+                if items <= 0 {
+                    break;
+                }
+                self.tag(1, "Slot");
+                self.0.push(slot);
+                self.string("id", &format!("minecraft:{item}"));
+                self.int("count", items.min(64));
+                self.end();
+                items -= 64;
+            }
+            return;
+        }
         self.string("id", "minecraft:barrel");
         self.string("CustomName", &format!(r#"{{"text":"{name}"}}"#));
         if let Block::Barrel(level) = block {
@@ -273,7 +358,7 @@ pub fn litematic(grid: &Grid) -> Result<Vec<u8>, String> {
             ((y * l + z) * w + x) as usize,
             index(&mut palette, state(grid, p, b)),
         ));
-        if let Some(name) = barrel(b) {
+        if let Some(name) = entity(b) {
             entities.push((x, y, z, b, name))
         }
     }
@@ -323,7 +408,7 @@ pub fn litematic(grid: &Grid) -> Result<Vec<u8>, String> {
         n.int("x", x);
         n.int("y", y);
         n.int("z", z);
-        n.barrel(b, &name);
+        n.entity(b, &name);
         n.end();
     }
     n.end();

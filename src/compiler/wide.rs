@@ -309,8 +309,10 @@ pub(super) fn build(
     mut args: impl Iterator<Item = String>,
 ) -> Result<(), String> {
     let mut export = Exports::default();
+    let mut profile = crate::profile::Profile::default();
     while let Some(flag) = args.next() {
         match flag.as_str() {
+            "--profile" => profile.parse(&mut args)?,
             "--litematic" => export.parse(&flag, &mut args)?,
             "--inputs" if args.next().as_deref() == Some("wire") => (),
             _ => {
@@ -334,7 +336,8 @@ pub(super) fn build(
     let count = usize::from(out.ty.width() / 4);
     let mut machine = Machine::default();
     let outputs = machine.lower(&program, count)?;
-    let board = machine.finish(&outputs, count);
+    let mut board = machine.finish(&outputs, count);
+    profile.materialize(&mut board)?;
     let c = Compiled::from_grid(Grid::schematic(&board)?, count)?;
     verify(&c, &program)?;
     let Pos(w, h, l) = c.grid.size;

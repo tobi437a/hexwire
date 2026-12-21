@@ -119,7 +119,7 @@ pub(super) fn add(carry: bool) -> Result<Layout, String> {
     put(5, 0, 2, Wire);
     put(6, 0, 0, buf);
     put(6, 0, 1, Barrel(15));
-    put(6, 0, 2, Repeater(West));
+    put(6, 0, 2, Repeater(West, 1));
     put(7, 0, 0, Wire);
     put(7, 0, 1, Comparator(West, Sub));
     put(7, 0, 2, Wire);

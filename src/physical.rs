@@ -64,8 +64,8 @@ impl Device {
         };
         let mut rear = read(&self.rear);
         let mode = match self.block {
-            Torch => return rear.torch(),
-            Repeater(_) => return rear.boost(),
+            Torch | WallTorch(_) => return rear.torch(),
+            Repeater(..) => return rear.boost(),
             Comparator(_, mode) => mode,
             _ => unreachable!(),
         };
@@ -140,7 +140,7 @@ struct Links {
 }
 
 fn analog(b: Block) -> bool {
-    matches!(b, Source(_) | Barrel(_)) && b != Source(FULL)
+    matches!(b, Source(_) | Barrel(_) | Furnace(_) | Lectern(_) | Cake(_)) && b != Source(FULL)
 }
 
 fn connections(grid: &Grid) -> Result<Vec<Links>, String> {
@@ -151,10 +151,10 @@ fn connections(grid: &Grid) -> Result<Vec<Links>, String> {
         if let InputWire(_) = b {
             links[i].strong.push(i);
         }
-        // A standing torch strongly powers only the block above it.
+        // A torch strongly powers only the block above it.
         let output = match b {
-            Comparator(d, _) | Repeater(d) => Some(p.step(d.opposite())),
-            Torch => Some(p.above()),
+            Comparator(d, _) | Repeater(d, _) => Some(p.step(d.opposite())),
+            Torch | WallTorch(_) => Some(p.above()),
             _ => None,
         };
         if let Some(j) = output.and_then(|q| grid.id(q)) {
@@ -193,7 +193,7 @@ fn connections(grid: &Grid) -> Result<Vec<Links>, String> {
         let mut add = |q, direction: Option<Dir>| {
             if let Some(j) = grid.id(q) {
                 let other = grid.cells[j].1;
-                if matches!(other, Source(FULL) | Torch)
+                if matches!(other, Source(FULL) | Torch | WallTorch(_))
                     || direction.is_some_and(|d| driver(other, d))
                 {
                     links[i].strong.push(j);
@@ -241,12 +241,12 @@ fn compile_device(grid: &Grid, links: &[Links], id: usize) -> Result<Device, Str
     let (p, block) = grid.cells[id];
     let mut device = Device {
         priority: match block {
-            Comparator(d, _) | Repeater(d) => {
+            Comparator(d, _) | Repeater(d, _) => {
                 let out = d.opposite();
-                let direct = matches!(grid.at(p.step(out)), Some(Comparator(f, _) | Repeater(f)) if f != out);
+                let direct = matches!(grid.at(p.step(out)), Some(Comparator(f, _) | Repeater(f, _)) if f != out);
                 match (block, direct) {
-                    (Repeater(_), true) => Priority::DirectRepeater,
-                    (Repeater(_), false) | (_, true) => Priority::High,
+                    (Repeater(..), true) => Priority::DirectRepeater,
+                    (Repeater(..), false) | (_, true) => Priority::High,
                     _ => Priority::Normal,
                 }
             }
@@ -259,9 +259,15 @@ fn compile_device(grid: &Grid, links: &[Links], id: usize) -> Result<Device, Str
         through: None,
     };
     let (d, mode) = match block {
-        Torch => {
+        Torch | WallTorch(_) => {
             // Read support power, never its analog container contents.
-            let j = grid.id(p.below()).ok_or("missing torch support")?;
+            let j = grid
+                .id(if let WallTorch(dir) = block {
+                    p.step(dir)
+                } else {
+                    p.below()
+                })
+                .ok_or("missing torch support")?;
             if grid.cells[j].1 == Source(FULL) {
                 device.rear.push(j);
             } else {
@@ -271,7 +277,7 @@ fn compile_device(grid: &Grid, links: &[Links], id: usize) -> Result<Device, Str
             return Ok(device);
         }
         Comparator(d, mode) => (d, Some(mode)),
-        Repeater(d) => (d, None),
+        Repeater(d, _) => (d, None),
         _ => unreachable!(),
     };
     let q = p.step(d);
@@ -279,7 +285,7 @@ fn compile_device(grid: &Grid, links: &[Links], id: usize) -> Result<Device, Str
         let b = grid.cells[j].1;
         if b.dust()
             || driver(b, d)
-            || matches!(b, Source(FULL) | Torch)
+            || matches!(b, Source(FULL) | Torch | WallTorch(_))
             || (mode.is_some() && analog(b))
         {
             device.rear.push(j);
@@ -332,8 +338,8 @@ fn compile_fanout(
             continue;
         }
         let origin = match block {
-            Comparator(d, _) | Repeater(d) => p.step(d.opposite()),
-            Torch => p.above(),
+            Comparator(d, _) | Repeater(d, _) => p.step(d.opposite()),
+            Torch | WallTorch(_) => p.above(),
             _ => p,
         };
         let mut updates = std::mem::take(&mut fanout[i]);
@@ -386,6 +392,9 @@ impl Compiled {
     }
 
     pub fn from_grid(grid: Grid, expected_pads: usize) -> Result<Self, String> {
+        if grid.cells.iter().any(|&(_, b)| b.sequential()) {
+            return Err("temporal primitive requires a sequence test".into());
+        }
         let links = connections(&grid)?;
         let mut pads = vec![];
         let mut devices = vec![];
@@ -394,7 +403,7 @@ impl Compiled {
         let mut queue = VecDeque::new();
         for (i, &(_, b)) in grid.cells.iter().enumerate() {
             match b {
-                Comparator(..) | Repeater(_) | Torch => {
+                Comparator(..) | Repeater(..) | Torch | WallTorch(_) => {
                     devices.push(compile_device(&grid, &links, i)?)
                 }
                 Wire | Pad => {
@@ -485,7 +494,9 @@ impl Compiled {
             .iter()
             .map(|&(p, b)| match b {
                 Source(id) | InputWire(id) => input(p, id),
-                Barrel(level) => Signal::constant(level),
+                Barrel(level) | Furnace(level) | Lectern(level) | Cake(level) => {
+                    Signal::constant(level)
+                }
                 _ => Signal::default(),
             })
             .collect()
@@ -522,7 +533,7 @@ impl Compiled {
         source: usize,
         vals: &mut [Signal<8>],
         pending: &mut [Mask],
-        next: &mut Queue,
+        wheel: &mut [Queue; 4],
     ) {
         for &u in &self.fanout[source] {
             let j = match u {
@@ -533,14 +544,15 @@ impl Compiled {
                 Update::Check(j) => j,
             };
             let d = &self.devices[j];
+            let next = &mut wheel[d.block.delay() - 1];
             let mut mask = d.eval(vals).diff_mask(&vals[d.id]);
             // Vanilla ignores another request while this diode is due
-            // this tick or already scheduled for the next step.
+            // this tick or already scheduled for a later step.
             for (bits, busy) in mask.iter_mut().zip(&mut pending[j]) {
                 *bits &= !*busy;
                 *busy |= *bits;
             }
-            if matches!(d.block, Repeater(_)) && d.priority == Priority::High {
+            if matches!(d.block, Repeater(..)) && d.priority == Priority::High {
                 let fall = std::array::from_fn(|w| mask[w] & vals[d.id].0[0][w]);
                 next.push(Priority::FallingRepeater, j, fall);
                 for (bits, falling) in mask.iter_mut().zip(fall) {
@@ -573,19 +585,22 @@ impl Compiled {
         }
         let mut pending = vec![[0; 8]; self.devices.len()];
         let mut now = Queue::default();
-        let mut next = Queue::default();
+        let mut wheel: [Queue; 4] = Default::default();
         for &(k, i) in &self.sources {
             vals[i] = inputs[k];
-            self.notify(i, &mut vals, &mut pending, &mut next);
+            self.notify(i, &mut vals, &mut pending, &mut wheel);
         }
         if !sample(&vals) {
             return false;
         }
-        for _ in 0..self.levels.len() {
-            if next.groups.iter().all(Vec::is_empty) {
-                break;
-            }
-            std::mem::swap(&mut now, &mut next);
+        // A redstone tick is two game ticks. Preserve empty frames while
+        // a delayed repeater is pending, including stretched pulses.
+        while wheel
+            .iter()
+            .any(|slot| slot.groups.iter().any(|g| !g.is_empty()))
+        {
+            std::mem::swap(&mut now, &mut wheel[0]);
+            wheel.rotate_left(1);
             for (j, mask) in now.groups.iter_mut().flat_map(|group| group.drain(..)) {
                 let d = &self.devices[j];
                 for (busy, fired) in pending[j].iter_mut().zip(mask) {
@@ -594,10 +609,10 @@ impl Compiled {
                 // Re-read at firing, even if a later change cancelled the
                 // original mismatch. Repeaters stretch short rising pulses.
                 let mut new = d.eval(&vals);
-                if matches!(d.block, Repeater(_)) {
+                if matches!(d.block, Repeater(..)) {
                     let pulse =
                         std::array::from_fn(|w| mask[w] & !vals[d.id].0[0][w] & !new.0[0][w]);
-                    next.push(Priority::FallingRepeater, j, pulse);
+                    wheel[d.block.delay() - 1].push(Priority::FallingRepeater, j, pulse);
                     for (busy, bits) in pending[j].iter_mut().zip(pulse) {
                         *busy |= bits;
                     }
@@ -606,7 +621,7 @@ impl Compiled {
                 let value = new.select(&vals[d.id], &mask);
                 if value != vals[d.id] {
                     vals[d.id] = value;
-                    self.notify(d.id, &mut vals, &mut pending, &mut next);
+                    self.notify(d.id, &mut vals, &mut pending, &mut wheel);
                 }
             }
             if !sample(&vals) {
@@ -687,7 +702,7 @@ pub fn check_slice_isolation(
         if b.dust() && tiled.arms(p) != single.arms(p_local) {
             return Err("adjacent slice reshapes dust arms".into());
         }
-        if matches!(b, Comparator(..) | Repeater(_) | Torch) {
+        if matches!(b, Comparator(..) | Repeater(..) | Torch | WallTorch(_)) {
             let s_dev = compile_device(single, &s_links, si)?;
             let t_dev = compile_device(tiled, &t_links, ti)?;
             if map_sources(&t_dev.rear, slice)? != single_sources(&s_dev.rear)

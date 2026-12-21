@@ -4,8 +4,9 @@ use super::{dag, fallback, lookup};
 use crate::{
     design::{self, Constraints, Design, RankMode},
     grid::Grid,
-    layout::Pos,
+    layout::{Block::Repeater, Pos},
     physical::rewrite,
+    profile::Profile,
     search::beam,
     settled::rank_layout,
 };
@@ -118,6 +119,56 @@ impl Frontier {
     }
 }
 
+// Score the actual materialized board, including substitutions in
+// composed stages and ROMs where no logical cells survive.
+fn materialize(d: &mut Design, targets: &[Vec<u8>], limits: Constraints) -> Result<(), String> {
+    if limits.profile == Profile::Default {
+        return Ok(());
+    }
+    let mut layout = d.layout.clone();
+    limits.profile.materialize(&mut layout)?;
+    if layout.0 != d.layout.0 {
+        let (depth, timing) = rank_layout(&layout, targets, true)?;
+        if depth == d.depth && timing == rank_layout(&d.layout, targets, true)?.1 {
+            d.layout = layout;
+            d.timing = timing;
+        }
+    }
+    Ok(())
+}
+
+// Try the four physical settings at each existing repeater. Changing
+// one delay can mask or expose a pulse elsewhere, so recheck every pad.
+fn balance(d: &mut Design, targets: &[Vec<u8>], limits: Constraints) -> Result<(), String> {
+    if limits.profile == Profile::Default || limits.tile.is_some() || d.devices > 512 {
+        return Ok(());
+    }
+    let score = |t| RankMode::GlitchFree.score(t, d.devices, [0; 3]);
+    d.timing = rank_layout(&d.layout, targets, true)?.1;
+    for i in 0..d.layout.0.len() {
+        if d.timing.glitches.trials == 0 {
+            break;
+        }
+        let Repeater(dir, mut best) = d.layout.0[i].1 else {
+            continue;
+        };
+        for delay in 1..=4 {
+            if delay == best {
+                continue;
+            }
+            d.layout.0[i].1 = Repeater(dir, delay);
+            if let Ok((_, t)) = rank_layout(&d.layout, targets, true)
+                && score(t) < score(d.timing)
+            {
+                best = delay;
+                d.timing = t;
+            }
+        }
+        d.layout.0[i].1 = Repeater(dir, best);
+    }
+    Ok(())
+}
+
 impl Options {
     pub fn build(
         &self,
@@ -137,13 +188,18 @@ impl Options {
             return Err("--pick requires --pareto".into());
         }
         if !self.optimize && !self.pareto {
-            return if self.rom {
+            let mut d = if self.rom {
                 lookup(targets, expanded)
             } else {
                 compact(limits).or_else(|err| {
                     fallback(targets, limits, expanded).map_err(|why| format!("{err}. {why}"))
                 })
-            };
+            }?;
+            materialize(&mut d, targets, limits)?;
+            if limits.rank == RankMode::GlitchFree {
+                balance(&mut d, targets, limits)?;
+            }
+            return Ok(d);
         }
         if limits.tile.is_some() {
             return Err("optimization requires an untiled design".into());
@@ -208,6 +264,7 @@ impl Options {
                 continue;
             }
             let mut d = seed.clone();
+            materialize(&mut d, targets, limits)?;
             (d.depth, d.timing) = rank_layout(&d.layout, targets, true)?;
             let start = d.devices;
             front.offer(d.clone(), start, 0, expanded)?;
@@ -226,6 +283,20 @@ impl Options {
                     Constraints { rank, ..expanded },
                     |candidate, changes| front.offer(candidate.clone(), start, changes, expanded),
                 )?;
+            }
+        }
+        if limits.profile != Profile::Default
+            && (self.pareto || limits.rank == RankMode::GlitchFree)
+        {
+            for c in front
+                .0
+                .iter()
+                .map(|c| (c.design.clone(), c.start, c.changes))
+                .collect::<Vec<_>>()
+            {
+                let (mut d, start, changes) = c;
+                balance(&mut d, targets, limits)?;
+                front.offer(d, start, changes, expanded)?;
             }
         }
         if front.0.is_empty() {
@@ -257,4 +328,46 @@ fn keep_a_glitch_tradeoff_but_remove_dominated_results() {
     let c = [6, 6, 40, 12, 2, 4, 8];
     assert!(!dominates(&a, &b) && !dominates(&b, &a));
     assert!(dominates(&a, &c) && dominates(&b, &c));
+}
+
+#[test]
+fn balance_a_merge_without_adding_a_device() {
+    use crate::{
+        circuit::{A, B},
+        layout::{Block::*, Dir::*, Layout},
+        search::table,
+    };
+    let targets = [table(|a, b| 15 * u8::from(a.max(b) > 0)).to_vec()];
+    let layout = Layout(vec![
+        (Pos(0, 0, 0), InputWire(A)),
+        (Pos(1, 0, 0), Repeater(West, 1)),
+        (Pos(2, 0, 0), Repeater(West, 1)),
+        (Pos(3, 0, 0), Repeater(West, 1)),
+        (Pos(4, 0, 0), Pad),
+        (Pos(5, 0, 0), Repeater(East, 1)),
+        (Pos(6, 0, 0), InputWire(B)),
+    ]);
+    let (depth, timing) = rank_layout(&layout, &targets, true).unwrap();
+    let mut d = Design {
+        devices: layout.devices(),
+        layout,
+        depth,
+        timing,
+        cells: vec![],
+        pads: vec![],
+    };
+    balance(
+        &mut d,
+        &targets,
+        Constraints {
+            profile: Profile::Computational,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(timing.glitches.trials > 0);
+    assert_eq!(d.timing.glitches.trials, 0);
+    assert_eq!(d.layout.0[5].1, Repeater(East, 3));
+    assert_eq!(d.timing.worst, 6);
+    assert_eq!(d.layout.devices(), 4);
 }

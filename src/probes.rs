@@ -159,7 +159,7 @@ fn fixtures() -> Vec<Probe> {
                 (Pos(0, 0, 0), Wire),
                 (Pos(1, 0, 0), Solid),
                 (Pos(1, 1, 0), Torch),
-                (Pos(2, 1, 0), Repeater(West)),
+                (Pos(2, 1, 0), Repeater(West, 1)),
                 (Pos(3, 1, 0), Pad),
             ]),
             targets: vec![table(|a, _| 15 * u8::from(a == 0)).to_vec()],
@@ -192,7 +192,7 @@ fn fixtures() -> Vec<Probe> {
                 (Pos(0, 0, 0), Solid),
                 (Pos(0, 1, 0), Pad),
                 (Pos(0, -1, 0), Wire),
-                (Pos(1, -1, 0), Repeater(West)),
+                (Pos(1, -1, 0), Repeater(West, 1)),
                 (Pos(2, -1, 0), Pad),
             ]),
             targets: vec![
@@ -266,7 +266,7 @@ fn fixtures() -> Vec<Probe> {
                 (Pos(3, 1, 3), Comparator(South, Compare)),
                 (Pos(3, 1, 2), Solid),
                 (Pos(3, 1, 1), Wire),
-                (Pos(2, 1, 3), Repeater(South)),
+                (Pos(2, 1, 3), Repeater(South, 1)),
                 (Pos(2, 1, 2), Pad),
                 (Pos(2, 1, 1), Comparator(South, Sub)),
                 (Pos(2, 1, 0), Pad),
@@ -340,6 +340,48 @@ fn routed() -> Result<Vec<Probe>, String> {
             targets,
         });
     }
+    // Retain original world coordinates for the scheduler regressions.
+    probes.push(Probe {
+        name: "delay_turn",
+        board: Layout(vec![
+            (Pos(0, 0, 0), InputWire(A)),
+            (Pos(1, 0, 0), Repeater(West, 4)),
+            (Pos(2, 0, 0), Wire),
+            (Pos(2, 0, 1), Target),
+            (Pos(2, 0, 2), Comparator(North, Compare)),
+            (Pos(2, 0, 3), Repeater(North, 3)),
+            (Pos(2, 0, 4), Pad),
+        ]),
+        targets: vec![table(|a, _| 15 * u8::from(a > 0)).to_vec()],
+    });
+    use crate::profile::Profile;
+    for (name, profile, required) in [
+        ("survival_range", Profile::Survival, Cake(8)),
+        ("creative_range", Profile::Creative, Lectern(8)),
+    ] {
+        let limits = Constraints {
+            budget: 5,
+            inputs: InputMode::Wire,
+            torches: true,
+            height: Some(4),
+            profile,
+            ..Default::default()
+        };
+        let targets = vec![table(|a, _| 15 * u8::from((3..=8).contains(&a))).to_vec()];
+        let board = crate::synthesis::optimize::Options::default()
+            .build(&targets, limits, limits)?
+            .layout;
+        if !board.0.iter().any(|&(_, b)| b == required)
+            || !board.0.iter().any(|&(_, b)| matches!(b, WallTorch(_)))
+        {
+            return Err(format!("missing profile materials on {name}"));
+        }
+        probes.push(Probe {
+            name,
+            board,
+            targets,
+        });
+    }
     Ok(probes)
 }
 
@@ -361,8 +403,8 @@ impl Probe {
                     Pad => "p",
                     Wire => "w",
                     Comparator(..) => "c",
-                    Repeater(_) => "r",
-                    Torch => "t",
+                    Repeater(..) => "r",
+                    Torch | WallTorch(_) => "t",
                     TopSlab => "s",
                     _ => return None,
                 };
@@ -523,11 +565,20 @@ mod tests {
     fn verify_stacks_in_all_horizontal_orientations() {
         for mut probe in fixtures().into_iter().chain(routed().unwrap()) {
             let original = probe.board.0.clone();
+            let [w, h, l] = nbt::structure(&probe.board).unwrap().size;
+            if matches!(
+                probe.name,
+                "delay_turn" | "survival_range" | "creative_range"
+            ) {
+                assert_eq!(h, 2);
+            } else {
+                assert!(h >= 3);
+            }
             // The wire subtractor has two pads on the same layer. Track
             // their identities when a transform reverses row-major order.
             let mut first = probe.board.pads()[0];
             for _ in 0..2 {
-                for _ in 0..4 {
+                for turn in 0..4 {
                     let swapped = probe.board.pads()[0] != first;
                     if swapped {
                         probe.targets.swap(0, 1);
@@ -537,7 +588,7 @@ mod tests {
                         probe.targets.swap(0, 1);
                     }
                     let nbt = nbt::structure(&probe.board).unwrap();
-                    assert!(nbt.size[1] >= 3);
+                    assert_eq!(nbt.size, if turn % 2 == 0 { [w, h, l] } else { [l, h, w] });
                     probe.board.rotate();
                     first = first.rotate();
                 }

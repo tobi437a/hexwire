@@ -47,9 +47,9 @@ fn decode(board: &mut Layout, side: i32, y: i32, data: &[u8]) {
             put(1, z + 1, Comparator(South, Compare));
             put(1, z + 2, Barrel((14 - i) as u8));
         }
-        put(2, z, Repeater(out));
+        put(2, z, Repeater(out, 1));
         put(3, z, Solid);
-        put(3, z + 1, Repeater(North));
+        put(3, z + 1, Repeater(North, 1));
         put(3, z + 2, Solid);
         // The right-hand A tap at (4,47) would energize the last
         // dust tap when B=0. Use a directional reader there instead.
@@ -57,7 +57,7 @@ fn decode(board: &mut Layout, side: i32, y: i32, data: &[u8]) {
             4,
             z + 2,
             if i == 14 && side > 0 {
-                Repeater(out)
+                Repeater(out, 1)
             } else {
                 Wire
             },
@@ -74,7 +74,7 @@ fn decode(board: &mut Layout, side: i32, y: i32, data: &[u8]) {
         }
     }
     // The last threshold is already the inhibit signal for B = 0.
-    put(5, 46, Repeater(out));
+    put(5, 46, Repeater(out, 1));
     put(6, 46, Comparator(South, Sub));
     put(6, 47, Barrel(data[0]));
 }
@@ -119,13 +119,13 @@ fn bank(board: &mut Layout, side: i32, row: u8, data: &[u8]) {
     top(17, 45, Wire);
     top(16, 46, Barrel(row));
     top(16, 45, Comparator(South, Sub));
-    top(16, 44, Repeater(South));
-    top(19, 43, Repeater(South));
+    top(16, 44, Repeater(South, 1));
+    top(19, 43, Repeater(South, 1));
     for x in 16..=19 {
         top(x, 42, Wire);
     }
     top(16, 43, Wire);
-    top(15, 43, Repeater(out.opposite()));
+    top(15, 43, Repeater(out.opposite(), 1));
     top(14, 45, Wire);
     top(14, 44, Comparator(South, Compare));
     top(14, 43, Comparator(South, Sub));

@@ -2,7 +2,7 @@
 use super::*;
 
 /// Route a binary 0/15 signal from `start_f` (already `Wire` on `base`) to a
-/// final `Repeater(rep_dir)` at `rep` pointing into `target_pos` (`Pad` or `Wire`),
+/// final `Repeater(rep_dir, 1)` at `rep` pointing into `target_pos` (`Pad` or `Wire`),
 /// ensuring zero modulo-pitch overlap and zero cross-slice interference.
 #[allow(clippy::too_many_arguments)]
 fn route_tiled_leg(
@@ -78,7 +78,7 @@ fn route_tiled_leg(
 
     let rear = rep.step(rep_dir);
     if rear == start_f || (is_3d && rear == start_f.below()) {
-        return Some(vec![(rep, Repeater(rep_dir))]);
+        return Some(vec![(rep, Repeater(rep_dir, 1))]);
     }
 
     let (z_lo, z_hi) = z_band.unwrap_or((bz - 4, south_z + 4));
@@ -126,11 +126,11 @@ fn route_tiled_leg(
                                 | Conductor
                                 | InputWire(_)
                                 | Comparator(..)
-                                | Repeater(_)
+                                | Repeater(..)
                         )
                 }) || grid.at(q.above()).is_some_and(Block::dust)
                     || grid.at(q.below()).is_some_and(Block::dust)
-                    || matches!(grid.at(sup_q), Some(Comparator(f, _) | Repeater(f)) if f == d.opposite())
+                    || matches!(grid.at(sup_q), Some(Comparator(f, _) | Repeater(f, _)) if f == d.opposite())
             }) {
                 return false;
             }
@@ -216,7 +216,7 @@ fn route_tiled_leg(
             }
             if self_ok && let Some(wire_blocks) = materialize_binary_run(&grid, &path) {
                 let mut added = wire_blocks;
-                added.push((rep, Repeater(rep_dir)));
+                added.push((rep, Repeater(rep_dir, 1)));
                 return Some(added);
             }
         }
@@ -286,7 +286,7 @@ fn route_carry_climb(
     if DIRS.iter().any(|&d| {
         let q = target_cout.step(d);
         grid.at(q).is_some_and(|b| {
-            b.dust() || matches!(b, Comparator(..) | Repeater(_) | Source(_) | InputWire(_))
+            b.dust() || matches!(b, Comparator(..) | Repeater(..) | Source(_) | InputWire(_))
         }) || grid.at(q.above()).is_some_and(Block::dust)
             || grid.at(q.below()).is_some_and(Block::dust)
     }) {
@@ -326,7 +326,7 @@ fn route_carry_climb(
 }
 
 /// Route `f1_pos` and `f2_pos` independently up/across to an OR junction `merge_pos`
-/// feeding the final carry-out `Repeater(rep_dir)` into `target_cout = cin_pos + delta`.
+/// feeding the final carry-out `Repeater(rep_dir, 1)` into `target_cout = cin_pos + delta`.
 /// Useful when the slice body is too tight for an internal `F1 -> F2` bridge.
 #[allow(clippy::too_many_arguments)]
 fn route_carry_dual(
@@ -364,7 +364,7 @@ fn route_carry_dual(
     if DIRS.iter().any(|&d| {
         let q = target_cout.step(d);
         grid.at(q).is_some_and(|b| {
-            b.dust() || matches!(b, Comparator(..) | Repeater(_) | Source(_) | InputWire(_))
+            b.dust() || matches!(b, Comparator(..) | Repeater(..) | Source(_) | InputWire(_))
         }) || grid.at(q.above()).is_some_and(Block::dust)
             || grid.at(q.below()).is_some_and(Block::dust)
     }) {
@@ -421,11 +421,11 @@ fn route_carry_dual(
                                 | Conductor
                                 | InputWire(_)
                                 | Comparator(..)
-                                | Repeater(_)
+                                | Repeater(..)
                         )
                 }) && !grid.at(q.above()).is_some_and(Block::dust)
                     && !grid.at(q.below()).is_some_and(Block::dust)
-                    && !matches!(grid.at(sup_q), Some(Comparator(f, _) | Repeater(f)) if f == d.opposite())
+                    && !matches!(grid.at(sup_q), Some(Comparator(f, _) | Repeater(f, _)) if f == d.opposite())
             });
             let no_rep_lock = rep_dir
                 .sides()
@@ -448,7 +448,7 @@ fn route_carry_dual(
         }
         let mut with_head = base.clone();
         with_head.0.push((target_cout, Pad));
-        with_head.0.push((rep, Repeater(rep_dir)));
+        with_head.0.push((rep, Repeater(rep_dir, 1)));
         with_head.0.push((merge, Wire));
         // Try pairs of distinct entry directions into `merge` (one for F2, one for F1),
         // in both routing orders so the first leg doesn't starve the second.

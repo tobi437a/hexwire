@@ -27,7 +27,7 @@ use std::{
 
 type Board = HashMap<Pos, Block>;
 type Signals = HashMap<String, Vec<u8>>;
-const MATERIALS: [&str; 13] = [
+const MATERIALS: [&str; 17] = [
     "blocks",
     "devices",
     "comparators",
@@ -41,6 +41,10 @@ const MATERIALS: [&str; 13] = [
     "composters",
     "redstone-blocks",
     "markers",
+    "targets",
+    "cakes",
+    "furnaces",
+    "lecterns",
 ];
 
 impl site::Port {
@@ -170,8 +174,15 @@ impl Build {
             counts[0] += 1;
             counts[match b {
                 Comparator(..) => 2,
-                Repeater(_) => 3,
-                Torch => 4,
+                Repeater(..) => 3,
+                Torch | WallTorch(_) => 4,
+                Target => 13,
+                Cake(_) => 14,
+                Furnace(_) => 15,
+                Lectern(_) => 16,
+                Observer(_) | Bulb | StickyPiston(_) | PoweredRail(_) => {
+                    return Err("temporal module".into());
+                }
                 Wire | Pad => 5,
                 Solid | Conductor | InputWire(_) => 6,
                 Glass => 7,
@@ -278,17 +289,21 @@ fn verify<const W: usize>(
 pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let file = args.next().ok_or(crate::help::ROUTE_HELP)?;
     let mut export = Exports::default();
+    let mut profile = crate::profile::Profile::default();
     while let Some(flag) = args.next() {
         match flag.as_str() {
+            "--profile" => profile.parse(&mut args)?,
             "--nbt" | "--svg" => export.parse(&flag, &mut args)?,
             _ => return Err(format!("unknown route option '{flag}'")),
         }
     }
     let text = fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?;
-    let site = Site::parse(&text, Path::new(&file).parent().unwrap_or(Path::new(".")))?;
+    let mut site = Site::parse(&text, Path::new(&file).parent().unwrap_or(Path::new(".")))?;
+    site.profile = profile;
     let signals = site.signals()?;
     let build = place::search(&site, &signals)?;
     let size @ Pos(x, y, z) = site.shift(site.size, site.copies - 1);
+    profile.check(&build.layout)?;
     let grid = Grid::new(&build.layout)?;
     println!(
         "{x} x {y} x {z}, {} slice(s), depth {}.",

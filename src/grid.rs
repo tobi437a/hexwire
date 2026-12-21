@@ -14,7 +14,7 @@ impl Block {
     pub fn conductive(self) -> bool {
         matches!(
             self,
-            Solid | Conductor | InputWire(_) | Source(A | B | C) | Barrel(_)
+            Solid | Conductor | Target | Furnace(_) | InputWire(_) | Source(A | B | C) | Barrel(_)
         )
     }
 
@@ -23,7 +23,10 @@ impl Block {
     }
 
     pub fn needs_floor(self) -> bool {
-        !matches!(self, Solid | Conductor | Glass | TopSlab | Source(FULL))
+        !matches!(
+            self,
+            Solid | Conductor | Glass | TopSlab | Source(FULL) | WallTorch(_)
+        )
     }
 
     pub fn can_rest_on(self, floor: Block) -> bool {
@@ -100,11 +103,14 @@ impl Grid {
         };
         // Claim explicit blocks first so placement order cannot hide a collision.
         for &(p, b) in &board.0 {
-            if matches!(b, Barrel(16..))
+            if matches!(
+                b,
+                Barrel(16..) | Furnace(16..) | Lectern(0 | 16..) | Repeater(_, 0 | 5..)
+            ) || matches!(b, Cake(n) if !(2..=14).contains(&n) || n % 2 != 0)
                 || matches!(b, Source(id) if !matches!(id, A | B | C | FULL | ONE))
                 || matches!(b, InputWire(id) if !matches!(id, A | B | C | D))
             {
-                return Err("unsupported source".into());
+                return Err(format!("invalid source or setting {b:?}"));
             }
             grid.insert(p, b)?;
         }
@@ -116,8 +122,18 @@ impl Grid {
                 None => grid.insert(p.below(), Solid)?,
                 Some(s) if b.can_rest_on(s) => (),
                 // Fixed containers can hang above a dust line without a floor.
-                Some(Wire) if matches!(b, Source(ONE) | Barrel(_)) => (),
+                Some(Wire) if matches!(b, Source(ONE) | Barrel(_) | Furnace(_)) => (),
                 Some(_) => return Err(format!("invalid support or marker below {p:?}")),
+            }
+        }
+        for &(p, b) in &board.0 {
+            if let WallTorch(d) = b
+                && !matches!(
+                    grid.at(p.step(d)),
+                    Some(Solid | Conductor | Target | InputWire(_))
+                )
+            {
+                return Err(format!("invalid wall torch support at {p:?}"));
             }
         }
         Ok(grid)
@@ -169,10 +185,10 @@ impl Grid {
                 } else {
                     Arm::Up
                 }
-            } else if matches!(b, Some(Wire | Pad | Torch | Source(FULL) | Comparator(..)))
+            } else if matches!(b, Some(Wire | Pad | Torch | WallTorch(_) | Target | Source(FULL) | Comparator(..)))
                 // Repeaters only connect along their axis. Comparator sides
                 // also turn dust, which can remove weak power straight ahead.
-                || matches!(b, Some(Repeater(f)) if f == d || f == d.opposite())
+                || matches!(b, Some(Repeater(f, _)) if f == d || f == d.opposite())
                 || (!self.solid(q) && self.at(q.below()).is_some_and(Block::dust))
             {
                 Arm::Side

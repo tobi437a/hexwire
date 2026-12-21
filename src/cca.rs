@@ -128,9 +128,9 @@ fn digit(y: i32, board: &mut Layout, slice: &Slice) {
     let mut put = |x, h, z, b: Block| board.0.push((Pos(x, y + h, z), b));
     let buf = Comparator(West, Compare);
     let sub = Comparator(West, Sub);
-    put(6, 0, 2, Repeater(West));
+    put(6, 0, 2, Repeater(West, 1));
     put(6, -1, 0, Wire);
-    put(7, -1, 0, Repeater(West));
+    put(7, -1, 0, Repeater(West, 1));
 
     // Transport each magnitude losslessly, one comparator per three cells.
     put(5, 0, 4, Wire);
@@ -178,7 +178,7 @@ fn digit(y: i32, board: &mut Layout, slice: &Slice) {
 
     // Carry leaving this digit
     put(8, 0, 2, sub);
-    put(9, 0, 2, Repeater(West));
+    put(9, 0, 2, Repeater(West, 1));
     put(10, 0, 2, Solid);
     put(10, 0, 1, Wire);
     put(12, 1, 0, Solid);
@@ -186,9 +186,9 @@ fn digit(y: i32, board: &mut Layout, slice: &Slice) {
         put(11, 1, z, Wire);
     }
     put(12, 1, -2, Wire);
-    put(13, 1, -2, Repeater(West));
+    put(13, 1, -2, Repeater(West, 1));
     put(14, 1, -2, Solid);
-    put(14, 1, -1, Repeater(North));
+    put(14, 1, -1, Repeater(North, 1));
 }
 
 fn assemble(n: i32, slice: &Slice) -> Layout {
@@ -206,14 +206,14 @@ fn assemble(n: i32, slice: &Slice) -> Layout {
         }
     }
     board.0.push((Pos(0, -2, 4), InputWire(C)));
-    board.0.push((Pos(1, -2, 4), Repeater(West)));
+    board.0.push((Pos(1, -2, 4), Repeater(West, 1)));
     for x in 2..=5 {
         board.0.push((Pos(x, -2, 4), Wire));
     }
     for z in 2..=3 {
         board.0.push((Pos(5, -2, z), Wire));
     }
-    board.0.push((Pos(6, -2, 2), Repeater(West)));
+    board.0.push((Pos(6, -2, 2), Repeater(West, 1)));
     let top = PITCH * (n - 1) + 1;
     board.0.push((Pos(15, top, -2), Pad));
     board
@@ -274,6 +274,7 @@ fn verify(c: &Compiled, n: usize) -> Result<usize, String> {
 pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let mut n = None;
     let mut export = crate::Exports::default();
+    let mut profile = crate::profile::Profile::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--slices" if n.is_none() => {
@@ -284,12 +285,14 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> {
                         .ok_or("cca requires --slices 1..4 (one passive span)")?,
                 )
             }
+            "--profile" => profile.parse(&mut args)?,
             "--svg" | "--nbt" => export.parse(&arg, &mut args)?,
             _ => return Err(format!("unknown or repeated cca option '{arg}'")),
         }
     }
     let n = n.unwrap_or(MAX_DIGITS);
-    let board = assemble(n as i32, &Slice::synthesize()?);
+    let mut board = assemble(n as i32, &Slice::synthesize()?);
+    profile.materialize(&mut board)?;
     let compiled = Compiled::build(&board, n + 1)?;
     let rows = verify(&compiled, n)?;
     let devices = board.devices();

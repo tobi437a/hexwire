@@ -89,8 +89,17 @@ impl Dir {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Block {
     Comparator(Dir, Mode),
-    Repeater(Dir),
+    Repeater(Dir, u8),
     Torch,
+    WallTorch(Dir), // direction toward the support
+    Target,
+    Furnace(u8),
+    Lectern(u8),
+    Cake(u8),
+    Observer(Dir), // direction toward the observed block
+    Bulb,
+    StickyPiston(Dir), // direction toward the power input
+    PoweredRail(Dir),
     Source(Id),
     InputWire(Id),
     Barrel(u8),
@@ -105,11 +114,43 @@ pub enum Block {
 #[derive(Default, Debug, Clone)]
 pub struct Layout(pub Vec<(Pos, Block)>);
 
+impl Block {
+    fn direction(&mut self) -> Option<&mut Dir> {
+        match self {
+            Self::Comparator(d, _)
+            | Self::Repeater(d, _)
+            | Self::WallTorch(d)
+            | Self::Observer(d)
+            | Self::StickyPiston(d)
+            | Self::PoweredRail(d) => Some(d),
+            _ => None,
+        }
+    }
+
+    pub fn torch(self) -> bool {
+        matches!(self, Self::Torch | Self::WallTorch(_))
+    }
+
+    pub fn sequential(self) -> bool {
+        matches!(
+            self,
+            Self::Observer(_) | Self::Bulb | Self::StickyPiston(_) | Self::PoweredRail(_)
+        )
+    }
+
+    pub fn delay(self) -> usize {
+        match self {
+            Self::Repeater(_, n) => n.into(),
+            _ => 1,
+        }
+    }
+}
+
 impl Layout {
     pub fn rotate(&mut self) {
         for (p, b) in &mut self.0 {
             *p = p.rotate();
-            if let Block::Comparator(d, _) | Block::Repeater(d) = b {
+            if let Some(d) = b.direction() {
                 *d = d.rotate();
             }
         }
@@ -118,7 +159,7 @@ impl Layout {
     pub fn flip_z(&mut self) {
         for (p, b) in &mut self.0 {
             *p = p.flip_z();
-            if let Block::Comparator(d, _) | Block::Repeater(d) = b {
+            if let Some(d) = b.direction() {
                 *d = d.flip_z();
             }
         }
@@ -127,7 +168,16 @@ impl Layout {
     pub fn devices(&self) -> usize {
         self.0
             .iter()
-            .filter(|(_, b)| matches!(b, Block::Comparator(..) | Block::Repeater(_) | Block::Torch))
+            .filter(|(_, b)| {
+                matches!(
+                    b,
+                    Block::Comparator(..)
+                        | Block::Repeater(..)
+                        | Block::Observer(_)
+                        | Block::Bulb
+                        | Block::StickyPiston(_)
+                ) || b.torch()
+            })
             .count()
     }
 

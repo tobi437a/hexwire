@@ -1,6 +1,6 @@
 //! Independent verification and discrete-tick timing of placed physical layouts.
 //! Evaluates all 256, 512 or 1024 input states in bit-parallel and
-//! simulates batches of 512 transitions at 2 game ticks per timed device.
+//! simulates batches of 512 transitions in two-game-tick steps.
 use crate::{
     circuit::{INPUTS, Mode},
     design::{Cell, Output},
@@ -73,7 +73,7 @@ impl Timing {
 }
 
 pub fn driver(b: Block, d: Dir) -> bool {
-    matches!(b, Comparator(f, _) | Repeater(f) if f == d)
+    matches!(b, Comparator(f, _) | Repeater(f, _) if f == d)
 }
 
 struct JavaRng(u64);
@@ -381,7 +381,7 @@ impl Compiled {
             return Err("timing bound exceeded".into());
         }
         if wrong.last() != Some(&[0; 8]) {
-            return Err("physical layout did not settle within the depth bound".into());
+            return Err("physical layout did not settle after the last scheduled update".into());
         }
         Ok(summarize_wrong(&wrong, glitches))
     }
@@ -538,7 +538,7 @@ mod tests {
             (Pos(1, 0, 1), Wire),
             (Pos(1, 0, 2), Wire),
             (Pos(0, 0, 2), Wire),
-            (Pos(0, 0, 1), Repeater(South)),
+            (Pos(0, 0, 1), Repeater(South, 1)),
         ]);
         assert_eq!(
             check(&board, &[[15; 256]]),

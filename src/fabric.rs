@@ -34,7 +34,7 @@ impl Node {
                 Comparator(d, Mode::Compare)
             }
             Self::Device(Cell::Torch(_)) => Torch,
-            Self::Device(Cell::Boost(_)) => Repeater(d),
+            Self::Device(Cell::Boost(_)) => Repeater(d, 1),
             Self::Device(Cell::Logic(g) | Cell::Dual(g, _)) => Comparator(d, g.mode),
             Self::Device(Cell::Merge(..) | Cell::Loss(..)) => {
                 unreachable!("merges become passive wire/pad nodes")
@@ -73,6 +73,7 @@ struct Edge {
 
 #[derive(Default)]
 struct Graph {
+    wall: bool,
     root: usize,
     nodes: Vec<Node>,
     edges: Vec<Edge>,
@@ -82,6 +83,19 @@ struct Graph {
 }
 
 impl Graph {
+    fn wall_torch(&self, i: usize) -> bool {
+        self.wall
+            && matches!(self.nodes[i],Node::Device(Cell::Torch(r)) if r != crate::circuit::ZERO)
+    }
+
+    fn oriented(&self, i: usize, d: Dir) -> Block {
+        if self.wall_torch(i) {
+            WallTorch(d)
+        } else {
+            self.nodes[i].block(d)
+        }
+    }
+
     fn add(&mut self, b: Block) -> usize {
         self.nodes.push(Node::Passive(b));
         self.nodes.len() - 1
@@ -377,12 +391,12 @@ fn non_direct_diodes(layout: &Layout) -> u32 {
         .iter()
         .filter(|&&(p, b)| {
             let dir = match b {
-                Comparator(d, _) | Repeater(d) => d,
+                Comparator(d, _) | Repeater(d, _) => d,
                 _ => return false,
             };
             !matches!(
                 layout.at(p.step(dir.opposite())),
-                Some(Comparator(..) | Repeater(_))
+                Some(Comparator(..) | Repeater(..))
             )
         })
         .count() as u32
@@ -409,6 +423,7 @@ pub struct Placer<'a> {
     remaining: usize,
     best_score: Score,
     pub spatial: Option<spatial::Search>,
+    walls: bool,
 }
 
 impl<'a> Placer<'a> {
@@ -421,6 +436,7 @@ impl<'a> Placer<'a> {
             limits.rank,
         );
         placer.tile = limits.tile;
+        placer.walls = limits.profile != crate::profile::Profile::Default;
         placer.same_edge_inputs = limits.same_edge_inputs;
         placer.same_edge_outputs = limits.same_edge_outputs;
         placer.input_pitch = limits.input_pitch;
@@ -460,6 +476,7 @@ impl<'a> Placer<'a> {
             rank,
             fuel_per_offer: if three_in { 600_000 } else { usize::MAX },
             spatial: None,
+            walls: false,
             // Without logical timing cutoffs, bound the planar pass just
             // like the spatial router and spread it over multiple graphs.
             remaining: if rank == RankMode::GlitchFree {
@@ -661,7 +678,7 @@ impl Routing<'_> {
         }
         // Never allow a device to output into a strongly powered perimeter input block
         // or into a dedicated Wire driven by one.
-        if let Comparator(d, _) | Repeater(d) = b {
+        if let Comparator(d, _) | Repeater(d, _) = b {
             let out = p.step(d.opposite());
             if matches!(self.at(out), Some(InputWire(_)))
                 || (self.at(out).is_some_and(Block::dust)

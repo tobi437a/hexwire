@@ -90,6 +90,8 @@ equal                      nbt+svg  design eq --inputs wire --3d --torches
 unequal                    nbt      design ne --inputs wire --3d --torches
 within_two                 nbt+svg  design within:2 --inputs wire --3d --torches
 within_two                 nbt      compile examples/programs/near.hw --inputs wire --3d --torches
+standing_range             nbt+svg  design range:3:8 --inputs wire --3d --torches
+survival_range             nbt+svg  design range:3:8 --inputs wire --3d --profile survival
 in_range                   nbt      design range:3:9 --inputs wire --3d --torches
 abs_equal                  nbt      design abs eq --inputs wire --3d --torches
 rom_remap                  nbt      design --table examples/tables/remap.hex --inputs wire

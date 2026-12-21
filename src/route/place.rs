@@ -43,9 +43,10 @@ impl Shape {
     }
 }
 
-fn shapes(module: &Module) -> Result<Vec<Shape>, String> {
+fn shapes(module: &Module, profile: crate::profile::Profile) -> Result<Vec<Shape>, String> {
     let targets = std::slice::from_ref(&module.table);
     let compact = Constraints {
+        profile,
         inputs: InputMode::Wire,
         flow: true,
         ..Default::default()
@@ -62,7 +63,7 @@ fn shapes(module: &Module) -> Result<Vec<Shape>, String> {
                 targets,
                 Constraints {
                     height: Some(design::DEFAULT_HEIGHT),
-                    torches: true,
+                    torches: profile != crate::profile::Profile::Torchless,
                     ..compact
                 },
             )
@@ -75,6 +76,7 @@ fn shapes(module: &Module) -> Result<Vec<Shape>, String> {
             )
         })?
         .layout;
+    profile.materialize(&mut layout)?;
     let mut shapes = vec![];
     for _ in 0..2 {
         let mut face = Dir::East;
@@ -275,7 +277,7 @@ pub fn search(site: &Site, expected: &Signals) -> Result<Build, String> {
                 reserve(p, Wire)?;
             }
             p = p.step(rear);
-            reserve(p, Repeater(rear))?;
+            reserve(p, Repeater(rear, 1))?;
             p = p.step(rear);
             if start.nets.get(&o.net) != Some(&p) {
                 reserve(p, Conductor)?
@@ -285,7 +287,7 @@ pub fn search(site: &Site, expected: &Signals) -> Result<Build, String> {
     }
     let mut placements = vec![start];
     for (index, m) in site.modules.iter().enumerate() {
-        let forms = shapes(m)?;
+        let forms = shapes(m, site.profile)?;
         let mut next = vec![];
         let last = index + 1 == site.modules.len();
         let width = if last { 256 } else { 12 };

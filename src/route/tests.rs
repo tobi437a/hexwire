@@ -117,3 +117,23 @@ fn single_output_programs_are_module_targets() {
         crate::specs::builtin("within:2").unwrap()
     );
 }
+
+#[test]
+fn profile_routes_a_one_comparator_bend_and_honors_target_limits() {
+    let mut site = parse(
+        "area 4 2 3
+input A 0 1 0 north
+output A 3 1 2 east
+forbid 1 0 0 3 1 1",
+    )
+    .unwrap();
+    site.profile = crate::profile::Profile::Computational;
+    let signals = site.signals().unwrap();
+    let turn = place::search(&site, &signals).unwrap();
+    assert_eq!(turn.counts[13], 1);
+    assert_eq!(turn.peaks, [2]);
+    assert_eq!(turn.layout.devices(), 1);
+    site.limits.insert("targets".into(), 0);
+    let stone = place::search(&site, &signals).unwrap();
+    assert_eq!(stone.counts[13], 0);
+}

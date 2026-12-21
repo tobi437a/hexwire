@@ -224,7 +224,7 @@ pub fn detect_carry_port(
     let mut rep = None;
     for d in DIRS {
         let q = cout.step(d);
-        if let Some(Repeater(f)) = single.at(q)
+        if let Some(Repeater(f, _)) = single.at(q)
             && f == d
         {
             if rep.is_some() {
@@ -240,7 +240,11 @@ pub fn detect_carry_port(
             continue;
         }
         if single.at(q).is_some_and(|b| {
-            b.dust() || matches!(b, Comparator(..) | Repeater(_) | Torch | Source(_))
+            b.dust()
+                || matches!(
+                    b,
+                    Comparator(..) | Repeater(..) | Torch | WallTorch(_) | Source(_)
+                )
         }) {
             return Err("Cout pad has extra neighbor coupling".into());
         }

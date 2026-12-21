@@ -32,7 +32,27 @@ impl Symbol {
         let (label, color, facing, description) = match b {
             Comparator(d, Mode::Compare) => ("C", "#b4e6df", Some(d), "Compare"),
             Comparator(d, Mode::Sub) => ("S", "#a9cbf8", Some(d), "Subtract"),
-            Repeater(d) => ("R", "#d9c6fd", Some(d), "Repeater, min delay"),
+            Repeater(d, 1) => ("R", "#d9c6fd", Some(d), "Repeater, min delay"),
+            Repeater(d, n) => {
+                return Self {
+                    label: format!("R{n}"),
+                    color: "#d9c6fd",
+                    facing: Some(d),
+                    description: format!("Repeater, {} game ticks", 2 * n),
+                };
+            }
+            WallTorch(d) => ("WT", "#ff947c", Some(d), "Wall torch, points out"),
+            Target => ("TG", "#f1b5b5", None, "Target"),
+            Observer(d) => ("Ob", "#bdd2e2", Some(d), "Observer, arrow toward output"),
+            Bulb => ("Cu", "#e5a56a", None, "Waxed copper bulb"),
+            StickyPiston(d) => ("P", "#b6dea5", Some(d), "Sticky piston"),
+            PoweredRail(d) => (
+                if matches!(d, West | East) { "=" } else { "||" },
+                "#efd88c",
+                None,
+                "Powered rail",
+            ),
+            Source(crate::circuit::FULL) => ("RB", "#eb655d", None, "Redstone block"),
             Source(A) => ("A", "#72b7ff", None, "Barrel on blue"),
             Source(B) => ("B", "#ffae6c", None, "Barrel on orange"),
             Source(C) => ("Ci", "#9ce08b", None, "Barrel on lime"),
@@ -42,12 +62,18 @@ impl Symbol {
             InputWire(C) => ("Ci", "#9ce08b", None, "Input stone on lime"),
             Source(ONE) => ("1", "#ebd0ad", None, "Composter, level 1"),
             Barrel(15) => ("15", "#ebd0ad", None, "Full barrel"),
-            Barrel(n) => {
+            Barrel(n) | Cake(n) | Furnace(n) | Lectern(n) => {
+                let (letter, kind) = match b {
+                    Cake(_) => ("K", "Cake"),
+                    Furnace(_) => ("F", "Furnace"),
+                    Lectern(_) => ("L", "Lectern"),
+                    _ => ("B", "Barrel"),
+                };
                 return Self {
-                    label: format!("B{n}"),
+                    label: format!("{letter}{n}"),
                     color: "#ebd0ad",
                     facing: None,
-                    description: format!("Barrel, strength {n}"),
+                    description: format!("{kind}, strength {n}"),
                 };
             }
             Solid | Conductor => ("##", "#c5ceda", None, "Smooth stone"),
@@ -238,13 +264,18 @@ fn render(
         "North is up. Arrows point out. Use smooth stone under unmarked parts."
     };
     let devices = device_count(count);
+    let timing = if depth == 0 {
+        "sequence".into()
+    } else {
+        format!("depth {depth}")
+    };
     let mut svg = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
 <title>{title}</title>
 <rect width="100%" height="100%" fill="#f7fafc"/>
 <g font-family="Arial, sans-serif" fill="#163045" font-size="16">
 <text x="32" y="45" font-weight="bold" font-size="24">Hexwire</text>
-<text x="{}" y="44" text-anchor="end">{dimensions} blocks    ·    {devices}    ·    depth {depth}</text>
+<text x="{}" y="44" text-anchor="end">{dimensions} blocks    ·    {devices}    ·    {timing}</text>
 <path d="M32 64 H{}" stroke="#cedae4"/>
 <g transform="translate({} {})">
 {board}</g>

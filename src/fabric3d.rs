@@ -94,12 +94,20 @@ impl Search {
         {
             return;
         }
-        for forks in [false, true] {
+        let walls = placer.walls
+            && cells
+                .iter()
+                .any(|c| matches!(c,Cell::Torch(r) if *r != crate::circuit::ZERO));
+        for (forks, wall) in [(false, false), (false, true), (true, false), (true, true)] {
+            if wall && !walls {
+                continue;
+            }
             let Some(mut graph) =
                 Graph::build(cells, pads, placer.input_mode, placer.barrel_c, forks)
             else {
                 continue;
             };
+            graph.wall = wall;
             if forks && !graph.nodes.iter().any(|n| matches!(n, Node::Fork)) {
                 continue;
             }
@@ -115,7 +123,7 @@ impl Search {
                 }
             }
             let root = graph.root;
-            let block = graph.nodes[root].block(West);
+            let block = graph.oriented(root, West);
             let mut poses = vec![None; graph.nodes.len()];
             poses[root] = Some((ORIGIN, West));
             let steps = compile(&graph);
@@ -205,7 +213,9 @@ fn compile(graph: &Graph) -> Vec<Step> {
                     West
                 };
                 // Standing torches have no horizontal orientation.
-                let target_port = if matches!(graph.nodes[e.to], Node::Device(Cell::Torch(_))) {
+                let target_port = if graph.wall_torch(e.to) {
+                    Port::Rear
+                } else if matches!(graph.nodes[e.to], Node::Device(Cell::Torch(_))) {
                     Port::Any
                 } else {
                     e.port
@@ -216,7 +226,23 @@ fn compile(graph: &Graph) -> Vec<Step> {
                     } else {
                         (target, source)
                     };
-                    moves[start_dir as usize].push(Move { dest, facing, via });
+                    // A wall torch emits on every free side. Its input edge
+                    // determines the support independently of output direction.
+                    if graph.wall_torch(e.from) {
+                        for support in DIRS {
+                            if forward {
+                                moves[support as usize].push(Move { dest, facing, via });
+                            } else {
+                                moves[start_dir as usize].push(Move {
+                                    dest,
+                                    facing: support,
+                                    via,
+                                });
+                            }
+                        }
+                    } else {
+                        moves[start_dir as usize].push(Move { dest, facing, via });
+                    }
                     if matches!(target_port, Port::Any) {
                         break;
                     }
@@ -240,6 +266,19 @@ fn routes(g: &Graph, e: Edge, mut add: impl FnMut(Dir, Dir, Pos, [Option<(Pos, B
     let dust = matches!(src, Node::Passive(Wire | Pad));
     let out = matches!(dst, Node::Passive(Wire | Pad));
     let torch = matches!(src, Node::Device(Cell::Torch(_)));
+    if g.wall_torch(e.to) {
+        for d in DIRS {
+            let base = ORIGIN.step(d);
+            if input {
+                add(d, d, base, [None, None]);
+            } else if (device && !torch) || dust {
+                for f in [d, d.sides()[0], d.sides()[1]] {
+                    add(d, f, base.step(f), [Some((base, Solid)), None]);
+                }
+            }
+        }
+        return;
+    }
     if matches!(dst, Node::Device(Cell::Torch(_))) {
         // A powered input stone or an insulated constant base is already
         // the support. A diode or dust line must power a separate block.
@@ -424,7 +463,7 @@ impl Board {
         {
             return false;
         }
-        if let Comparator(d, _) | Repeater(d) = b
+        if let Comparator(d, _) | Repeater(d, _) = b
             && matches!(self.at(p.step(d.opposite())), Some(InputWire(_)))
         {
             return false;
@@ -467,7 +506,7 @@ impl Bounds {
                     return false;
                 }
                 self.handed = true;
-            } else if let Comparator(d, _) | Repeater(d) = b {
+            } else if let Comparator(d, _) | Repeater(d, _) = b {
                 if d == North {
                     return false;
                 }
@@ -669,7 +708,7 @@ impl Router<'_, '_> {
                 }
                 next.extend(q, block) && self.board.push(q, block)
             });
-            let b = self.graph.nodes[end].block(m.facing);
+            let b = self.graph.oriented(end, m.facing);
             if via_ok && (previous.is_some() || (next.extend(dest, b) && self.board.push(dest, b)))
             {
                 self.poses[end] = Some((dest, m.facing));
@@ -681,7 +720,7 @@ impl Router<'_, '_> {
     }
 
     fn finish(&mut self, bounds: Bounds) {
-        let Pos(w, h, l) = bounds.size();
+        let Pos(w, _, l) = bounds.size();
         let mut pads: Vec<_> = self
             .graph
             .outputs
@@ -786,7 +825,7 @@ impl Router<'_, '_> {
         if depth != self.depth {
             return;
         }
-        debug_assert_eq!(compiled.grid.size.1, h);
+        let h = compiled.grid.size.1;
         let blocks = compiled.grid.cells.len();
         let key = |t| score(self.placer.rank, self.devices, t, w * l, h, blocks);
         let Ok(timing) = compiled.ranked(
@@ -858,8 +897,8 @@ mod tests {
             assert!(bounds.extend(Pos(2, y, -1), Wire));
         }
         let mut bounds = Bounds::root();
-        assert!(!bounds.extend(Pos(1, 0, 0), Repeater(North)));
-        assert!(bounds.extend(Pos(1, 0, 0), Repeater(South)));
+        assert!(!bounds.extend(Pos(1, 0, 0), Repeater(North, 1)));
+        assert!(bounds.extend(Pos(1, 0, 0), Repeater(South, 1)));
         assert!(bounds.extend(Pos(2, 0, -1), Wire));
     }
 
@@ -875,7 +914,7 @@ mod tests {
         board.truncate(0);
         assert!(board.push(ORIGIN, InputWire(A)));
         assert!(!board.push(ORIGIN.above(), Pad));
-        assert!(!board.push(ORIGIN.step(West), Repeater(West)));
+        assert!(!board.push(ORIGIN.step(West), Repeater(West, 1)));
     }
 
     #[test]

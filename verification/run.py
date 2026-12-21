@@ -17,28 +17,24 @@ def fixture(name):
 
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--word", action="store_true", help="Compile and test the 8-bit multiplier schematic")
-parser.add_argument("--3d", dest="three_d", action="store_true",
+suite = parser.add_mutually_exclusive_group()
+suite.add_argument("--primitives", action="store_true", help="Test exported components and memory sequences")
+suite.add_argument("--word", action="store_true", help="Compile and test the 8-bit multiplier schematic")
+suite.add_argument("--3d", dest="three_d", action="store_true",
                     help="Compare every signal and tick on the Rust-generated 3D probes")
-parser.add_argument("--alu", action="store_true", help="Check all four modes and compare control delays")
-parser.add_argument("--rom", action="store_true", help="Run the longer lookup-table trials")
-parser.add_argument("--cca", action="store_true", help="Compare multi-digit carry-cancel and ripple adders")
+suite.add_argument("--alu", action="store_true", help="Check all four modes and compare control delays")
+suite.add_argument("--rom", action="store_true", help="Run the longer lookup-table trials")
+suite.add_argument("--cca", action="store_true", help="Compare multi-digit carry-cancel and ripple adders")
 parser.add_argument("--stress", action="store_true", help="Add stress transitions, including every mode change in the ALU suite")
 parser.add_argument("--check", type=Path, nargs="+", metavar="FILE",
                     help="Also test a design NBT against one or two .hex files in pad order")
 parser.add_argument("--minecraft", type=Path, default=Path(os.environ.get("APPDATA", Path.home())) / ".minecraft")
 parser.add_argument("--jdk", type=Path, default=Path(shutil.which("javac") or "javac").resolve().parents[1])
 args = parser.parse_args()
-if args.word and (args.rom or args.cca or args.three_d or args.check or args.alu):
-    parser.error("--word is a separate suite")
-if args.rom and (args.cca or args.three_d or args.alu):
-    parser.error("--rom is a separate suite")
-if args.cca and (args.three_d or args.check or args.alu):
-    parser.error("--cca is a separate suite")
+if args.check and (args.primitives or args.word or args.cca or args.three_d):
+    parser.error("--check can only extend the general, ROM or ALU suite")
 tables = []
 if args.check:
-    if args.three_d:
-        parser.error("--3d and --check are separate suites")
     if len(args.check) not in (2, 3):
         parser.error("--check needs a structure and one or two output tables")
     for path in args.check[1:]:
@@ -51,7 +47,7 @@ if args.check:
     if args.rom and len(tables[0]) != 256:
         parser.error("--rom checks 256-row tables")
     args.alu = args.alu or len(tables[0]) == 1024
-if args.alu and (args.three_d or (tables and (len(tables) != 1 or len(tables[0]) != 1024))):
+if args.alu and tables and (len(tables) != 1 or len(tables[0]) != 1024):
     parser.error("--alu requires a separate suite and a single 1024-row custom table if supplied")
 client = args.minecraft / "versions" / VERSION / VERSION
 metadata = json.loads(Path(str(client) + ".json").read_text())
@@ -66,7 +62,21 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
     data = pack / "data/hexwire"
     (data / "test_instance").mkdir(parents=True)
     (data / "structure").mkdir()
-    if args.word:
+    if args.primitives:
+        subprocess.run(["cargo", "build", "--locked", "-j", "2"], cwd=ROOT, check=True)
+        exe = target / "debug" / ("hexwire.exe" if os.name == "nt" else "hexwire")
+        cases = [(name, []) for name in ("wall-torch", "target", "locked", "feedback", "observer", "bulb", "piston", "rail")]
+        for name, levels in [("repeater", range(1, 5)), ("furnace", range(16)),
+                             ("lectern", range(1, 16)), ("cake", range(2, 15, 2))]:
+            cases.extend((name, ["--delay" if name == "repeater" else "--level", str(n)]) for n in levels)
+        ids = []
+        for name, flags in cases:
+            key = name + ("_" + flags[-1] if flags else "")
+            ids.append(key)
+            subprocess.run([exe, "primitive", name, *flags, "--nbt", data / "structure" / (key + ".nbt")],
+                           cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+        (work / "primitives.txt").write_text("\n".join(ids), encoding="ascii")
+    elif args.word:
         subprocess.run(["cargo", "run", "--quiet", "--release", "--locked", "-j", "2", "--",
                         "compile", "examples/programs/product.hw", "--litematic", str(work / "product.litematic")],
                        cwd=ROOT, check=True)
@@ -107,7 +117,8 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
     }))
     (work / "classpath.args").write_text('-cp "' + ('.' + os.pathsep + cp).replace("\\", "/") + '"')
     subprocess.run([str(bin_dir / "javac"), "-proc:none", "@classpath.args", "-d", ".",
-                    str(ROOT / "verification/Probe.java"), str(ROOT / "verification/WordProbe.java")], cwd=work, check=True)
+                    str(ROOT / "verification/Probe.java"), str(ROOT / "verification/WordProbe.java"),
+                    str(ROOT / "verification/PrimitiveProbe.java")], cwd=work, check=True)
     with (target / "gametest.log").open("w") as log:
         proc = subprocess.run([str(bin_dir / "java"), "-Xmx1G", "-XX:ActiveProcessorCount=2",
                                "-Djava.awt.headless=true", "@classpath.args", "Probe",

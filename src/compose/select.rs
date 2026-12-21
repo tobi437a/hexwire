@@ -149,7 +149,7 @@ fn columns(targets: &[Vec<u8>], limits: Constraints) -> Option<Design> {
     for i in (0..second.0.len()).rev() {
         if !matches!(
             second.0[i].1,
-            Repeater(_) | Comparator(..) | Wire | Conductor
+            Repeater(..) | Comparator(..) | Wire | Conductor
         ) {
             continue;
         }
@@ -290,7 +290,7 @@ fn stacked(targets: &[Vec<u8>], limits: Constraints) -> Option<Design> {
                 board.0.push((
                     Pos(x, 3, row),
                     if x == 1 || x == h - 1 {
-                        Repeater(West)
+                        Repeater(West, 1)
                     } else {
                         Wire
                     },

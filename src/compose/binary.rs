@@ -47,7 +47,7 @@ pub(super) fn wire_safe_3d(
             return false;
         }
         // Weak power from `sup` must not enter any existing diode's rear port.
-        if let Some(Comparator(f, _) | Repeater(f)) = grid.at(sup.step(d))
+        if let Some(Comparator(f, _) | Repeater(f, _)) = grid.at(sup.step(d))
             && f == d.opposite()
         {
             return false;
@@ -66,7 +66,7 @@ pub(super) fn repeater_safe_3d(grid: &Grid, rep: Pos, facing: Dir) -> bool {
         return false;
     }
     if let Some(s) = grid.at(rep.below())
-        && !Repeater(facing).can_rest_on(s)
+        && !Repeater(facing, 1).can_rest_on(s)
     {
         return false;
     }
@@ -152,7 +152,7 @@ pub(super) fn materialize_binary_run(grid: &Grid, path: &[Pos]) -> Option<Vec<(P
             let mut out = Vec::with_capacity(path.len());
             for (idx, &p) in path.iter().enumerate() {
                 if idx == k {
-                    out.push((p, Repeater(facing)));
+                    out.push((p, Repeater(facing, 1)));
                 } else {
                     out.push((p, Wire));
                 }
@@ -203,11 +203,11 @@ pub(super) fn route_flag_bridge_z(
         }
         let rear = rep.step(d);
         if rear == start_o2 {
-            return Some(vec![(rep, Repeater(d))]);
+            return Some(vec![(rep, Repeater(d, 1))]);
         }
         // In 3D, a repeater can also read `start_o2`'s weakly powered support at `rear = start_o2.below()`.
         if max_height.is_some() && rear == start_o2.below() {
-            return Some(vec![(rep, Repeater(d))]);
+            return Some(vec![(rep, Repeater(d, 1))]);
         }
         if in_xz(rear)
             && y_fits(&grid, rear.1, max_height, start_o2.1)
@@ -289,7 +289,7 @@ pub(super) fn route_flag_bridge_z(
             path.reverse();
             if let Some(wire_blocks) = materialize_binary_run(&grid, &path) {
                 let mut added = Vec::with_capacity(wire_blocks.len() + 1);
-                added.push((rep, Repeater(dir)));
+                added.push((rep, Repeater(dir, 1)));
                 added.extend(wire_blocks.into_iter().rev());
                 return Some(added);
             }
@@ -326,7 +326,7 @@ pub(super) fn route_flag_bridge_z(
 }
 
 /// Route binary input `C` from a new port on the target perimeter to Stage 2's
-/// `q2_c` (`Conductor`) via a 1-way `Repeater(d)` + dust path.
+/// `q2_c` (`Conductor`) via a 1-way `Repeater(d, 1)` + dust path.
 /// When `flow_x` is `Some((west_x, east_x))`, the new `C` port must sit on `x == west_x`.
 /// Otherwise, any horizontal perimeter edge of `board` is accepted.
 pub(super) fn route_c_bus(
@@ -416,7 +416,7 @@ pub(super) fn route_c_bus_goal(
                     }
                     return Some(vec![(c_pos, InputWire(C))]);
                 }
-                // `InputWire(C)` at `c_pos` -> `Repeater(drv_dir)` at `drv = c_pos.step(drv_dir.opposite())` -> `next_wire`.
+                // `InputWire(C)` at `c_pos` -> `Repeater(drv_dir, 1)` at `drv = c_pos.step(drv_dir.opposite())` -> `next_wire`.
                 let drv = c_pos.step(drv_dir.opposite());
                 if drv.step(drv_dir.opposite()) != next_wire || !in_xz(drv) {
                     return None;
@@ -430,7 +430,7 @@ pub(super) fn route_c_bus_goal(
                         return None;
                     }
                 }
-                Some(vec![(c_pos, InputWire(C)), (drv, Repeater(drv_dir))])
+                Some(vec![(c_pos, InputWire(C)), (drv, Repeater(drv_dir, 1))])
             }
             InputMode::Barrel => {
                 let cmp = c_pos.step(drv_dir.opposite());
@@ -461,7 +461,7 @@ pub(super) fn route_c_bus_goal(
         }
     };
 
-    // BFS backward from candidate `Repeater(d)` rear positions driving `q2_c`.
+    // BFS backward from candidate `Repeater(d, 1)` rear positions driving `q2_c`.
     let mut dist: HashMap<Pos, (u8, Option<Pos>, Pos, Dir)> = HashMap::new();
     let mut queue = VecDeque::new();
     for d in DIRS {
@@ -478,7 +478,7 @@ pub(super) fn route_c_bus_goal(
         {
             let mut res = base.clone();
             res.0.iter_mut().find(|(p, _)| *p == q2_c).unwrap().1 = Conductor;
-            res.0.push((rep, Repeater(d)));
+            res.0.push((rep, Repeater(d, 1)));
             res.0.extend(port_blocks);
             return Some(res);
         }
@@ -505,7 +505,7 @@ pub(super) fn route_c_bus_goal(
                 if let Some(port_blocks) = port_ok(cur.step(d), d, cur, true) {
                     let mut res = base.clone();
                     res.0.iter_mut().find(|(p, _)| *p == q2_c).unwrap().1 = Conductor;
-                    res.0.push((rep, Repeater(dir)));
+                    res.0.push((rep, Repeater(dir, 1)));
                     res.0.push((cur, Wire));
                     res.0.extend(port_blocks);
                     return Some(res);
@@ -532,7 +532,7 @@ pub(super) fn route_c_bus_goal(
                 };
                 let mut res = base.clone();
                 res.0.iter_mut().find(|(p, _)| *p == q2_c).unwrap().1 = Conductor;
-                res.0.push((rep, Repeater(dir)));
+                res.0.push((rep, Repeater(dir, 1)));
                 res.0.extend(wire_blocks);
                 res.0.extend(port_blocks);
                 return Some(res);

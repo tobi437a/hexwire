@@ -22,6 +22,7 @@ pub struct Port {
 }
 
 pub struct Site {
+    pub profile: crate::profile::Profile,
     pub size: Pos,
     pub inputs: Vec<Port>,
     pub outputs: Vec<Port>,
@@ -88,6 +89,7 @@ impl Site {
             return Err("area needs positive sides and room for supports".into());
         }
         let mut site = Self {
+            profile: Default::default(),
             size,
             inputs: vec![],
             outputs: vec![],

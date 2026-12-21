@@ -294,11 +294,11 @@ impl Ranked<'_> {
                                 .is_some_and(|b| b.dust() || driver(b, d))
                             || !board
                                 .at(p.step(d.opposite()))
-                                .is_some_and(|b| b.dust() || matches!(b, Repeater(f) if f == d))
+                                .is_some_and(|b| b.dust() || matches!(b, Repeater(f, _) if f == d))
                         {
                             break;
                         }
-                        *b = Repeater(d);
+                        *b = Repeater(d, 1);
                         p = p.step(d);
                     } else {
                         // A barrel needs an analog reader. Feed its former
@@ -504,7 +504,7 @@ pub fn compose_carry_stage(
 
                         // Check if any device in Stage 2 reads `q2_o2` (horizontally or weakly).
                         let q2_o2_has_reader = l2s.0.iter().any(|&(p, b)| {
-                            matches!(b, Comparator(d, _) | Repeater(d)
+                            matches!(b, Comparator(d, _) | Repeater(d, _)
                                     if p.step(d) == q2_o2
                                         || p.step(d) == q2_o2.below()
                                         || (matches!(b, Comparator(..))

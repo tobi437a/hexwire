@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1010" height="762" viewBox="0 0 1010 762">
+<title>Hexwire layers, 5 by 3 by 4 blocks</title>
+<rect width="100%" height="100%" fill="#f7fafc"/>
+<g font-family="Arial, sans-serif" fill="#163045" font-size="16">
+<text x="32" y="45" font-weight="bold" font-size="24">Hexwire</text>
+<text x="978" y="44" text-anchor="end">5 × 3 × 4 blocks    ·    5 devices    ·    depth 3</text>
+<path d="M32 64 H978" stroke="#cedae4"/>
+<g transform="translate(32 88)">
+<text x="4" y="26" font-weight="bold">Y = 0</text>
+<g transform="translate(32 72) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
+<g transform="translate(96 72) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
+<rect x="132" y="44" width="56" height="56" rx="8" fill="#e7edf3"/>
+<g transform="translate(224 72) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#72b7ff"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
+<g transform="translate(288 72) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
+<rect x="4" y="108" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="68" y="108" width="56" height="56" rx="8" fill="#e7edf3"/>
+<g transform="translate(160 136) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
+<g transform="translate(224 136) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
+<g transform="translate(288 136) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
+<rect x="4" y="172" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="68" y="172" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="132" y="172" width="56" height="56" rx="8" fill="#e7edf3"/>
+<g transform="translate(224 200) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
+<g transform="translate(288 200) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
+<rect x="4" y="236" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="68" y="236" width="56" height="56" rx="8" fill="#e7edf3"/>
+<g transform="translate(160 264) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
+<rect x="196" y="236" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="260" y="236" width="56" height="56" rx="8" fill="#e7edf3"/>
+<text x="364" y="26" font-weight="bold">Y = 1</text>
+<g transform="translate(392 72) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ebd0ad"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">B3</text></g>
+<g transform="translate(456 72) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#b4e6df"/><path transform="rotate(0)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">C</text></g>
+<g transform="translate(520 72) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
+<g transform="translate(584 72) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#72b7ff"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">A</text></g>
+<g transform="translate(648 72) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ebd0ad"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">B8</text></g>
+<rect x="364" y="108" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="428" y="108" width="56" height="56" rx="8" fill="#e7edf3"/>
+<g transform="translate(520 136) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#a9cbf8"/><path transform="rotate(90)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">S</text></g>
+<g transform="translate(584 136) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ffb6b0"/><path fill="#b52835" d="M0 -13 L13 0 L0 13 L-13 0Z"/></g>
+<g transform="translate(648 136) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#b4e6df"/><path transform="rotate(90)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">C</text></g>
+<rect x="364" y="172" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="428" y="172" width="56" height="56" rx="8" fill="#e7edf3"/>
+<g transform="translate(520 200) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
+<g transform="translate(584 200) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#a9cbf8"/><path transform="rotate(90)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">S</text></g>
+<g transform="translate(648 200) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ffb6b0"/><path fill="#b52835" d="M0 -13 L13 0 L0 13 L-13 0Z"/></g>
+<g transform="translate(392 264) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#fbd463"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
+<g transform="translate(456 264) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
+<g transform="translate(520 264) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ffb6b0"/><path fill="#b52835" d="M0 -13 L13 0 L0 13 L-13 0Z"/></g>
+<g transform="translate(584 264) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g>
+<rect x="620" y="236" width="56" height="56" rx="8" fill="#e7edf3"/>
+<text x="4" y="322" font-weight="bold">Y = 2</text>
+<rect x="4" y="340" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="68" y="340" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="132" y="340" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="196" y="340" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="260" y="340" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="4" y="404" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="68" y="404" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="132" y="404" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="196" y="404" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="260" y="404" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="4" y="468" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="68" y="468" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="132" y="468" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="196" y="468" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="260" y="468" width="56" height="56" rx="8" fill="#e7edf3"/>
+<g transform="translate(32 560) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#fbd463"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">O1</text></g>
+<g transform="translate(96 560) scale(1)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ff947c"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">T</text></g>
+<rect x="132" y="532" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="196" y="532" width="56" height="56" rx="8" fill="#e7edf3"/>
+<rect x="260" y="532" width="56" height="56" rx="8" fill="#e7edf3"/>
+</g>
+<g transform="translate(776 195)">
+<g transform="translate(0 21) scale(0.60714287)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ebd0ad"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">B3</text></g><text x="30" y="27">Barrel, strength 3</text>
+<g transform="translate(0 63) scale(0.60714287)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ebd0ad"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">B8</text></g><text x="30" y="69">Barrel, strength 8</text>
+<g transform="translate(0 105) scale(0.60714287)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#72b7ff"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">A</text></g><text x="30" y="111">Input stone on blue</text>
+<g transform="translate(0 147) scale(0.60714287)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#fbd463"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">O1</text></g><text x="30" y="153">Dust on gold · range:3:8</text>
+<g transform="translate(0 189) scale(0.60714287)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#b4e6df"/><path transform="rotate(0)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">C</text></g><text x="30" y="195">Compare</text>
+<g transform="translate(0 231) scale(0.60714287)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#a9cbf8"/><path transform="rotate(0)" d="M17 -9 L25 0 L17 9" fill="none" stroke="#163045" stroke-width="4" stroke-linecap="round"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">S</text></g><text x="30" y="237">Subtract</text>
+<g transform="translate(0 273) scale(0.60714287)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ff947c"/><text text-anchor="middle" y="7" font-size="21" font-weight="bold">T</text></g><text x="30" y="279">Redstone torch, standing</text>
+<g transform="translate(0 315) scale(0.60714287)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#ffb6b0"/><path fill="#b52835" d="M0 -13 L13 0 L0 13 L-13 0Z"/></g><text x="30" y="321">Redstone dust</text>
+<g transform="translate(0 357) scale(0.60714287)">
+<rect x="-28" y="-28" width="56" height="56" rx="8" fill="#c5ceda"/><path stroke="#607287" stroke-width="4" d="M-14 3L3 -14M-12 14L14 -12M-2 14L14 -2"/></g><text x="30" y="363">Stone or colored support</text>
+</g>
+<path d="M32 706 H978" stroke="#cedae4"/>
+<text x="32" y="739" font-size="15">North is up. Arrows point out. Use concrete under inputs and gold under outputs.</text>
+</g></svg>

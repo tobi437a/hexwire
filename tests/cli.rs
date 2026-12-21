@@ -583,3 +583,100 @@ fn lookup_fallback_respects_limits_and_rejects_bad_bounds() {
     );
     assert!(String::from_utf8_lossy(&out.stdout).contains("3366 devices"));
 }
+
+#[test]
+fn material_profiles_and_settings_are_enforced_before_export() {
+    for args in [
+        &["primitive", "repeater", "--delay", "0"][..],
+        &["primitive", "repeater", "--delay", "5"],
+        &["primitive", "lectern", "--level", "0"],
+        &["primitive", "cake", "--level", "3"],
+        &["primitive", "furnace", "--level", "16"],
+        &["primitive", "piston", "--delay", "4"],
+        &["primitive", "piston", "--profile", "pistonless"],
+        &["primitive", "bulb", "--profile", "silent"],
+        &["primitive", "wall-torch", "--profile", "torchless"],
+        &[
+            "primitive",
+            "lectern",
+            "--level",
+            "5",
+            "--profile",
+            "computational",
+        ],
+        &["design", "min", "--profile", "unknown"],
+        &["design", "min", "--torches", "--profile", "torchless"],
+        &[
+            "design",
+            "min",
+            "--profile",
+            "creative",
+            "--profile",
+            "silent",
+        ],
+    ] {
+        assert!(
+            !cli().args(args).output().unwrap().status.success(),
+            "{args:?}"
+        );
+    }
+    let out = cli()
+        .args([
+            "design",
+            "range:0:0",
+            "--inputs",
+            "wire",
+            "--profile",
+            "survival",
+            "--height",
+            "2",
+            "--flow",
+            "--max",
+            "1",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("WT>"));
+}
+
+#[test]
+fn primitive_exports_share_block_entity_data() {
+    let path = std::env::temp_dir().join(format!("hexwire-part-{}.nbt", std::process::id()));
+    let schematic = path.with_extension("litematic");
+    let out = cli()
+        .args([
+            "primitive",
+            "lectern",
+            "--profile",
+            "creative",
+            "--level",
+            "12",
+            "--nbt",
+        ])
+        .arg(&path)
+        .arg("--litematic")
+        .arg(&schematic)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    for file in [path, schematic] {
+        let bytes = unpack(&fs::read(&file).unwrap());
+        fs::remove_file(file).unwrap();
+        for field in [
+            "minecraft:lectern",
+            "minecraft:writable_book_content",
+            "Hexwire 15",
+            "Page\0\0\0\u{b}",
+        ] {
+            assert!(
+                bytes.windows(field.len()).any(|w| w == field.as_bytes()),
+                "{field}"
+            );
+        }
+    }
+}

@@ -67,13 +67,13 @@ fn choices(board: &Layout, ids: &[usize]) -> Vec<Patch> {
             }
             for end in [0, n - 1] {
                 let i = ids[end];
-                let (Comparator(d, _) | Repeater(d)) = board.0[i].1 else {
+                let (Comparator(d, _) | Repeater(d, _)) = board.0[i].1 else {
                     continue;
                 };
                 for b in [
                     Comparator(d, Mode::Sub),
                     Comparator(d, Mode::Compare),
-                    Repeater(d),
+                    Repeater(d, 1),
                 ] {
                     let mut alt = patch.clone();
                     alt[end].1 = b;

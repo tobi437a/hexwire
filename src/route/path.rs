@@ -10,6 +10,7 @@ enum State {
     Strong,
     Dust,
     Weak,
+    Turn,
     Diode(Dir),
 }
 
@@ -18,6 +19,7 @@ impl State {
         match self {
             Self::Strong | Self::Weak => Conductor,
             Self::Dust => Wire,
+            Self::Turn => Target,
             Self::Diode(d) => Comparator(d, Compare),
         }
     }
@@ -195,6 +197,16 @@ pub fn connect(
                 offer(q, State::Dust)
             }
             offer(q, State::Diode(d.opposite()));
+            // A target forces a side arm at an otherwise straight junction.
+            // Like weak stone, it can only feed a reader.
+            if state == State::Dust
+                && site.profile != crate::profile::Profile::Default
+                && site.limits.get("targets") != Some(&0)
+                && !cross
+                && straight != Some(p.step(d.opposite()))
+            {
+                offer(q, State::Turn);
+            }
             if state == State::Dust && (cross || straight == Some(p.step(d.opposite()))) {
                 // Isolated dust forms a cross. One arm extends into a line.
                 offer(q, State::Weak);

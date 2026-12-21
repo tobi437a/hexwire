@@ -97,7 +97,7 @@ fn stack(cores: Vec<Layout>, pitch: i32) -> Layout {
                 board.0.push((
                     Pos(x, y, z),
                     if x == 1 || x == gate - 1 || x % 14 == 0 {
-                        Repeater(West)
+                        Repeater(West, 1)
                     } else {
                         Wire
                     },
@@ -115,7 +115,7 @@ fn stack(cores: Vec<Layout>, pitch: i32) -> Layout {
                 board.0.push((
                     q,
                     if j == 1 || q.2.abs_diff(mid) == 1 {
-                        Repeater(dir)
+                        Repeater(dir, 1)
                     } else {
                         Wire
                     },

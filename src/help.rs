@@ -5,6 +5,7 @@ pub const HELP: &str = "Hexwire | Analog redstone for Minecraft Java Edition
   hexwire design alu4 --inputs wire --3d --nbt alu.nbt
   hexwire cca --slices 4 --nbt adder16.nbt
 
+  primitive  Export a component, including memory and edge detectors
   compile  Compile an expression file, see compile --help
   design   Build one or two outputs from named targets or hex tables
   route    Connect modules at fixed ports, see route --help
@@ -49,7 +50,10 @@ Expanded builds can reach 48 layers and thousands of devices.
   --2d | --3d         Run only one search
   --height H          Use spatial search with 2..48 layers including supports
   --max N, --depth N  Limit device count or longest chain (positive integers)
-  --torches           Allow standing torches in 3D. Burnout is not simulated.
+  --profile NAME      survival | creative | computational | silent | pistonless | torchless
+                      Profiles enable wall mounts and repeater tuning with --glitch-free.
+                      Survival and creative also enable torches in spatial search.
+  --torches           Allow torches in 3D. Burnout is not simulated.
   --internal-flag     Allow a staged binary output inside the footprint
   --tile z:P|y:P      Repeat side by side or vertically at pitch P with --flow
   --slices N          Assemble 1..16 copies with --tile. Use --nbt to save.
@@ -60,7 +64,7 @@ Choose one priority. The default minimizes devices, then peak and mean ticks.
   --glitch-free       Minimize glitches on 512 transitions (1024 for four modes)
                       Check the reported count before connecting a latch.";
 
-pub const CCA_HELP: &str = "hexwire cca [--slices 1..4] [--svg FILE] [--nbt FILE]
+pub const CCA_HELP: &str = "hexwire cca [--profile NAME] [--slices 1..4] [--svg FILE] [--nbt FILE]
 Build a carry-cancel adder with wire inputs. Each slice adds one hex digit.
 The default is four digits (16 bits). The lowest digit goes at the bottom.";
 
@@ -73,7 +77,7 @@ Use design for physical builds, timing and SVG plans.";
 
 pub const PROBE_HELP: &str = "hexwire probes-3d DIR [--check|--stress]";
 
-pub const ROUTE_HELP: &str = "hexwire route SITE [--nbt FILE] [--svg FILE]
+pub const ROUTE_HELP: &str = "hexwire route SITE [--profile NAME] [--nbt FILE] [--svg FILE]
 
 Specify one slice, including supports. Faces point out of the area.
   area 12 6 10
@@ -93,4 +97,4 @@ Omit inputs for two hex inputs A and B. Use bit or bits[2] for controls.
 Use --emit-tables DIR to also save each output digit as O1_NAME.hex, etc.
 Control programs default to wire inputs. See design --help and docs/language.md.
 For two uint8 inputs, use + and * with a uint8 or uint16 output.
-Word builds use wire inputs and support --litematic FILE.";
+Word builds use wire inputs and support --profile NAME and --litematic FILE.";

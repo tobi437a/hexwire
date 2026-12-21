@@ -232,6 +232,7 @@ pub struct Constraints {
     pub height: Option<i32>,
     pub internal_flag: bool,
     pub torches: bool,
+    pub profile: crate::profile::Profile,
     pub inputs: InputMode,
     pub flow: bool,
     pub tile: Option<crate::tile::TileSpec>,
@@ -250,6 +251,7 @@ impl Default for Constraints {
             height: None,
             internal_flag: false,
             torches: false,
+            profile: Default::default(),
             inputs: InputMode::Barrel,
             flow: false,
             tile: None,
@@ -802,7 +804,7 @@ impl std::fmt::Display for Design {
         }
         write!(
             f,
-            "C compare, S subtract, R repeater, T standing torch, TS top slab, ## stone, .. dust, O output"
+            "C compare, S subtract, R repeater (number in redstone ticks), T standing torch, WT wall torch, TS top slab, ## stone, .. dust, O output\nB/F/K/L + strength = barrel/furnace/cake/lectern"
         )
     }
 }

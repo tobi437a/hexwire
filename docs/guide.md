@@ -40,7 +40,7 @@ For [four operations](alu.md), use `alu4` or one 1,024-digit table with `--input
 - **Default search** tries compact planar and spatial layouts up to four blocks high including supports. If those searches fail, [composition and lookup](synthesis.md) can use up to 48 layers. Explicit limits still apply. It prefers fewer devices, then lower peak and mean game ticks. Exact ties keep the planar design.
 - Choose `--fast` for timing first or `--compact` for the smallest floor at minimum device count. [`--glitch-free`](glitches.md) favors fewer transitions with glitches, then fewer extra changes. It may add delay buffers. Check the residual count before connecting a latch.
 - Use `--size WxL` for a floor up to 48 × 48, `--max N` for devices and `--depth N` for the longest chain including readers (positive integers). A device is a comparator, repeater or torch. Flat logic search tries up to six devices. Small networks use up to 24 cells. Larger limits allow expanded layouts.
-- Use `--2d` for a quicker planar search or `--3d` for spatial search alone. `--height H` selects spatial search with 2–48 layers including supports. Spatial search can return a flat winner. Add `--torches` to allow standing torches.
+- Use `--2d` for a quicker planar search or `--3d` for spatial search alone. `--height H` selects spatial search with 2–48 layers including supports. Spatial search can return a flat winner. Add `--torches` to allow standing torches. [Material profiles](primitives.md) add wall torches, constant options and repeater tuning.
 - Choose `--inputs barrel` (default) or `--inputs wire`. Use `--flow` for west inputs and east outputs. `--internal-flag` allows a staged binary output inside the footprint.
 - Use `--tile z:P` side by side (pitch 1–24) or `--tile y:P` vertically (pitch 2–24, spatial search). Both imply `--flow`. Vertical pitch also sets the default height limit. Chained carry or borrow needs wire inputs.
 - With `--tile`, `--slices N` assembles 1–16 copies and checks the structure size even during preview. The NBT includes the whole assembly. The SVG and timing cover one slice. For `cca`, both exports cover the whole adder.
@@ -67,7 +67,7 @@ Use [`--optimize` or `--pareto`](optimization.md) on untiled designs. Try `desig
 
 ## Reading a plan
 
-- North is up on each panel. Arrows point toward the output. Use compare mode for `C`, subtract mode for `S` and minimum delay for repeaters. `Ci` marks C, the carry, borrow or mode input.
+- North is up on each panel. Arrows point toward the output. Use compare mode for `C`, subtract mode for `S` and minimum delay for plain `R`. Numbers on repeaters give their setting in redstone ticks. `Ci` marks C, the carry, borrow or mode input.
 - Floor plans show the active layer. Put smooth stone underneath except where the plan calls for concrete or gold. Stacks show all layers, starting at Y = 0. Dimensions are X × Y × Z including supports. The structure limit is 48 × 48 × 48.
 - Keep dust runs the same length. Each hop loses one strength. The [slab example](../examples/slab_loss4.svg) folds four hops into a 3 × 6 × 1 stack to compute `max(0, A − 4)`.
 - Treat timings as estimates in **game ticks**. One redstone tick is two game ticks. A correct final output can change several times while settling. Check [glitch counts](glitches.md) before connecting a latch.
@@ -81,7 +81,7 @@ A standing torch (`T`) reads its support. In the [A ≤ B circuit](../examples/t
 ### Limits
 
 - Search uses a bounded set of routes. It can miss a workable layout or a better design. If a tight floor fails, relax `--size` or allow another layer. For wire-input full adders and subtractors, try `--3d` to skip a long planar search.
-- The verifier handles feed-forward circuits and rejects feedback and repeater locking. It checks all 256, 512 or 1,024 **settled input states** per slice. Timing for `design` covers 512 **transitions**, or 1,024 for four modes. Dust update order can depend on position. Test the final assembly where you plan to use it.
+- For storage and pulses, use [standalone components](primitives.md#standalone-components). The truth-table verifier rejects feedback and repeater locking. It checks all 256, 512 or 1,024 **settled input states** per slice. Timing for `design` covers 512 **transitions**, or 1,024 for four modes. Dust update order can depend on position. Test the final assembly where you plan to use it.
 - Wire input stones need perimeter space. Full lookup tables put the pads on the roof. When stacking, leave room for the external comparators. For a multi-digit sum see the [carry-cancel wiring guide](cca.md#connecting-a-computer).
 
 ## How synthesis and verification work

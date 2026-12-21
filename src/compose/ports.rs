@@ -64,7 +64,7 @@ fn analog_hops(
             if q != cmp
                 && grid
                     .at(q)
-                    .is_some_and(|b| b.dust() || matches!(b, Comparator(..) | Repeater(_)))
+                    .is_some_and(|b| b.dust() || matches!(b, Comparator(..) | Repeater(..)))
             {
                 return;
             }
@@ -306,7 +306,7 @@ pub(super) fn attach_flag_or_pad(
                     && !grid.at(q.below()).is_some_and(Block::dust)
             });
             if pad_clean {
-                out.push((pad, vec![(rep, Repeater(d.opposite())), (pad, Pad)]));
+                out.push((pad, vec![(rep, Repeater(d.opposite(), 1)), (pad, Pad)]));
             }
         }
     }
@@ -384,7 +384,7 @@ pub(super) fn align_input_to_west(
                     && q != cmp2
                     && grid
                         .at(q)
-                        .is_some_and(|b| b.dust() || matches!(b, Comparator(..) | Repeater(_)))
+                        .is_some_and(|b| b.dust() || matches!(b, Comparator(..) | Repeater(..)))
             })
         {
             return None;

@@ -537,17 +537,13 @@ pub(super) fn synthesize_stage1(dec: &Decomposition, limits: Constraints) -> Vec
     let base = Constraints {
         budget: limits.budget.min(12),
         depth: limits.depth.min(11),
-        size: limits.size,
-        height: limits.height,
         internal_flag: false,
-        torches: limits.torches,
-        inputs: limits.inputs,
         flow: false,
         tile: None,
         same_edge_inputs: limits.flow,
         same_edge_outputs: false,
         input_pitch: None,
-        rank: limits.rank,
+        ..limits
     };
     let push_uniq = |out: &mut Vec<(Design, bool)>, d: Design, inv: bool| {
         if !out

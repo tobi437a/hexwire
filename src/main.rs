@@ -10,7 +10,9 @@ mod layout;
 mod nbt;
 mod physical;
 mod plan;
+mod primitive;
 mod probes;
+mod profile;
 mod route;
 mod search;
 mod settled;
@@ -139,6 +141,7 @@ fn run_design(
                         .ok_or("expected a positive --pick row")?,
                 )
             }
+            "--profile" => limits.profile.parse(&mut args)?,
             "--torches" => limits.torches = true,
             "--2d" => options.planar = true,
             "--3d" => {
@@ -213,6 +216,9 @@ fn run_design(
             _ => return Err(format!("unknown design option '{arg}', see design --help")),
         }
     }
+    if limits.profile == profile::Profile::Torchless && limits.torches {
+        return Err("--profile torchless conflicts with --torches".into());
+    }
     program.align()?;
     let Targets {
         names,
@@ -252,6 +258,14 @@ fn run_design(
     if options.planar && limits.torches {
         return Err("--torches requires spatial search, remove --2d".into());
     }
+    if !options.planar
+        && matches!(
+            limits.profile,
+            profile::Profile::Survival | profile::Profile::Creative
+        )
+    {
+        limits.torches = true;
+    }
     let flag = targets
         .iter()
         .position(|t| t.iter().all(|v| matches!(v, 0 | 15)));
@@ -272,6 +286,7 @@ fn run_design(
         ..limits
     };
     let d = options.build(&targets, limits, expanded)?;
+    limits.profile.check(&d.layout)?;
     let rows = targets[0].len();
     if rows == 1024 {
         println!("Select mode 0, 1, 2 or 3 with C (low bit) and D (high bit), each 0 or 15.");
@@ -301,9 +316,9 @@ fn run_design(
         pads.join(", ")
     );
     println!("Verified all {rows} input states on the placed layout.");
-    if d.layout.0.iter().any(|&(_, b)| b == layout::Block::Torch) {
+    if d.layout.0.iter().any(|&(_, b)| b.torch()) {
         println!(
-            "Standing torches output 15 at zero input. Burnout from rapid switching is not simulated."
+            "Redstone torches output 15 at zero input. Burnout from rapid switching is not simulated."
         );
     }
     if limits.rank == RankMode::GlitchFree || options.optimize || options.pareto {
@@ -463,6 +478,8 @@ fn run() -> Result<(), String> {
     let help = matches!(args.peek().map(String::as_str), Some("--help" | "-h"));
     let usage = match command.as_str() {
         "" | "help" | "-h" | "--help" => HELP,
+        "primitive" if !help => return primitive::run(args),
+        "primitive" => primitive::HELP,
         "route" if !help => return route::run(args),
         "route" => help::ROUTE_HELP,
         "compile" if !help => {
