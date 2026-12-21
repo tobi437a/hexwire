@@ -57,6 +57,16 @@ pub struct Grid {
 
 impl Grid {
     pub fn new(board: &Layout) -> Result<Self, String> {
+        Self::materialize(board, true)
+    }
+
+    // Litematica can span multiple structure blocks. Keep the 48-block
+    // check on all ordinary designs and bound the dense occupancy index.
+    pub fn schematic(board: &Layout) -> Result<Self, String> {
+        Self::materialize(board, false)
+    }
+
+    fn materialize(board: &Layout, structure: bool) -> Result<Self, String> {
         if board.0.is_empty() {
             return Err("empty layout".into());
         }
@@ -69,11 +79,18 @@ impl Grid {
             min = min.below();
             size.1 += 1;
         }
-        if [size.0, size.1, size.2]
-            .iter()
-            .any(|&v| !(1..=48).contains(&v))
+        if structure
+            && [size.0, size.1, size.2]
+                .iter()
+                .any(|&v| !(1..=48).contains(&v))
         {
             return Err("layout exceeds structure block limits".into());
+        }
+        if !structure
+            && (size.1 > 384
+                || i64::from(size.0) * i64::from(size.1) * i64::from(size.2) > 8_000_000)
+        {
+            return Err("schematic exceeds the simulation grid budget".into());
         }
         let mut grid = Self {
             cells: Vec::with_capacity(board.0.len() * 2),

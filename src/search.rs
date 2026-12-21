@@ -42,8 +42,13 @@ impl<const W: usize> Signal<W> {
 
     pub(crate) fn pack(spec: &[u8]) -> Self {
         assert_eq!(spec.len(), W * 64);
+        Self::from_fn(|i| spec[i])
+    }
+
+    pub(crate) fn from_fn(f: impl Fn(usize) -> u8) -> Self {
         let mut s = Self::default();
-        for (i, &v) in spec.iter().enumerate() {
+        for i in 0..W * 64 {
+            let v = f(i);
             assert!(v < 16);
             for (bit, plane) in s.0.iter_mut().enumerate() {
                 plane[i / 64] |= u64::from((v >> bit) & 1) << (i % 64);
@@ -240,7 +245,7 @@ pub fn synthesize(spec: &Spec, max_gates: usize) -> (Option<Circuit>, Stats) {
         return (
             Some(Circuit {
                 gates: vec![],
-                outputs: vec![id],
+                output: id,
             }),
             s.stats,
         );
@@ -251,7 +256,7 @@ pub fn synthesize(spec: &Spec, max_gates: usize) -> (Option<Circuit>, Stats) {
             return (
                 Some(Circuit {
                     gates: s.best[..count].to_vec(),
-                    outputs: vec![INPUTS + count - 1],
+                    output: INPUTS + count - 1,
                 }),
                 s.stats,
             );
@@ -309,7 +314,7 @@ mod tests {
         for (spec, cost) in costs {
             let solution = synthesize(&spec, 2).0.unwrap();
             assert_eq!(solution.gates.len(), cost);
-            crate::specs::verify(&solution, &[spec]).unwrap();
+            crate::specs::verify(&solution, &spec).unwrap();
         }
     }
     #[test]

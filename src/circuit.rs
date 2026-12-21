@@ -27,7 +27,7 @@ pub struct Gate {
 #[derive(Debug, Default)]
 pub struct Circuit {
     pub gates: Vec<Gate>,
-    pub outputs: Vec<Id>,
+    pub output: Id,
 }
 
 pub fn name(id: Id) -> String {
@@ -44,7 +44,7 @@ pub fn name(id: Id) -> String {
 }
 
 impl Circuit {
-    pub fn evaluate(&self, a: u8, b: u8) -> Vec<u8> {
+    pub fn evaluate(&self, a: u8, b: u8) -> u8 {
         let mut values = vec![a, b, 15, 1, 0, 0, 0];
         for gate in &self.gates {
             let (r, s) = (values[gate.rear], values[gate.side]);
@@ -54,7 +54,7 @@ impl Circuit {
                 Mode::Compare => 0,
             });
         }
-        self.outputs.iter().map(|&id| values[id]).collect()
+        values[self.output]
     }
 
     pub fn depth(&self) -> usize {
@@ -62,7 +62,7 @@ impl Circuit {
         for gate in &self.gates {
             depths.push(1 + depths[gate.rear].max(depths[gate.side]));
         }
-        self.outputs.iter().map(|&id| depths[id]).max().unwrap_or(0)
+        depths[self.output]
     }
 }
 
@@ -87,14 +87,6 @@ impl fmt::Display for Circuit {
                 name(g.side)
             )?;
         }
-        write!(
-            f,
-            "  output = {}",
-            self.outputs
-                .iter()
-                .map(|&id| name(id))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
+        write!(f, "  output = {}", name(self.output))
     }
 }

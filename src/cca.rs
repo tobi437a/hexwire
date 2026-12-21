@@ -117,6 +117,12 @@ fn differences(y: i32, board: &mut Layout, slice: &Slice, generate_y: i32, trans
     }
 }
 
+pub(crate) fn half_stage() -> Result<Layout, String> {
+    let mut board = Layout::default();
+    differences(0, &mut board, &Slice::synthesize()?, 1, false);
+    Ok(board)
+}
+
 fn digit(y: i32, board: &mut Layout, slice: &Slice) {
     differences(y, board, slice, 1, true);
     let mut put = |x, h, z, b: Block| board.0.push((Pos(x, y + h, z), b));

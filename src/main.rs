@@ -1,5 +1,6 @@
 mod cca;
 mod circuit;
+mod compiler;
 mod compose;
 mod design;
 mod fabric;
@@ -20,6 +21,7 @@ mod tile;
 
 use design::{Constraints, InputMode, RankMode};
 use search::{LIMIT, synthesize};
+use specs::Targets;
 use std::{env, fs, process::ExitCode};
 use tile::{TileAxis, TileSpec};
 
@@ -27,19 +29,31 @@ use help::{CCA_HELP, DESIGN_HELP, HELP, PROBE_HELP, SOLVE_HELP};
 
 fn read_table(args: &mut impl Iterator<Item = String>) -> Result<Vec<u8>, String> {
     let path = args.next().ok_or("missing table path")?;
-    let text = fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
-    specs::parse_design_table(&text).map_err(|e| format!("{path}: {e}"))
+    specs::load_target(std::path::Path::new(&path))
 }
 
 #[derive(Default)]
 struct Exports {
     svg: Option<String>,
     nbt: Option<String>,
+    litematic: Option<String>,
 }
 
 impl Exports {
     fn parse(&mut self, flag: &str, args: &mut impl Iterator<Item = String>) -> Result<(), String> {
+        let path = args
+            .next()
+            .filter(|s| !s.starts_with("--"))
+            .ok_or_else(|| format!("missing path for {flag}"))?;
+        if [&self.nbt, &self.svg, &self.litematic]
+            .into_iter()
+            .flatten()
+            .any(|other| other == &path)
+        {
+            return Err("use different files for each export".into());
+        }
         let slot = match flag {
+            "--litematic" => &mut self.litematic,
             "--svg" => &mut self.svg,
             "--nbt" => &mut self.nbt,
             _ => unreachable!(),
@@ -47,13 +61,14 @@ impl Exports {
         if slot.is_some() {
             return Err(format!("repeated {flag}"));
         }
-        let path = args
-            .next()
-            .filter(|s| !s.starts_with("--"))
-            .ok_or_else(|| format!("missing path for {flag}"))?;
         *slot = Some(path);
-        if self.svg == self.nbt {
-            return Err("use different files for SVG and NBT".into());
+        Ok(())
+    }
+
+    fn save_litematic(&self, grid: &grid::Grid) -> Result<(), String> {
+        if let Some(file) = &self.litematic {
+            fs::write(file, nbt::litematic(grid)?).map_err(|e| format!("{file}: {e}"))?;
+            println!("Saved {file}.");
         }
         Ok(())
     }
@@ -79,10 +94,14 @@ fn parse_size(s: &str) -> Option<layout::Footprint> {
     Some(layout::Footprint(dim(w)?, dim(l)?))
 }
 
-fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
+fn run_design(
+    mut args: impl Iterator<Item = String>,
+    mut program: Targets,
+    wire: bool,
+) -> Result<(), String> {
     let mut export = Exports::default();
-    let mut targets = Vec::new();
-    let mut names = Vec::new();
+    let compiled = !program.tables.is_empty();
+    let mut emit = None;
     let mut verbose = false;
     let mut slices = 1usize;
     let mut explicit_height = None;
@@ -90,6 +109,9 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let mut max = None;
     let mut depth = None;
     let mut limits = Constraints::default();
+    if wire {
+        limits.inputs = InputMode::Wire;
+    }
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--max" | "--depth" => {
@@ -176,22 +198,40 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
                 )
             }
             "--verbose" => verbose = true,
-            "--svg" | "--nbt" => export.parse(&arg, &mut args)?,
-            "--table" => {
-                targets.push(read_table(&mut args)?);
-                names.push("table".to_owned());
+            "--svg" | "--nbt" | "--litematic" => export.parse(&arg, &mut args)?,
+            "--emit-tables" if compiled && emit.is_none() => {
+                emit = Some(
+                    args.next()
+                        .filter(|s| !s.starts_with('-'))
+                        .ok_or("expected an output directory")?,
+                );
             }
-            flag if flag.starts_with('-') => {
-                return Err(format!("unknown design option '{flag}', see design --help"));
+            "--table" if !compiled => program.push("table".into(), read_table(&mut args)?),
+            name if !compiled && !name.starts_with('-') => {
+                program.push(arg.clone(), specs::design_builtin(name)?);
             }
-            name => {
-                targets.push(specs::design_builtin(name)?);
-                names.push(arg);
-            }
+            _ => return Err(format!("unknown design option '{arg}', see design --help")),
         }
     }
-    if !(1..=2).contains(&targets.len()) {
-        return Err("design expects one or two targets".into());
+    program.align()?;
+    let Targets {
+        names,
+        tables: targets,
+    } = program;
+    if let Some(dir) = emit {
+        fs::create_dir_all(&dir).map_err(|e| format!("{dir}: {e}"))?;
+        for (i, (name, table)) in names.iter().zip(&targets).enumerate() {
+            let path = std::path::Path::new(&dir).join(format!("O{}_{name}.hex", i + 1));
+            let mut text = String::new();
+            for row in table.as_chunks::<16>().0 {
+                for &v in row {
+                    text.push(char::from_digit(v.into(), 16).unwrap());
+                }
+                text.push('\n');
+            }
+            fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+            println!("Saved {}.", path.display());
+        }
     }
     if slices > 1 && limits.tile.is_none() {
         return Err("--slices requires --tile".into());
@@ -212,10 +252,6 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     if options.planar && limits.torches {
         return Err("--torches requires spatial search, remove --2d".into());
     }
-    if targets.len() > 1 && targets.iter().any(|t| t.len() == 1024) {
-        return Err("four-mode design needs one 1024-row target".into());
-    }
-    specs::align_tables(&mut targets);
     let flag = targets
         .iter()
         .position(|t| t.iter().all(|v| matches!(v, 0 | 15)));
@@ -239,13 +275,17 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let rows = targets[0].len();
     if rows == 1024 {
         println!("Select mode 0, 1, 2 or 3 with C (low bit) and D (high bit), each 0 or 15.");
-        if names[0] == "alu4" {
+        if !compiled && names[0] == "alu4" {
             println!("Modes in order: clamped A-B, zero, capped A+B, B.");
-        } else if names[0] == "alu-mix" {
+        } else if !compiled && names[0] == "alu-mix" {
             println!("Modes in order: capped A+B, clamped A-B, minimum, maximum.");
         }
     }
-    if verbose || (d.devices <= stages::MAX_DEVICES && export.svg.is_none() && export.nbt.is_none())
+    if verbose
+        || (d.devices <= stages::MAX_DEVICES
+            && export.svg.is_none()
+            && export.nbt.is_none()
+            && export.litematic.is_none())
     {
         println!("{d:#}");
     } else {
@@ -307,8 +347,12 @@ fn run_design(mut args: impl Iterator<Item = String>) -> Result<(), String> {
         None
     };
     export.save_plan(&d.layout, d.depth, &names)?;
+    let board = assembled.as_ref().unwrap_or(&d.layout);
+    if export.litematic.is_some() {
+        export.save_litematic(&grid::Grid::new(board)?)?;
+    }
     if let Some(path) = export.nbt {
-        save(path, assembled.as_ref().unwrap_or(&d.layout), limits.inputs)?;
+        save(path, board, limits.inputs)?;
     }
     Ok(())
 }
@@ -408,7 +452,7 @@ fn run_solve(mut args: impl Iterator<Item = String>) -> Result<(), String> {
             format!("no solution with at most {max} comparators")
         }
     })?;
-    specs::verify(&circuit, &[target])?;
+    specs::verify(&circuit, &target)?;
     println!("{circuit}\nVerified all 256 input pairs.");
     Ok(())
 }
@@ -421,7 +465,15 @@ fn run() -> Result<(), String> {
         "" | "help" | "-h" | "--help" => HELP,
         "route" if !help => return route::run(args),
         "route" => help::ROUTE_HELP,
-        "design" if !help => return run_design(args),
+        "compile" if !help => {
+            let path = args.next().ok_or(help::COMPILE_HELP)?;
+            let source = fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
+            return compiler::parse(&source)
+                .map_err(|e| format!("{path}:{e}"))?
+                .compile(args);
+        }
+        "compile" => help::COMPILE_HELP,
+        "design" if !help => return run_design(args, Targets::default(), false),
         "design" => DESIGN_HELP,
         "cca" if !help => return cca::run(args),
         "cca" => CCA_HELP,
@@ -434,7 +486,11 @@ fn run() -> Result<(), String> {
                 ["sat-add", "excess"]
             };
             if !help {
-                return run_design(names.map(String::from).into_iter().chain(args));
+                return run_design(
+                    names.map(String::from).into_iter().chain(args),
+                    Targets::default(),
+                    false,
+                );
             }
             println!("hexwire {command} runs design {}.", names.join(" "));
             DESIGN_HELP

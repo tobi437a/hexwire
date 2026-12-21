@@ -171,7 +171,7 @@ pub(super) fn remap(mut board: Layout, address: Block, maps: &[[u8; 16]]) -> Lay
     board
 }
 
-pub(super) fn build(targets: &[Vec<u8>], inputs: InputMode) -> Layout {
+pub(crate) fn build(targets: &[Vec<u8>], inputs: InputMode) -> Layout {
     let mut board = Layout::default();
     let input = match inputs {
         InputMode::Wire => InputWire,

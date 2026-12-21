@@ -21,6 +21,8 @@ These are 512-trial measurements in vanilla Java 26.4.1. Wire timings exclude th
 
 ## Design your own
 
+Write `output enabled = abs(A - B) <= 2` in a [Hexwire program](docs/language.md) to detect nearby values. Run `cargo run --release --locked -- compile examples/programs/near.hw --inputs wire --3d --torches --nbt near.nbt`. The same language handles [four-way selection](examples/programs/alu.hw) and [8-bit multiplication](examples/programs/product.hw).
+
 With stable Rust installed, run these from the repository folder.
 
 ```sh
@@ -44,6 +46,8 @@ Use a third input to [switch between two operations](docs/selectors.md), or two 
 Try `design within:2 --inputs wire --3d --torches` or `design alu-mix --inputs wire --3d` for capped addition, clamped subtraction, minimum and maximum. The [synthesis guide](docs/synthesis.md) covers custom tables and the automatic lookup fallback. It can build any pair of 256-row outputs with unrestricted ports and enough space. The 4 × 4-bit multiplier takes 6,002 devices and peaked at 228 game ticks.
 
 ## Measured in Minecraft
+
+The [8-bit multiplier](verification/fixtures/product8.litematic) produced the correct 16-bit result in all 64 vanilla trials. It takes 27,590 devices and peaked at 1,478 game ticks. See [wiring and limits](docs/language.md#two-8-bit-inputs).
 
 The [mixed ALU](docs/alu.md#combining-arithmetic-and-comparisons) went from 158 devices to [102](verification/fixtures/alu_mix_opt.nbt) and from 60 to 46 peak game ticks. Glitch trials rose from 659 to 1,689 out of 4,352. The [124-device alternative](verification/fixtures/alu_mix_low.nbt) kept the 46-tick peak and reduced glitch trials to 551.
 

@@ -1,6 +1,6 @@
 # Using Hexwire
 
-[Project overview](../README.md) · [Benchmarks and verification](../verification/README.md) · [Carry-cancel adders](cca.md) · [Routing into an existing machine](routing.md)
+[Project overview](../README.md) · [Expression language](language.md) · [Benchmarks and verification](../verification/README.md) · [Carry-cancel adders](cca.md) · [Routing into an existing machine](routing.md)
 
 ## Load a structure
 
@@ -14,7 +14,7 @@ Try A = 9 and B = 7 on the [half adder](../examples/spatial_adder.svg). The sum 
 
 ## Design CLI
 
-Use stable Rust from the repository root. Start with `cargo run --release --locked -- design min max` for a text plan. Add `--svg sort.svg --nbt sort.nbt` to save both files. Exports and builds above 24 devices print a short report by default. Add `--verbose` to include the text plan and available gate equations. Use [`route SITE`](routing.md) for exact ports, obstacles and per-output deadlines.
+Use stable Rust from the repository root. Start with `cargo run --release --locked -- design min max` for a text plan or [`compile FILE.hw`](language.md) for your own expressions. Add `--svg sort.svg --nbt sort.nbt --litematic sort.litematic` to save all three formats. Exports and builds above 24 devices print a short report by default. Add `--verbose` for the text plan and available gate equations. Use [`route SITE`](routing.md) for fixed ports, obstacles and deadlines.
 
 | To build | Use after `cargo run --release --locked --` |
 | --- | --- |

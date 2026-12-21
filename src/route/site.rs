@@ -229,9 +229,7 @@ impl Site {
                     return Err("invalid module name".into());
                 }
                 let table = if let Some(file) = target.strip_prefix('@') {
-                    specs::parse_design_table(
-                        &fs::read_to_string(base.join(file)).map_err(|e| format!("{file}: {e}"))?,
-                    )?
+                    specs::load_target(&base.join(file))?
                 } else {
                     specs::design_builtin(target)?
                 };

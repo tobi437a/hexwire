@@ -30,6 +30,7 @@ Use one directive per line. Blank lines and text following `#` are ignored. Name
 | `bus input 0 2 2 west 4 A B` | Place the first port at the given coordinates. Each following port advances by the pitch along +Z on west/east faces or +X on north/south faces. Also accepts `bus output`. |
 | `module hi max A B` | Synthesize one wire-input result. Use an input or a previous result for each operand. |
 | `module lo @map.hex A B` | Load a [truth table](guide.md) relative to the site file. Supply 2, 3 or 4 operands for 256, 512 or 1,024 rows. Any operands after the first two must be binary. |
+| `module lo @map.hw A B` | Compile a [single-pad expression](language.md) relative to the site file. Supply operands in the same order as a table. |
 | `module diff sub hi B at 6 0 5 south` | Pin the minimum corner of the module including supports and rotate its normal eastward flow to the south. Unpinned modules may also be mirrored. |
 | `forbid 3 0 4 4 4 5` | Leave this inclusive box empty, even of support blocks. Omit the second corner to reserve one cell. |
 | `keep stone 12 0 3 12 3 3` | Model existing stone or glass. These cells participate in simulation, are marked K in the plan and are omitted from NBT and material counts. |

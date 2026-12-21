@@ -1,6 +1,6 @@
 use crate::{
     circuit::Circuit,
-    search::{Spec, table, table3},
+    search::{Spec, table},
 };
 
 pub fn builtin(name: &str) -> Result<Spec, String> {
@@ -60,28 +60,47 @@ pub fn builtin(name: &str) -> Result<Spec, String> {
 }
 
 pub fn design_builtin(name: &str) -> Result<Vec<u8>, String> {
-    match name {
-        "alu-mix" => Ok([
-            table(|a, b| (a + b).min(15)),
-            table(u8::saturating_sub),
-            table(u8::min),
-            table(u8::max),
-        ]
-        .concat()),
-        "alu4" => Ok([
-            table(u8::saturating_sub),
-            table(|_, _| 0),
-            table(|a, b| (a + b).min(15)),
-            table(|_, b| b),
-        ]
-        .concat()),
-        "full-sum" => Ok(table3(|a, b, c| (a + b + u8::from(c > 0)) % 16)),
-        "full-carry" => Ok(table3(|a, b, c| {
-            15 * u8::from(a + b + u8::from(c > 0) >= 16)
-        })),
-        "full-diff" => Ok(table3(|a, b, c| (16 + a - b - u8::from(c > 0)) % 16)),
-        "full-borrow" => Ok(table3(|a, b, c| 15 * u8::from(a < b + u8::from(c > 0)))),
-        _ => builtin(name).map(|s| s.to_vec()),
+    let source = match name {
+        "alu-mix" => include_str!("../examples/programs/alu.hw"),
+        "alu4" => {
+            "input A:hex input B:hex input m:bits[2]
+                   output y = match m {0=>sat_sub(A,B),1=>0,2=>sat_add(A,B),3=>B}"
+        }
+        "full-sum" => "input A:hex input B:hex input C:bit output sum = A+B+C",
+        "full-carry" => "input A:hex input B:hex input C:bit output carry = A+B+C >= 16",
+        "full-diff" => "input A:hex input B:hex input C:bit output diff = A-B-C",
+        "full-borrow" => "input A:hex input B:hex input C:bit output borrow = A < B+C",
+        _ => return builtin(name).map(|s| s.to_vec()),
+    };
+    crate::compiler::parse(source)?.single_table()
+}
+
+#[derive(Default)]
+pub struct Targets {
+    pub names: Vec<String>,
+    pub tables: Vec<Vec<u8>>,
+}
+
+impl Targets {
+    pub fn push(&mut self, name: String, table: Vec<u8>) {
+        self.names.push(name);
+        self.tables.push(table);
+    }
+
+    pub fn align(&mut self) -> Result<(), String> {
+        if !(1..=2).contains(&self.tables.len()) {
+            return Err("design expects one or two targets".into());
+        }
+        let rows = self.tables.iter().map(Vec::len).max().unwrap();
+        if rows == 1024 && self.tables.len() > 1 {
+            return Err("four-mode design needs one 1024-row target".into());
+        }
+        for table in &mut self.tables {
+            if table.len() < rows {
+                table.extend_from_within(..);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -103,29 +122,26 @@ pub fn parse_design_table(text: &str) -> Result<Vec<u8>, String> {
     }
 }
 
-pub fn align_tables(tables: &mut [Vec<u8>]) {
-    if tables.iter().any(|t| t.len() == 512) {
-        for t in tables {
-            if t.len() == 256 {
-                t.extend_from_within(..);
-            }
-        }
-    }
-}
-
-pub fn verify(circuit: &Circuit, specs: &[Spec]) -> Result<(), String> {
+pub fn verify(circuit: &Circuit, spec: &Spec) -> Result<(), String> {
     for a in 0..16 {
         for b in 0..16 {
-            let outputs = circuit.evaluate(a, b);
-            if !outputs.iter().copied().eq(specs
-                .iter()
-                .map(|t| t[usize::from(a) * 16 + usize::from(b)]))
-            {
-                return Err(format!("verification failed at A={a}, B={b}: {outputs:?}"));
+            let output = circuit.evaluate(a, b);
+            if output != spec[usize::from(a) * 16 + usize::from(b)] {
+                return Err(format!("verification failed at A={a}, B={b}: {output}"));
             }
         }
     }
     Ok(())
+}
+
+pub fn load_target(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let result = if path.extension().is_some_and(|ext| ext == "hw") {
+        crate::compiler::parse(&text).and_then(|p| p.single_table())
+    } else {
+        parse_design_table(&text)
+    };
+    result.map_err(|e| format!("{}: {e}", path.display()))
 }
 
 #[cfg(test)]
@@ -145,7 +161,7 @@ mod tests {
             assert!(synthesize(&t, n - 1).0.is_none());
             let solution = synthesize(&t, n).0.unwrap();
             assert_eq!(solution.gates.len(), n);
-            verify(&solution, &[t]).unwrap();
+            verify(&solution, &t).unwrap();
         }
     }
     #[test]
@@ -159,7 +175,7 @@ mod tests {
             .try_into()
             .unwrap();
         let c = synthesize(&t, 0).0.unwrap();
-        assert_eq!(c.outputs, [B]);
-        verify(&c, &[t]).unwrap();
+        assert_eq!(c.output, B);
+        verify(&c, &t).unwrap();
     }
 }

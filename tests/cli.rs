@@ -9,6 +9,7 @@ fn cli() -> Command {
 fn help_starts_with_builds_and_groups_options_by_command() {
     for (command, expected) in [
         ("--help", "design min max"),
+        ("compile", "--emit-tables"),
         ("design", "--glitch-free"),
         ("route", "module result sub A B"),
         ("solve", "logical comparators"),
@@ -76,6 +77,67 @@ fn reads_custom_table() {
             .unwrap()
             .contains("2 logical comparators")
     );
+}
+
+#[test]
+fn compiler_labels_tables_and_exports_the_verified_grid() {
+    let dir = std::env::temp_dir().join(format!("hexwire-program-{}", std::process::id()));
+    let nbt = dir.join("near.nbt");
+    let lite = dir.join("near.litematic");
+    let out = cli()
+        .args([
+            "compile",
+            "examples/programs/near.hw",
+            "--inputs",
+            "wire",
+            "--3d",
+            "--torches",
+            "--emit-tables",
+        ])
+        .arg(&dir)
+        .arg("--nbt")
+        .arg(&nbt)
+        .arg("--litematic")
+        .arg(&lite)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("O1 = enabled"));
+    assert_eq!(
+        unpack(&fs::read(&nbt).unwrap()),
+        unpack(&fs::read("verification/fixtures/within_two.nbt").unwrap())
+    );
+    let data = unpack(&fs::read(&lite).unwrap());
+    for key in [
+        "BlockStates",
+        "BlockStatePalette",
+        "TileEntities",
+        "minecraft:redstone_torch",
+    ] {
+        assert!(data.windows(key.len()).any(|s| s == key.as_bytes()));
+    }
+    let table = dir.join("O1_enabled.hex");
+    let expected: String = (0..256_i32)
+        .map(|i| {
+            if (i / 16 - i % 16).abs() <= 2 {
+                'f'
+            } else {
+                '0'
+            }
+        })
+        .collect();
+    assert_eq!(
+        fs::read_to_string(&table).unwrap().replace('\n', ""),
+        expected
+    );
+    for path in [nbt, lite, table] {
+        fs::remove_file(path).unwrap();
+    }
+    fs::remove_dir(dir).unwrap();
 }
 
 #[test]
@@ -158,24 +220,31 @@ fn check_fixtures(routed: bool) {
     for line in include_str!("../verification/exports.txt").lines() {
         let mut args = line.split_whitespace();
         let name = args.next().unwrap();
-        let with_svg = match args.next() {
-            Some("nbt") => false,
+        let kind = args.next();
+        let with_svg = match kind {
+            Some("nbt" | "litematic") => false,
             Some("nbt+svg") => true,
             _ => panic!("missing export type in {line}"),
         };
         if (args.clone().next() == Some("route")) != routed {
             continue;
         }
-        let dir = if std::path::Path::new(&format!("examples/{name}.nbt")).exists() {
+        let extension = if kind == Some("litematic") {
+            "litematic"
+        } else {
+            "nbt"
+        };
+        let dir = if std::path::Path::new(&format!("examples/{name}.{extension}")).exists() {
             "examples"
         } else {
             "verification/fixtures"
         };
-        let path = std::env::temp_dir().join(format!("hexwire-{name}-{}.nbt", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("hexwire-{name}-{}.{extension}", std::process::id()));
         let svg = path.with_extension("svg");
         let plan_path = format!("{dir}/{name}.svg");
         let mut command = cli();
-        command.args(args).arg("--nbt").arg(&path);
+        command.args(args).arg(format!("--{extension}")).arg(&path);
         if with_svg {
             command.arg("--svg").arg(&svg);
         }
@@ -188,6 +257,9 @@ fn check_fixtures(routed: bool) {
         let report = String::from_utf8(out.stdout).unwrap();
         assert!(!report.contains("arrows point to outputs"), "{line}");
         assert!(report.contains("Verified"), "{line}");
+        if name == "product8" {
+            assert!(report.contains("Verified all 65536") && report.contains("4 gold pads"));
+        }
         if routed {
             assert!(report.contains("65536 ordered transitions"), "{report}");
             if name == "tiled2_route_difference" {
@@ -200,7 +272,7 @@ fn check_fixtures(routed: bool) {
         }
         let data = fs::read(&path).unwrap();
         fs::remove_file(path).unwrap();
-        let example = fs::read(format!("{dir}/{name}.nbt")).unwrap();
+        let example = fs::read(format!("{dir}/{name}.{extension}")).unwrap();
         assert_eq!(unpack(&data), unpack(&example), "{name}");
         if with_svg {
             let plan = fs::read_to_string(&svg).unwrap();

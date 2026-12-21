@@ -1,0 +1,12 @@
+input A: hex
+input B: hex
+input mode: bits[2]
+
+output result: hex
+
+result = match mode {
+    0 => sat_add(A, B),
+    1 => sat_sub(A, B),
+    2 => min(A, B),
+    3 => max(A, B),
+}

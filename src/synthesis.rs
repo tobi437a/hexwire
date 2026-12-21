@@ -1,7 +1,7 @@
 mod dag;
 mod modes;
 pub mod optimize;
-mod rom;
+pub(crate) mod rom;
 use crate::{
     design::{Constraints, Design, RankMode},
     grid::Grid,

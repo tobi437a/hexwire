@@ -108,3 +108,12 @@ limit devices 1";
     assert_eq!(build(spec).unwrap().layout.devices(), 1);
     assert!(build(&spec.replace("0 0 0 east", "1 0 0 east")).is_err());
 }
+
+#[test]
+fn single_output_programs_are_module_targets() {
+    let site=parse("area 12 6 10\nbus input 0 2 2 west 4 A B\nmodule near @../programs/near.hw A B\noutput near 11 3 4 east").unwrap();
+    assert_eq!(
+        site.modules[0].table,
+        crate::specs::builtin("within:2").unwrap()
+    );
+}

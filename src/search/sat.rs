@@ -136,7 +136,7 @@ fn at_size(spec: &Spec, count: usize) -> Result<Option<Circuit>, String> {
         if *result == target {
             return Ok(Some(Circuit {
                 gates,
-                outputs: vec![INPUTS + count - 1],
+                output: INPUTS + count - 1,
             }));
         }
         row = (0..256).find(|&r| result.at(r) != spec[r]).unwrap();
@@ -166,7 +166,7 @@ fn agrees_with_enumeration() {
             synthesize(&spec, 3).0.as_ref().map(size)
         );
         if let Some(c) = result {
-            crate::specs::verify(&c, &[spec]).unwrap();
+            crate::specs::verify(&c, &spec).unwrap();
         }
     }
 }

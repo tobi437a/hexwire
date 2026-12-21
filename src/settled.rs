@@ -9,7 +9,7 @@ use crate::{
         Dir, Layout,
     },
     physical::Compiled,
-    search::{Signal, table, table3},
+    search::Signal,
 };
 use std::sync::OnceLock;
 
@@ -150,38 +150,15 @@ pub(crate) fn plan(three_input: bool) -> &'static TransitionPlan {
 }
 
 pub(crate) fn inputs_for<const W: usize>() -> [Signal<W>; INPUTS] {
-    if W == 16 {
-        let signal = |f: fn(usize) -> u8| Signal::pack(&(0..1024).map(f).collect::<Vec<_>>());
-        [
-            signal(|i| (i / 16 % 16) as u8),
-            signal(|i| (i % 16) as u8),
-            Signal::constant(15),
-            Signal::constant(1),
-            Signal::default(),
-            signal(|i| (i / 256 % 2 * 15) as u8),
-            signal(|i| (i / 512 * 15) as u8),
-        ]
-    } else if W == 4 {
-        [
-            Signal::pack(&table(|a, _| a)),
-            Signal::pack(&table(|_, b| b)),
-            Signal::constant(15),
-            Signal::constant(1),
-            Signal::default(),
-            Signal::default(),
-            Signal::default(),
-        ]
-    } else {
-        [
-            Signal::pack(&table3(|a, _, _| a)),
-            Signal::pack(&table3(|_, b, _| b)),
-            Signal::constant(15),
-            Signal::constant(1),
-            Signal::default(),
-            Signal::pack(&table3(|_, _, c| c)),
-            Signal::default(),
-        ]
-    }
+    [
+        Signal::from_fn(|i| (i / 16 % 16) as u8),
+        Signal::from_fn(|i| (i % 16) as u8),
+        Signal::constant(15),
+        Signal::constant(1),
+        Signal::default(),
+        Signal::from_fn(|i| (i / 256 % 2 * 15) as u8),
+        Signal::from_fn(|i| (i / 512 * 15) as u8),
+    ]
 }
 
 pub(crate) fn plans(rows: usize) -> &'static [TransitionPlan] {
@@ -599,7 +576,7 @@ mod tests {
             (Pos(3, 0, 0), Comparator(West, Compare)),
             (Pos(4, 0, 0), Pad),
         ]);
-        let targets = [table(|a, _| a).to_vec()];
+        let targets = [crate::search::table(|a, _| a).to_vec()];
         let c = Compiled::build(&layout, 1).unwrap();
         let samples = std::cell::RefCell::new(Vec::new());
         let result = c.check_bounded(&targets, |t| {

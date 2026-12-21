@@ -25,12 +25,19 @@ public class Probe {
     public static void main(String[] args) throws Exception {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+        if (WORD) WordProbe.prepare();
         var storage = LevelStorageSource.createDefault(Path.of(".")).createAccess("world");
         var packs = ServerPacksSource.createPackRepository(storage);
         MinecraftServer.spin(thread -> {
             var server = GameTestServer.create(thread, storage, packs, Optional.of("hexwire:clock"), false, 1);
-            Probe probe = new Probe(Arrays.asList(args).contains("--stress"));
-            server.addTickable(() -> probe.tick(server));
+            boolean stress = Arrays.asList(args).contains("--stress");
+            if (WORD) {
+                var probe = new WordProbe(stress);
+                server.addTickable(() -> probe.tick(server));
+            } else {
+                var probe = new Probe(stress);
+                server.addTickable(() -> probe.tick(server));
+            }
             return server;
         });
     }
@@ -116,7 +123,7 @@ public class Probe {
                     if (floor.is(Blocks.CONCRETE.orange())) b.add(pos);
                     if (floor.is(Blocks.CONCRETE.lime())) c.add(pos);
                     if (floor.is(Blocks.SMOOTH_STONE)) {
-                        if (!ROM && !name.equals("in_range") && !name.equals("custom") && AbstractContainerMenu.getRedstoneSignalFromBlockEntity(world.getBlockEntity(pos)) != 15)
+                        if (!WORD && !ROM && !name.equals("in_range") && !name.equals("custom") && AbstractContainerMenu.getRedstoneSignalFromBlockEntity(world.getBlockEntity(pos)) != 15)
                             throw new AssertionError("Missing full barrel at " + pos);
                         constants++;
                     }
@@ -139,6 +146,7 @@ public class Probe {
                     || name.endsWith("sort") || name.equals("overflow");
             int outputs = tiled2 ? (threeInput ? 3 : 2)
                     : (tables.isEmpty() ? (twoOutputs ? 2 : 1) : tables.size());
+            if (WORD) outputs=4;
             if (CCA) {
                 boolean cancel = name.startsWith("cca");
                 int digits = Character.digit(name.charAt(cancel ? 3 : 5),10);
@@ -161,7 +169,7 @@ public class Probe {
             if (tiled2) {
                 if (a.size() != 2 || b.size() != 2 || (threeInput ? c.size() != 1 : !c.isEmpty()))
                     throw new AssertionError("Unexpected tiled2 I/O counts for " + name);
-            } else if (!CCA && !name.startsWith("old_") && !name.startsWith("reference") && !name.equals("v2_adder")
+            } else if (!WORD && !CCA && !name.startsWith("old_") && !name.startsWith("reference") && !name.equals("v2_adder")
                     && (a.size()>1 || b.size()>1 || c.size()>1))
                 throw new AssertionError("Expected one shared input per variable");
             System.out.printf("HEXWIRE %s %dx%dx%d comparators=%d repeaters=%d torches=%d inputs=%d/%d/%d%s%s fixed barrels=%d pads=%s%n",
@@ -478,6 +486,7 @@ public class Probe {
         return build;
     }
 
+    static final boolean WORD = Files.exists(Path.of("product.litematic"));
     static final boolean ROM = Files.exists(Path.of("rom.txt"));
     static final boolean ALU = Files.exists(Path.of("alu.txt"));
     static final List<String> ALUS = List.of("alu_small","alu_low","alu_bus","alu_arith","alu_arith_low","alu_mix","alu_mix_opt","alu_mix_low");

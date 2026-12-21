@@ -1,4 +1,5 @@
 alu_mix                    nbt      design alu-mix --3d --inputs wire --flow
+alu_mix                    nbt      compile examples/programs/alu.hw --3d --flow
 alu_mix_opt                nbt      design alu-mix --3d --inputs wire --flow --optimize
 alu_mix_low                nbt      design alu-mix --3d --inputs wire --flow --optimize --glitch-free
 alu_small                  nbt+svg  design alu4 --inputs wire --3d --max 5
@@ -83,10 +84,12 @@ wire_sort                  nbt      design --2d min max --inputs wire
 wire_split_add             nbt      design --2d sat-add excess --inputs wire
 wire_subtractor            nbt+svg  design wrap-sub borrow --3d --inputs wire --internal-flag --max 6
 rom_product                nbt      design mul-lo mul-hi --inputs wire --rom
+product8                   litematic compile examples/programs/product.hw
 rom_xor                    nbt      design xor --rom
 equal                      nbt+svg  design eq --inputs wire --3d --torches
 unequal                    nbt      design ne --inputs wire --3d --torches
 within_two                 nbt+svg  design within:2 --inputs wire --3d --torches
+within_two                 nbt      compile examples/programs/near.hw --inputs wire --3d --torches
 in_range                   nbt      design range:3:9 --inputs wire --3d --torches
 abs_equal                  nbt      design abs eq --inputs wire --3d --torches
 rom_remap                  nbt      design --table examples/tables/remap.hex --inputs wire

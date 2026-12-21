@@ -170,10 +170,7 @@ impl Classes {
         }
         let mut gates = vec![];
         let output = emit(root, &best, &mut vec![None; best.len()], &mut gates);
-        Circuit {
-            gates,
-            outputs: vec![output],
-        }
+        Circuit { gates, output }
     }
 }
 
@@ -284,12 +281,12 @@ mod tests {
         for name in ["min", "max", "sat-add", "excess", "abs", "carry"] {
             let t = crate::specs::builtin(name).unwrap();
             let c = solve(&t, 6).unwrap_or_else(|| panic!("no solution for {name}"));
-            crate::specs::verify(&c, &[t]).unwrap();
+            crate::specs::verify(&c, &t).unwrap();
             assert!(solve(&t, 1).is_none());
         }
         let wrap = crate::specs::builtin("wrap").unwrap();
         let c = solve(&wrap, MAX).expect("wrapping sum");
         assert!(c.gates.len() <= MAX);
-        crate::specs::verify(&c, &[wrap]).unwrap();
+        crate::specs::verify(&c, &wrap).unwrap();
     }
 }

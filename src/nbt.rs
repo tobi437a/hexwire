@@ -160,11 +160,7 @@ pub fn encode(
         comparators += usize::from(matches!(block, Block::Comparator(..)));
         repeaters += usize::from(matches!(block, Block::Repeater(..)));
         torches += usize::from(block == Block::Torch);
-        let state = state(grid, pos, block);
-        let idx = palette.iter().position(|v| *v == state).unwrap_or_else(|| {
-            palette.push(state);
-            palette.len() - 1
-        });
+        let idx = index(&mut palette, state(grid, pos, block));
         placed.push(([x - x0, y - y0, z - z0], idx as i32, block));
     }
     let mut n = Nbt::default();
@@ -172,58 +168,22 @@ pub fn encode(
     n.int("DataVersion", 3955); // Java 1.21.1
     let size = [w, h, l];
     n.xyz("size", size);
-    n.list("palette", COMPOUND, palette.len());
-    for State(name, props) in palette {
-        n.string("Name", &format!("minecraft:{name}"));
-        if !props.is_empty() {
-            n.tag(COMPOUND, "Properties");
-            for (key, value) in props {
-                n.string(key, value);
-            }
-            n.end();
-        }
-        n.end();
-    }
+    n.palette("palette", palette);
     placed.sort_by_key(|(pos, ..)| pos[1]);
     n.list("blocks", COMPOUND, placed.len());
     for (pos, state, block) in placed {
         n.xyz("pos", pos);
         n.int("state", state);
-        let label = match block {
-            Block::Source(id @ (A | B | C)) => Some(crate::circuit::name(id)),
-            Block::Barrel(level) => Some(level.to_string()),
-            _ => None,
-        };
-        if let Some(name) = label {
+        if let Some(name) = barrel(block) {
             n.tag(COMPOUND, "nbt");
-            n.string("id", "minecraft:barrel");
-            n.string("CustomName", &format!(r#"{{"text":"{name}"}}"#));
-            if let Block::Barrel(level) = block {
-                // Each unstackable item fills one of the 27 slots.
-                let slots = match level {
-                    0 => 0,
-                    1 => 1,
-                    15 => 27,
-                    _ => 2 * (level - 1),
-                };
-                n.list("Items", COMPOUND, usize::from(slots));
-                for slot in 0..slots {
-                    n.tag(1, "Slot");
-                    n.0.push(slot);
-                    n.string("id", "minecraft:wooden_shovel");
-                    n.int("count", 1);
-                    n.end();
-                }
-            }
+            n.barrel(block, &name);
             n.end();
         }
         n.end();
     }
     n.list("entities", COMPOUND, 0);
     n.end();
-    let mut gzip = GzEncoder::new(Vec::new(), Compression::default());
-    gzip.write_all(&n.0).map_err(|e| e.to_string())?;
-    let data = gzip.finish().map_err(|e| e.to_string())?;
+    let data = n.compress()?;
     Ok(Structure {
         data,
         size,
@@ -231,4 +191,143 @@ pub fn encode(
         repeaters,
         torches,
     })
+}
+
+fn barrel(block: Block) -> Option<String> {
+    match block {
+        Block::Source(id @ (A | B | C)) => Some(crate::circuit::name(id)),
+        Block::Barrel(level) => Some(level.to_string()),
+        _ => None,
+    }
+}
+
+impl Nbt {
+    fn barrel(&mut self, block: Block, name: &str) {
+        self.string("id", "minecraft:barrel");
+        self.string("CustomName", &format!(r#"{{"text":"{name}"}}"#));
+        if let Block::Barrel(level) = block {
+            // Each unstackable item fills one of the 27 slots.
+            let slots = match level {
+                0 => 0,
+                1 => 1,
+                15 => 27,
+                _ => 2 * (level - 1),
+            };
+            self.list("Items", COMPOUND, usize::from(slots));
+            for slot in 0..slots {
+                self.tag(1, "Slot");
+                self.0.push(slot);
+                self.string("id", "minecraft:wooden_shovel");
+                self.int("count", 1);
+                self.end();
+            }
+        }
+    }
+    fn palette(&mut self, key: &str, palette: Vec<State>) {
+        self.list(key, COMPOUND, palette.len());
+        for State(name, props) in palette {
+            self.string("Name", &format!("minecraft:{name}"));
+            if !props.is_empty() {
+                self.tag(COMPOUND, "Properties");
+                for (key, value) in props {
+                    self.string(key, value);
+                }
+                self.end();
+            }
+            self.end();
+        }
+    }
+    fn compress(self) -> Result<Vec<u8>, String> {
+        let mut gzip = GzEncoder::new(Vec::new(), Compression::default());
+        gzip.write_all(&self.0).map_err(|e| e.to_string())?;
+        gzip.finish().map_err(|e| e.to_string())
+    }
+    fn point(&mut self, name: &str, Pos(x, y, z): Pos) {
+        self.tag(COMPOUND, name);
+        self.int("x", x);
+        self.int("y", y);
+        self.int("z", z);
+        self.end();
+    }
+}
+
+fn index(palette: &mut Vec<State>, v: State) -> usize {
+    palette.iter().position(|s| *s == v).unwrap_or_else(|| {
+        palette.push(v);
+        palette.len() - 1
+    })
+}
+
+// Single-region Litematic. Index zero is air. Unlike modern chunk sections,
+// palette indices here straddle word boundaries, least significant bits first.
+pub fn litematic(grid: &Grid) -> Result<Vec<u8>, String> {
+    let Pos(w, h, l) = grid.size;
+    let volume = w * h * l;
+    let Pos(x0, y0, z0) = grid.min;
+    let mut palette = vec![State("air", vec![])];
+    let mut blocks = Vec::with_capacity(grid.cells.len());
+    let mut entities = vec![];
+    for &(p @ Pos(x, y, z), b) in &grid.cells {
+        let (x, y, z) = (x - x0, y - y0, z - z0);
+        blocks.push((
+            ((y * l + z) * w + x) as usize,
+            index(&mut palette, state(grid, p, b)),
+        ));
+        if let Some(name) = barrel(b) {
+            entities.push((x, y, z, b, name))
+        }
+    }
+    let bits = ((palette.len() - 1).ilog2() + 1).max(2) as usize;
+    let mut data = vec![0u64; (volume as usize * bits).div_ceil(64)];
+    for (slot, value) in blocks {
+        let bit = slot * bits;
+        let offset = bit % 64;
+        data[bit / 64] |= (value as u64) << offset;
+        if offset + bits > 64 {
+            data[bit / 64 + 1] |= (value as u64) >> (64 - offset);
+        }
+    }
+    let mut n = Nbt::default();
+    n.tag(COMPOUND, "");
+    n.int("Version", 6);
+    n.int("SubVersion", 1);
+    n.int("MinecraftDataVersion", 3955);
+    n.tag(COMPOUND, "Metadata");
+    n.string("Name", "Hexwire");
+    n.string("Author", "Hexwire");
+    n.string("Description", "Analog redstone");
+    n.int("RegionCount", 1);
+    n.int("TotalVolume", volume);
+    n.int("TotalBlocks", grid.cells.len() as i32);
+    n.point("EnclosingSize", grid.size);
+    for field in ["TimeCreated", "TimeModified"] {
+        n.tag(4, field);
+        n.0.extend(0i64.to_be_bytes())
+    }
+    n.end();
+    n.tag(COMPOUND, "Regions");
+    n.tag(COMPOUND, "Circuit");
+    n.point("Position", Pos(0, 0, 0));
+    n.point("Size", grid.size);
+    n.palette("BlockStatePalette", palette);
+    n.tag(12, "BlockStates");
+    n.0.extend((data.len() as i32).to_be_bytes());
+    for word in data {
+        n.0.extend(word.to_be_bytes())
+    }
+    for key in ["Entities", "PendingBlockTicks", "PendingFluidTicks"] {
+        n.list(key, COMPOUND, 0);
+    }
+    n.list("TileEntities", COMPOUND, entities.len());
+    for (x, y, z, b, name) in entities {
+        n.int("x", x);
+        n.int("y", y);
+        n.int("z", z);
+        n.barrel(b, &name);
+        n.end();
+    }
+    n.end();
+    n.end();
+    n.end();
+    n.compress()
 }

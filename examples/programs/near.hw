@@ -1,0 +1,1 @@
+output enabled = abs(A - B) <= 2

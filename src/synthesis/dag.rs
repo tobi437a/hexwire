@@ -290,7 +290,7 @@ pub(super) fn route_circuit(
 ) -> Option<Design> {
     let cells: Vec<_> = c.gates.iter().copied().map(Cell::Logic).collect();
     let mut options = vec![];
-    variants(&cells, &c.outputs, limits, &mut options);
+    variants(&cells, &[c.output], limits, &mut options);
     place(options, targets, limits)
 }
 

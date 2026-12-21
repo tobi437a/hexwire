@@ -382,7 +382,10 @@ impl Compiled {
     }
 
     pub fn build(board: &Layout, expected_pads: usize) -> Result<Self, String> {
-        let grid = Grid::new(board)?;
+        Self::from_grid(Grid::new(board)?, expected_pads)
+    }
+
+    pub fn from_grid(grid: Grid, expected_pads: usize) -> Result<Self, String> {
         let links = connections(&grid)?;
         let mut pads = vec![];
         let mut devices = vec![];

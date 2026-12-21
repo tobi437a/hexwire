@@ -5,6 +5,7 @@ pub const HELP: &str = "Hexwire | Analog redstone for Minecraft Java Edition
   hexwire design alu4 --inputs wire --3d --nbt alu.nbt
   hexwire cca --slices 4 --nbt adder16.nbt
 
+  compile  Compile an expression file, see compile --help
   design   Build one or two outputs from named targets or hex tables
   route    Connect modules at fixed ports, see route --help
   cca      Add one to four hex digits with carry-in and wire inputs
@@ -14,7 +15,7 @@ Run hexwire design --help for targets, wiring and search options.";
 
 pub const DESIGN_HELP: &str = "hexwire design TARGET [TARGET] [options]
 
-Each target names an output pad, in order. Use --table FILE for a custom pad.
+Each target names an output pad, in order. Use --table FILE for .hex or single-pad .hw.
   A, B        min max abs sub cmp complement sat-add excess wrap carry
               wrap-sub borrow generate propagate cancel
               eq ne within:N range:LOW:HIGH (inclusive on A, bounds 0..15)
@@ -31,6 +32,7 @@ Each target names an output pad, in order. Use --table FILE for a custom pad.
 
 Build
   --nbt FILE          Save a Java structure
+  --litematic FILE    Save a Litematica schematic
   --svg FILE          Save a layer plan for one slice
   --verbose           Include the network and text plan when exporting
   --inputs wire       Drive input stones instead of the default barrels
@@ -63,7 +65,7 @@ Build a carry-cancel adder with wire inputs. Each slice adds one hex digit.
 The default is four digits (16 bits). The lowest digit goes at the bottom.";
 
 pub const SOLVE_HELP: &str = "hexwire solve TARGET [--max N] [--sat | --beam]
-Use a two-input target from design --help or --table FILE (256 hex digits).
+Use a two-input target from design --help or --table FILE (.hw or .hex, 256 rows).
 Enumerate 0..6 logical comparators (default limit 4).
   --sat   Prove the minimum count or rule out counts through the bound (0..6)
   --beam  Heuristic search with a larger bound (0..12), no minimality proof
@@ -80,6 +82,15 @@ Specify one slice, including supports. Faces point out of the area.
   output result 11 3 4 east ticks 8 strength 15
 
 Use input NAME X Y Z FACE for individual ports. Repeat output lines for fan-out.
-Use a target or @file.hex and earlier signal names for each module.
+Use a target, @file.hw or @file.hex and earlier signal names for each module.
 Optional directives include forbid X Y Z [X Y Z], keep stone|glass X Y Z [X Y Z],
 limit comparators N, and stack x|y|z PITCH COPIES. See docs/routing.md.";
+
+pub const COMPILE_HELP: &str = "hexwire compile FILE.hw [design options] [--emit-tables DIR]
+  output enabled = abs(A - B) <= 2
+
+Omit inputs for two hex inputs A and B. Use bit or bits[2] for controls.
+Use --emit-tables DIR to also save each output digit as O1_NAME.hex, etc.
+Control programs default to wire inputs. See design --help and docs/language.md.
+For two uint8 inputs, use + and * with a uint8 or uint16 output.
+Word builds use wire inputs and support --litematic FILE.";
