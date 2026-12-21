@@ -45,6 +45,8 @@ Try `design carry --2d --pareto` to [compare designs](docs/optimization.md). Add
 
 Use a third input to [switch between two operations](docs/selectors.md), or two control bits for a [four-operation ALU](docs/alu.md). Run `cargo run --release --locked -- design alu4 --inputs wire --3d --glitch-free --nbt alu.nbt` for subtraction, clear, capped addition and pass B.
 
+Try [experimental instant wire](docs/instant.md) with `hexwire instant bus --nbt bus.nbt`. All three taps changed in the same game tick at strength 4 across 12 placements. Requesting strength 14 added one repeater and two ticks.
+
 ## From comparisons to lookup tables
 
 [Equality](verification/fixtures/equal.svg) uses four comparators and a torch. Add a second pad with `design abs eq --inputs wire --3d --torches` to read both the distance and the equality flag with the same five devices.

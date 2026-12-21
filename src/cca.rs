@@ -18,14 +18,12 @@ mod flags;
 pub use flags::place_flags;
 
 const PITCH: i32 = 4;
-const MAX_DIGITS: usize = 4;
+pub(crate) const MAX_DIGITS: usize = 4;
 
-// Search the modes of the two opposed magnitude comparators and the
-// carry-adjusted sum branches. Both magnitudes also feed the flag repeaters.
-// Sharing those signals avoids a separate half adder in every digit.
+// The two opposed comparators must subtract. Compare would pass a
+// nonzero tie when both rails must float. Only the sum needs mode search.
+#[derive(Clone, Copy)]
 struct Slice {
-    generate: Mode,
-    cancel: Mode,
     high: Mode,
     low: Mode,
     merge: Mode,
@@ -55,39 +53,58 @@ impl Slice {
         {
             return Err("invalid carry-cancel decomposition".into());
         }
-        for bits in 0..32 {
-            let [generate, cancel, high, low, merge] =
+        let excess = b.apply(&x, Sub);
+        let deficit = x.apply(&b, Sub);
+        if excess.boost() != g || deficit.boost() != k {
+            return Err("invalid opposing differences".into());
+        }
+        for bits in 0..8 {
+            let [high, low, merge] =
                 std::array::from_fn(|i| if bits & (1 << i) == 0 { Compare } else { Sub });
-            let excess = b.apply(&x, generate);
-            let deficit = x.apply(&b, cancel);
-            if excess.boost() != g || deficit.boost() != k {
-                continue;
-            }
             let above = excess.apply(&no_cin, high);
             let below = inputs[FULL].apply(&deficit.apply(&cin, low).max(&cout), merge);
             if above.max(&below) == sum {
-                return Ok(Self {
-                    generate,
-                    cancel,
-                    high,
-                    low,
-                    merge,
-                });
+                return Ok(Self { high, low, merge });
             }
         }
         Err("no carry-cancel slice matches all 512 rows".into())
     }
 }
 
-fn differences(y: i32, board: &mut Layout, slice: &Slice, generate_y: i32, transport: bool) {
+#[derive(Clone, Copy)]
+enum Operation {
+    Sum(Slice),
+    Flag { borrow: bool, raw: bool },
+}
+
+impl Operation {
+    fn sum(self) -> bool {
+        matches!(self, Self::Sum(_))
+    }
+
+    fn borrow(self) -> bool {
+        matches!(self, Self::Flag { borrow: true, .. })
+    }
+
+    fn raw(self) -> bool {
+        matches!(self, Self::Flag { raw: true, .. })
+    }
+}
+
+fn differences(y: i32, board: &mut Layout, generate_y: i32, output: Operation) {
     let mut put = |x, h, z, b: Block| board.0.push((Pos(x, y + h, z), b));
     let buf = Comparator(West, Compare);
     let sub = Comparator(West, Sub);
-    // Fan 15-A and B out onto two decks, computing both differences in parallel.
-    put(0, 0, 0, Barrel(15));
-    put(0, 0, -1, InputWire(A));
-    put(1, 0, -1, Wire);
-    put(1, 0, 0, sub);
+    // Borrow compares B with A instead of 15-A. Equal digits propagate.
+    if output.borrow() {
+        put(0, 0, 0, InputWire(A));
+        put(1, 0, 0, buf);
+    } else {
+        put(0, 0, 0, Barrel(15));
+        put(0, 0, -1, InputWire(A));
+        put(1, 0, -1, Wire);
+        put(1, 0, 0, sub);
+    }
     put(0, 0, 2, InputWire(B));
     put(1, 0, 2, buf);
     put(2, 0, 0, Solid);
@@ -99,39 +116,47 @@ fn differences(y: i32, board: &mut Layout, slice: &Slice, generate_y: i32, trans
         }
         put(4, h, other, Solid);
         put(4, h, 1, Wire);
-        put(
-            4,
-            h,
-            z,
-            Comparator(West, if z == 2 { slice.generate } else { slice.cancel }),
-        );
+        put(4, h, z, sub);
         put(5, h, z, Solid);
-        if !transport {
-            continue;
-        }
-        put(5, h, z + h, Comparator(dir, Compare));
-        put(5, h, z + 2 * h, Solid);
-        if h == 1 {
-            put(5, 0, z, Wire);
+        if output.sum() {
+            put(5, h, z + h, Comparator(dir, Compare));
+            put(5, h, z + 2 * h, Solid);
+            if h == 1 {
+                put(5, 0, z, Wire);
+            }
         }
     }
 }
 
-pub(crate) fn half_stage() -> Result<Layout, String> {
+pub(crate) fn half_stage(generate_y: i32) -> Layout {
     let mut board = Layout::default();
-    differences(0, &mut board, &Slice::synthesize()?, 1, false);
-    Ok(board)
+    differences(
+        0,
+        &mut board,
+        generate_y,
+        Operation::Flag {
+            borrow: false,
+            raw: false,
+        },
+    );
+    board
 }
 
-fn digit(y: i32, board: &mut Layout, slice: &Slice) {
-    differences(y, board, slice, 1, true);
+fn digit(y: i32, board: &mut Layout, output: Operation) {
+    differences(y, board, 1, output);
     let mut put = |x, h, z, b: Block| board.0.push((Pos(x, y + h, z), b));
     let buf = Comparator(West, Compare);
     let sub = Comparator(West, Sub);
+    if !output.sum() {
+        put(5, 0, 2, Wire);
+    }
     put(6, 0, 2, Repeater(West, 1));
     put(6, -1, 0, Wire);
     put(7, -1, 0, Repeater(West, 1));
 
+    let Operation::Sum(slice) = output else {
+        return;
+    };
     // Transport each magnitude losslessly, one comparator per three cells.
     put(5, 0, 4, Wire);
     for x in 6..=11 {
@@ -191,10 +216,10 @@ fn digit(y: i32, board: &mut Layout, slice: &Slice) {
     put(14, 1, -1, Repeater(North, 1));
 }
 
-fn assemble(n: i32, slice: &Slice) -> Layout {
+fn assemble(n: i32, output: Operation) -> Layout {
     let mut board = Layout::default();
     for i in 0..n {
-        digit(PITCH * i, &mut board, slice);
+        digit(PITCH * i, &mut board, output);
     }
     // Cin starts at -2. K injects at 4i-1, G at 4i, so even the last
     // tap is within 14 hops. Glass prevents a higher digit driving a lower one.
@@ -204,6 +229,22 @@ fn assemble(n: i32, slice: &Slice) -> Layout {
             board.0.push((p, Wire));
             board.0.push((p.below(), Glass));
         }
+    }
+    if !output.sum() {
+        // Inject directly at the foot and decode only once at the last tap.
+        let top = PITCH * (n - 1);
+        board.0.extend([
+            (Pos(6, -2, 2), InputWire(C)),
+            (Pos(8, top, 2), Comparator(West, Sub)),
+        ]);
+        if output.raw() {
+            board.0.push((Pos(9, top, 2), Pad));
+        } else {
+            board
+                .0
+                .extend([(Pos(9, top, 2), Repeater(West, 1)), (Pos(10, top, 2), Pad)]);
+        }
+        return board;
     }
     board.0.push((Pos(0, -2, 4), InputWire(C)));
     board.0.push((Pos(1, -2, 4), Repeater(West, 1)));
@@ -221,7 +262,7 @@ fn assemble(n: i32, slice: &Slice) -> Layout {
 
 // Sweep all 512 local rows at each position against the Cartesian product
 // of the other digits' K/P/G classes. Check every pad, not only the active one.
-fn verify(c: &Compiled, n: usize) -> Result<usize, String> {
+fn verify(c: &Compiled, n: usize, output: Operation) -> Result<usize, String> {
     let inputs = inputs_for::<8>();
     let contexts = 3_usize.pow(n as u32 - 1);
     for active in 0..n {
@@ -238,23 +279,41 @@ fn verify(c: &Compiled, n: usize) -> Result<usize, String> {
                     let t = pattern % 3;
                     pattern /= 3;
                     a[i] = Signal::constant([0, 8, 15][t]);
-                    b[i] = Signal::constant([0, 7, 15][t]);
+                    b[i] = Signal::constant(if output.borrow() {
+                        [15, 8, 0][t]
+                    } else {
+                        [0, 7, 15][t]
+                    });
                 }
-                let sums: [u8; 512] =
-                    std::array::from_fn(|r| a[i].at(r) + b[i].at(r) + carry.at(r) / 15);
-                targets.push(Signal::pack(&sums.map(|x| x % 16)));
-                carry = Signal::pack(&sums.map(|x| 15 * (x / 16)));
+                if output.borrow() {
+                    let borrows: [u8; 512] = std::array::from_fn(|r| {
+                        15 * u8::from(a[i].at(r) < b[i].at(r) + carry.at(r) / 15)
+                    });
+                    carry = Signal::pack(&borrows);
+                } else {
+                    let sums: [u8; 512] =
+                        std::array::from_fn(|r| a[i].at(r) + b[i].at(r) + carry.at(r) / 15);
+                    if output.sum() {
+                        targets.push(Signal::pack(&sums.map(|x| x % 16)));
+                    }
+                    carry = Signal::pack(&sums.map(|x| 15 * (x / 16)));
+                }
             }
             // On the highest layer the north carry pad scans before the sum.
-            targets.insert(n - 1, carry);
+            targets.insert(if output.sum() { n - 1 } else { 0 }, carry);
             let vals = c.settled_by(|p, id| match id {
                 A => a[(p.1 / PITCH) as usize],
                 B => b[(p.1 / PITCH) as usize],
                 _ => inputs[id],
             });
             for (&pad, t) in c.pads.iter().zip(targets) {
-                if vals[pad] != t {
-                    let r = (0..512).find(|&r| vals[pad].at(r) != t.at(r)).unwrap();
+                let actual = if output.raw() {
+                    vals[pad].boost()
+                } else {
+                    vals[pad]
+                };
+                if actual != t {
+                    let r = (0..512).find(|&r| actual.at(r) != t.at(r)).unwrap();
                     return Err(format!(
                         "pad {:?} got {} expected {} for {:?} {:?} cin {}",
                         c.grid.cells[pad].0,
@@ -269,6 +328,14 @@ fn verify(c: &Compiled, n: usize) -> Result<usize, String> {
         }
     }
     Ok(n * contexts * 512)
+}
+
+pub(crate) fn flag(n: usize, borrow: bool, raw: bool) -> Result<(Layout, usize, usize), String> {
+    let output = Operation::Flag { borrow, raw };
+    let board = assemble(n as i32, output);
+    let c = Compiled::build(&board, 1)?;
+    let rows = verify(&c, n, output)?;
+    Ok((board, c.levels.len(), rows))
 }
 
 pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> {
@@ -291,10 +358,11 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> {
         }
     }
     let n = n.unwrap_or(MAX_DIGITS);
-    let mut board = assemble(n as i32, &Slice::synthesize()?);
+    let output = Operation::Sum(Slice::synthesize()?);
+    let mut board = assemble(n as i32, output);
     profile.materialize(&mut board)?;
     let compiled = Compiled::build(&board, n + 1)?;
-    let rows = verify(&compiled, n)?;
+    let rows = verify(&compiled, n, output)?;
     let devices = board.devices();
     let depth = compiled.levels.len();
     let Pos(w, h, l) = compiled.grid.size;
@@ -321,19 +389,23 @@ mod tests {
     use super::*;
     #[test]
     fn one_span_has_constant_depth_and_independent_digits() {
-        let slice = Slice::synthesize().unwrap();
+        let output = Operation::Sum(Slice::synthesize().unwrap());
         for n in 1..=MAX_DIGITS {
-            let board = assemble(n as i32, &slice);
+            let board = assemble(n as i32, output);
             let c = Compiled::build(&board, n + 1).unwrap();
             assert_eq!(c.levels.len(), 9);
-            assert_eq!(verify(&c, n).unwrap(), [512, 3072, 13824, 55296][n - 1]);
+            assert_eq!(
+                verify(&c, n, output).unwrap(),
+                [512, 3072, 13824, 55296][n - 1]
+            );
         }
     }
     #[test]
     fn missing_cancel_injection_is_detected() {
-        let mut board = assemble(4, &Slice::synthesize().unwrap());
+        let output = Operation::Sum(Slice::synthesize().unwrap());
+        let mut board = assemble(4, output);
         board.0.retain(|&(p, _)| p != Pos(7, 3, 0));
         let c = Compiled::build(&board, 5).unwrap();
-        assert!(verify(&c, 4).is_err());
+        assert!(verify(&c, 4, output).is_err());
     }
 }

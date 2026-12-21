@@ -30,7 +30,7 @@ For example, set A to `0x12FF`, B to `0xED00` and Cin to 15. All four sums shoul
 
 ## How the carry crosses four digits without extra game ticks
 
-[The synthesizer](../src/cca.rs) searches 32 comparator-mode combinations on a fixed two-branch layout against the 512-row full-adder tables. For a digit total T = A + B, it shares the magnitudes max(T − 15, 0) and max(15 − T, 0) between the sum and the bus. Repeaters convert positive magnitudes to strength 15.
+[The synthesizer](../src/cca.rs) searches eight sum comparator settings on a fixed two-branch layout against the 512-row full-adder tables. For a digit total T = A + B, it shares the magnitudes max(T − 15, 0) and max(15 − T, 0) between the sum and the bus. Both magnitude comparators must subtract so a tie leaves both lines off. Repeaters convert positive magnitudes to strength 15. For just the final flag, see [experimental carry and borrow](instant.md).
 
 | Target | When active | Action |
 | --- | --- | --- |

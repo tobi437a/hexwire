@@ -138,7 +138,7 @@ impl Machine {
         let (width, inputs, outputs, cell) = if mul {
             (48, [8, -16], [-10, 10], cells::product(carry))
         } else {
-            (20, [2, -2], [6, -8], cells::add(carry)?)
+            (20, [2, -2], [6, -8], cells::add(carry))
         };
         let center = self.x + width / 2;
         self.x += width;

@@ -97,8 +97,8 @@ pub(super) fn product(high: bool) -> Layout {
 
 // Use the CCA's opposed differences. A positive excess enables the
 // wrapped branch (excess - 1) and masks the inverted deficit.
-pub(super) fn add(carry: bool) -> Result<Layout, String> {
-    let mut board = crate::cca::half_stage()?;
+pub(super) fn add(carry: bool) -> Layout {
+    let mut board = crate::cca::half_stage(1);
     for (_, b) in &mut board.0 {
         if matches!(b, InputWire(_)) {
             *b = Solid
@@ -181,5 +181,5 @@ pub(super) fn add(carry: bool) -> Result<Layout, String> {
     for (p, _) in &mut board.0 {
         *p = p.offset(0, 3, 12)
     }
-    Ok(board)
+    board
 }

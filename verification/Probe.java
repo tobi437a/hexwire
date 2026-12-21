@@ -32,7 +32,10 @@ public class Probe {
         MinecraftServer.spin(thread -> {
             var server = GameTestServer.create(thread, storage, packs, Optional.of("hexwire:clock"), false, 1);
             boolean stress = Arrays.asList(args).contains("--stress");
-            if (PRIMITIVES) {
+            if (Files.exists(Path.of("instant.txt"))) {
+                var probe = new InstantProbe(stress);
+                server.addTickable(() -> probe.tick(server));
+            } else if (PRIMITIVES) {
                 var probe = new PrimitiveProbe(stress);
                 server.addTickable(() -> probe.tick(server));
             } else if (WORD) {
@@ -80,16 +83,21 @@ public class Probe {
                 BlockPos cmp = pos.relative(d);
                 BlockPos brl = cmp.relative(d);
                 if (!world.getBlockState(cmp).isAir() || !world.getBlockState(brl).isAir()) continue;
-                world.setBlockAndUpdate(cmp.below(), Blocks.SMOOTH_STONE.defaultBlockState());
-                world.setBlockAndUpdate(brl.below(), Blocks.SMOOTH_STONE.defaultBlockState());
-                world.setBlockAndUpdate(cmp, Blocks.COMPARATOR.defaultBlockState()
-                        .setValue(ComparatorBlock.FACING, d));
-                world.setBlockAndUpdate(brl, Blocks.BARREL.defaultBlockState());
-                target.add(brl);
-                wireDriven = true;
+                attachReader(world,pos,d,target);
                 return;
             }
             throw new AssertionError("Cannot attach external wire driver to " + pos + " for " + name);
+        }
+
+        void attachReader(ServerLevel world, BlockPos pos, Direction d, List<BlockPos> target) {
+            BlockPos cmp = pos.relative(d), brl = cmp.relative(d);
+            world.setBlockAndUpdate(cmp.below(), Blocks.SMOOTH_STONE.defaultBlockState());
+            world.setBlockAndUpdate(brl.below(), Blocks.SMOOTH_STONE.defaultBlockState());
+            world.setBlockAndUpdate(cmp, Blocks.COMPARATOR.defaultBlockState()
+                    .setValue(ComparatorBlock.FACING, d));
+            world.setBlockAndUpdate(brl, Blocks.BARREL.defaultBlockState());
+            target.add(brl);
+            wireDriven = true;
         }
 
         void scan(ServerLevel world, BlockPos origin, int w, int h, int l) {
@@ -374,7 +382,10 @@ public class Probe {
                 case "reference", "sat_add", "old_sat_add", "v2_sat_add", "wire_sat_add" -> first == Math.min(x+y,15);
                 case "split_add", "v1_split_add", "wire_split_add" ->
                     first == Math.min(x+y,15) && read(world,1) == Math.max(0,x+y-15);
-                default -> first == (x+y)%16 && read(world,1) == (x+y>=16?15:0);
+                default -> {
+                    if (!name.endsWith("adder")) throw new AssertionError("Missing oracle for " + name);
+                    yield first == (x+y)%16 && read(world,1) == (x+y>=16?15:0);
+                }
             };
             measure(world, x, y, cin, elapsed, ok);
         }
@@ -561,7 +572,30 @@ public class Probe {
     final boolean record = Files.exists(Path.of("probes.txt"));
     int time=ROM ? -300 : -60;
 
+    int trials() { return CCA ? words.size() : order.size(); }
+
     Probe(boolean stress) {
+        if (CCA) {
+            var random = new Random(442);
+            for (int i=0; i<(stress?2016:512); i++) {
+                int a = random.nextInt(65536), b = random.nextInt(65536);
+                int cin = random.nextInt(2);
+                // Alternating Cin through all four propagates, then force a
+                // generate or cancel at each possible position below a run.
+                if (i%8 < 2) {
+                    if (i%8 == 1) a = words.get(i-1).a;
+                    b = 65535-a;
+                    cin = i%2;
+                } else if (i%8 < 6) {
+                    int shift = 4*(i%8-2);
+                    a = (a & ~(15 << shift)) | (8 << shift);
+                    b = (65535-a) + ((i/8%2 == 0 ? 1 : -1) << shift);
+                    cin = i/8%2;
+                }
+                words.add(new Word(a,b,cin));
+            }
+            return;
+        }
         if (ALU) {
             for (int i=0;i<1024;i++) order.add(i);
             Collections.shuffle(order,new Random(443));
@@ -619,26 +653,6 @@ public class Probe {
             Random rng3 = new Random(441);
             while (order3.size() < order.size()) order3.add(rng3.nextInt(512));
         }
-        if (CCA) {
-            var random = new Random(442);
-            for (int i=0; i<order.size(); i++) {
-                int a = random.nextInt(65536), b = random.nextInt(65536);
-                int cin = random.nextInt(2);
-                // Alternating Cin through all four propagates, then force a
-                // generate or cancel at each possible position below a run.
-                if (i%8 < 2) {
-                    if (i%8 == 1) a = words.get(i-1).a;
-                    b = 65535-a;
-                    cin = i%2;
-                } else if (i%8 < 6) {
-                    int shift = 4*(i%8-2);
-                    a = (a & ~(15 << shift)) | (8 << shift);
-                    b = (65535-a) + ((i/8%2 == 0 ? 1 : -1) << shift);
-                    cin = i/8%2;
-                }
-                words.add(new Word(a,b,cin));
-            }
-        }
     }
 
     Build find(String name) {
@@ -651,7 +665,7 @@ public class Probe {
         sources.add(find(baseline));
         for (String name : otherOutputs) sources.add(find(name));
         int quicker = 0, slower = 0, total = 0, peak = 0;
-        for (int i=0; i<order.size(); i++) {
+        for (int i=0; i<trials(); i++) {
             int ready = 0;
             for (Build b : sources) ready = Math.max(ready,b.delays.get(i));
             total += ready;
@@ -662,7 +676,7 @@ public class Probe {
         }
         String label = String.join("+",sources.stream().map(b -> b.name).toList());
         System.out.printf(Locale.ROOT,"HEXWIRE %s vs %s faster=%d same=%d slower=%d baseline_mean=%.3f baseline_peak=%d%n",
-                current.name, label, quicker, order.size()-quicker-slower, slower, (double)total/order.size(), peak);
+                current.name, label, quicker, trials()-quicker-slower, slower, (double)total/trials(), peak);
     }
 
     void tick(GameTestServer server) {
@@ -807,8 +821,8 @@ public class Probe {
         }
         if (time>=0) {
             int row=time/WINDOW, elapsed=time%WINDOW;
-            int value2=order.get(row), x2=value2/16, y2=value2%16;
-            int value3=ALU ? value2 : order3.get(row), c3=value3/256, x3=(value3%256)/16, y3=value3%16;
+            int value2=CCA ? 0 : order.get(row), x2=value2/16, y2=value2%16;
+            int value3=ALU || CCA ? value2 : order3.get(row), c3=value3/256, x3=(value3%256)/16, y3=value3%16;
             for (int i=0; i<builds.size(); i++) {
                 Build build=builds.get(row%2==0?i:builds.size()-1-i);
                 if (CCA) {
@@ -835,11 +849,11 @@ public class Probe {
                 build.sample(world,x,y,cin,row,elapsed);
             }
         }
-        if (++time==WINDOW*order.size()) {
+        if (++time==WINDOW*trials()) {
             if (record) {
                 try {
                     for (Build b:builds) Files.writeString(Path.of(b.name + ".trace"), b.trace);
-                    Files.writeString(Path.of("recorded.txt"), "Recorded " + order.size() + " trials per 3D build.");
+                    Files.writeString(Path.of("recorded.txt"), "Recorded " + trials() + " trials per 3D build.");
                 } catch (IOException e) { throw new IllegalStateException(e); }
                 server.halt(false);
                 return;
@@ -847,7 +861,7 @@ public class Probe {
             int errors=0;
             for (Build b:builds) {
                 System.out.printf(Locale.ROOT,"HEXWIRE %s failures=%d/%d worst=%d mean=%.3f game ticks glitch_trials=%d extra_changes=%d%n",
-                        b.name,b.failures,order.size(),b.worst,(double)b.total/order.size(),b.glitchTrials,b.extraChanges);
+                        b.name,b.failures,trials(),b.worst,(double)b.total/trials(),b.glitchTrials,b.extraChanges);
                 errors+=b.failures;
             }
             if (errors==0 && CCA) {
@@ -915,7 +929,7 @@ public class Probe {
                     compare(id,"wire_"+id);
             }
             if (errors==0) {
-                try {Files.writeString(Path.of("verified.txt"),"Verified " + order.size() + " trials per build.");}
+                try {Files.writeString(Path.of("verified.txt"),"Verified " + trials() + " trials per build.");}
                 catch (Exception e) {throw new RuntimeException(e);}
             }
             server.halt(false);

@@ -264,7 +264,7 @@ fn render(
         "North is up. Arrows point out. Use smooth stone under unmarked parts."
     };
     let devices = device_count(count);
-    let timing = if depth == 0 {
+    let timing = if depth == 0 && count != 0 {
         "sequence".into()
     } else {
         format!("depth {depth}")

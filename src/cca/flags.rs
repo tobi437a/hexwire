@@ -67,7 +67,6 @@ pub fn place_flags(targets: &[Vec<u8>], limits: Constraints) -> Option<Design> {
     }
     let position = targets.iter().position(|t| t == &propagate)?;
     let height = limits.height?;
-    let mut board = Layout::default();
     let extra = targets.get(1 - position);
     if extra.is_some_and(|t| t != &generate && t != &cancel) {
         return None;
@@ -79,7 +78,7 @@ pub fn place_flags(targets: &[Vec<u8>], limits: Constraints) -> Option<Design> {
     } else {
         h
     };
-    differences(0, &mut board, &Slice::synthesize().ok()?, upper, false);
+    let mut board = half_stage(upper);
     if limits.inputs == InputMode::Barrel {
         let mut readers = vec![];
         for (p, block) in &mut board.0 {

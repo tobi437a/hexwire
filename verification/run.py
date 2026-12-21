@@ -18,6 +18,7 @@ def fixture(name):
 
 parser = argparse.ArgumentParser()
 suite = parser.add_mutually_exclusive_group()
+suite.add_argument("--instant", action="store_true", help="Measure experimental links, recovery and rate limits")
 suite.add_argument("--primitives", action="store_true", help="Test exported components and memory sequences")
 suite.add_argument("--word", action="store_true", help="Compile and test the 8-bit multiplier schematic")
 suite.add_argument("--3d", dest="three_d", action="store_true",
@@ -32,7 +33,7 @@ parser.add_argument("--check", type=Path, nargs="+", metavar="FILE",
 parser.add_argument("--minecraft", type=Path, default=Path(os.environ.get("APPDATA", Path.home())) / ".minecraft")
 parser.add_argument("--jdk", type=Path, default=Path(shutil.which("javac") or "javac").resolve().parents[1])
 args = parser.parse_args()
-if args.check and (args.imports or args.primitives or args.word or args.cca or args.three_d):
+if args.check and (args.instant or args.imports or args.primitives or args.word or args.cca or args.three_d):
     parser.error("--check can only extend the general, ROM or ALU suite")
 args.alu = args.alu or args.imports
 tables = []
@@ -64,9 +65,26 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
     data = pack / "data/hexwire"
     (data / "test_instance").mkdir(parents=True)
     (data / "structure").mkdir()
-    if args.primitives:
-        subprocess.run(["cargo", "build", "--locked", "-j", "2"], cwd=ROOT, check=True)
-        exe = target / "debug" / ("hexwire.exe" if os.name == "nt" else "hexwire")
+    if args.instant or args.primitives or args.imports:
+        mode = "release" if args.imports else "debug"
+        subprocess.run(["cargo", "build", "--locked", "-j", "2", *(["--release"] if args.imports else [])],
+                       cwd=ROOT, check=True)
+        exe = target / mode / ("hexwire.exe" if os.name == "nt" else "hexwire")
+    if args.instant:
+        cases = {
+            "bus": "bus", "buffer": "bus --buffered", "boost": "bus --min 14",
+            "carry1": "carry --slices 1", "carry4": "carry",
+            "borrow1": "borrow --slices 1", "borrow4": "borrow",
+            "carry_raw4": "carry --raw", "borrow_raw4": "borrow --raw",
+            "plain": "prime", "prime": "prime", "observer": "observer", "rail": "rail",
+            "piston1": "piston --stages 1", "piston3": "piston",
+            "hybrid": "hybrid", "gated": "hybrid --buffered",
+        }
+        for key, command in cases.items():
+            subprocess.run([exe, "instant", *command.split(), "--nbt", data / "structure" / (key + ".nbt")],
+                           cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+        (work / "instant.txt").write_text("\n".join(cases), encoding="ascii")
+    elif args.primitives:
         cases = [(name, []) for name in ("wall-torch", "target", "locked", "feedback", "observer", "bulb", "piston", "rail")]
         for name, levels in [("repeater", range(1, 5)), ("furnace", range(16)),
                              ("lectern", range(1, 16)), ("cake", range(2, 15, 2))]:
@@ -99,8 +117,6 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
         if args.alu:
             (work / "alu.txt").touch()
         if args.imports:
-            subprocess.run(["cargo", "build", "--release", "--locked", "-j", "2"], cwd=ROOT, check=True)
-            exe = target / "release" / ("hexwire.exe" if os.name == "nt" else "hexwire")
             source = work / "import_original.litematic"
             subprocess.run([exe, "design", "alu-mix", "--3d", "--inputs", "wire", "--flow",
                             "--litematic", source], cwd=ROOT, check=True)
@@ -129,17 +145,19 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
     (work / "classpath.args").write_text('-cp "' + ('.' + os.pathsep + cp).replace("\\", "/") + '"')
     subprocess.run([str(bin_dir / "javac"), "-proc:none", "@classpath.args", "-d", ".",
                     str(ROOT / "verification/Probe.java"), str(ROOT / "verification/WordProbe.java"),
-                    str(ROOT / "verification/PrimitiveProbe.java")], cwd=work, check=True)
+                    str(ROOT / "verification/PrimitiveProbe.java"), str(ROOT / "verification/InstantProbe.java")], cwd=work, check=True)
     with (target / "gametest.log").open("w") as log:
         proc = subprocess.run([str(bin_dir / "java"), "-Xmx1G", "-XX:ActiveProcessorCount=2",
                                "-Djava.awt.headless=true", "@classpath.args", "Probe",
                                *(["--stress"] if args.stress else [])],
-                              cwd=work, stdout=log, stderr=subprocess.STDOUT, timeout=1200 if args.rom or args.word else 240)
+                              cwd=work, stdout=log, stderr=subprocess.STDOUT, timeout=1200 if args.rom or args.word or args.instant else 240)
     lines = (target / "gametest.log").read_text(errors="replace").splitlines()
     for line in lines:
         if "HEXWIRE" in line:
             print(line)
     result = work / ("recorded.txt" if args.three_d else "verified.txt")
+    if args.instant and (work / "instant.csv").exists():
+        shutil.copyfile(work / "instant.csv", target / "instant.csv")
     if proc.returncode or not result.exists():
         print("\n".join(lines[-30:]))
         raise SystemExit("Verification failed. See target/gametest.log")

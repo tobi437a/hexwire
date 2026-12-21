@@ -7,6 +7,7 @@ mod fabric;
 mod grid;
 mod help;
 mod import;
+mod instant;
 mod layout;
 mod nbt;
 mod physical;
@@ -469,6 +470,8 @@ fn run() -> Result<(), String> {
         "" | "help" | "-h" | "--help" => HELP,
         "analyze" | "optimize" if !help => return import::run(args, command == "optimize"),
         "analyze" | "optimize" => import::HELP,
+        "instant" if !help => return instant::run(args),
+        "instant" => instant::HELP,
         "primitive" if !help => return primitive::run(args),
         "primitive" => primitive::HELP,
         "route" if !help => return route::run(args),

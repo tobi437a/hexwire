@@ -25,7 +25,7 @@ pub const HELP: &str =
   piston, rail              Mechanical switch and nine-rail edge line
 See docs/primitives.md for controls and test sequences.";
 
-fn row(blocks: impl IntoIterator<Item = Block>) -> Layout {
+pub(crate) fn row(blocks: impl IntoIterator<Item = Block>) -> Layout {
     Layout(
         blocks
             .into_iter()
@@ -33,6 +33,30 @@ fn row(blocks: impl IntoIterator<Item = Block>) -> Layout {
             .map(|(i, b)| (Pos(i as i32, 0, 0), b))
             .collect(),
     )
+}
+
+pub(crate) fn edge(rails: usize) -> Layout {
+    let line = if rails == 0 {
+        vec![Wire]
+    } else {
+        vec![PoweredRail(West); rails]
+    };
+    row([InputWire(A)]
+        .into_iter()
+        .chain(line)
+        .chain([Observer(West), Pad]))
+}
+
+pub(crate) fn pistons(stages: i32) -> Layout {
+    let mut board = Layout(vec![(Pos(0, 0, 0), InputWire(A))]);
+    for i in 0..stages {
+        board.0.extend([
+            (Pos(3 * i + 1, 0, 0), StickyPiston(West)),
+            (Pos(3 * i + 2, 0, 0), Source(FULL)),
+        ]);
+    }
+    board.0.push((Pos(3 * stages + 1, 0, 0), Pad));
+    board
 }
 
 struct Part {
@@ -119,30 +143,16 @@ fn part(name: &str, delay: Option<u8>, level: Option<u8>) -> Result<Part, String
             ]),
             "Holds the highest A. Clear with A off and B on, then release B before writing.",
         ),
-        "observer" => (
-            row([input, Wire, Observer(West), Pad]),
-            "Pulses on changes in A's dust strength.",
-        ),
+        "observer" => (edge(0), "Pulses on changes in A's dust strength."),
         "bulb" => (
             row([input, Bulb, read, Pad]),
             "Each rising edge of A toggles the stored bit.",
         ),
         "piston" => (
-            Layout(vec![
-                (Pos(0, 0, 0), input),
-                (Pos(1, 0, 0), StickyPiston(West)),
-                (Pos(2, 0, 0), Source(FULL)),
-                (Pos(4, 0, 0), Pad),
-            ]),
+            pistons(1),
             "A moves the redstone block. Leave the gap before the output empty.",
         ),
-        "rail" => (
-            row([input]
-                .into_iter()
-                .chain([PoweredRail(West); 9])
-                .chain([Observer(West), Pad])),
-            "Pulses at the far end on both edges of A.",
-        ),
+        "rail" => (edge(9), "Pulses at the far end on both edges of A."),
         _ => return Err(format!("unknown primitive '{name}', see primitive --help")),
     };
     Ok(Part {

@@ -7,6 +7,7 @@ pub const HELP: &str = "Hexwire | Analog redstone for Minecraft Java Edition
 
   analyze  Inspect a feed-forward Litematic or Java structure
   optimize  Rewrite an imported circuit with fixed ports
+  instant  Experiment with binary links, priming and carry or borrow flags
   primitive  Export a component, including memory and edge detectors
   compile  Compile an expression file, see compile --help
   design   Build one or two outputs from named targets or hex tables

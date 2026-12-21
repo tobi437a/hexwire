@@ -9,6 +9,7 @@ fn cli() -> Command {
 fn help_starts_with_builds_and_groups_options_by_command() {
     for (command, expected) in [
         ("--help", "design min max"),
+        ("instant", "--stages"),
         ("analyze", "--pad"),
         ("optimize", "--preserve-ports"),
         ("compile", "--emit-tables"),
@@ -834,4 +835,37 @@ fn primitive_exports_share_block_entity_data() {
             );
         }
     }
+}
+
+#[test]
+fn instant_bus_exports_three_passive_pads() {
+    let path = std::env::temp_dir().join(format!("hexwire-bus-{}.nbt", std::process::id()));
+    let schematic = path.with_extension("litematic");
+    let plan = path.with_extension("svg");
+    let out = cli()
+        .args(["instant", "bus", "--nbt"])
+        .arg(&path)
+        .arg("--litematic")
+        .arg(&schematic)
+        .arg("--svg")
+        .arg(&plan)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{:?}", out.stderr);
+    let report = String::from_utf8(out.stdout).unwrap();
+    assert!(report.contains("three pads at 0/4") && report.contains("0 game ticks"));
+    for file in [path, schematic] {
+        let data = unpack(&fs::read(&file).unwrap());
+        fs::remove_file(file).unwrap();
+        for block in [
+            "minecraft:blue_concrete",
+            "minecraft:gold_block",
+            "minecraft:redstone_wire",
+        ] {
+            assert!(data.windows(block.len()).any(|b| b == block.as_bytes()));
+        }
+    }
+    let svg = fs::read_to_string(&plan).unwrap();
+    fs::remove_file(plan).unwrap();
+    assert!(svg.contains("depth 0") && svg.contains("O3"));
 }

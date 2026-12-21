@@ -76,7 +76,7 @@ The [flow adder](fixtures/flow_full_adder.svg) beat `wire_full_adder` on 114/512
 
 ## Multi-digit carry-cancel suite
 Run `python verification/run.py --cca` and add `--stress` for 2,016 trials. This separate suite drives one to four digits and compares two and four against ripple in the same 72-tick windows. [Results, trial mix and rail checks](../docs/cca.md#verification) use different inputs from the two-slice tests above.
-
+Run `python verification/run.py --instant` for [17 experimental links and controls](../docs/instant.md), each at four rotations and three positions. Add `--stress` for 64 cycles per setting and 512 mixed arithmetic trials per drive order. See `target/instant.csv` for delays and failed cycles, including deliberately fast inputs.
 ## Key paired A/B comparisons
 - The updated solver swapped the A and B barrels on `fast_adder` without changing the wiring. It averaged 7.453 ticks vs 7.457 for [its predecessor](before/v1_fast_adder.nbt) over 512 trials (79 faster, 78 slower). Over 2,016 trials the new build averaged 7.460 vs 7.401 (502 faster, 514 slower) with 591 vs 574 glitch trials. Both peaked at 10. The new 4 × 3 `low_carry` tied [the 3 × 4 build](before/v1_low_carry.nbt) on every trial with zero observed glitches.
 - Each `auto_` build competes against its matching `--2d` build above. In stress, wire minimum settled sooner on 1,404 trials and later on 0, wire sorter on 948/190 and full carry on 23/0. Barrel capped sum improved on 249 and regressed on 200 at a cost of five extra floor cells. Wire capped sum and wire carry saved two and four floor cells respectively with identical timing.
