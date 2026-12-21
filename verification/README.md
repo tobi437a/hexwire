@@ -1,6 +1,6 @@
 # Minecraft benchmarks
 
-[Project overview](../README.md) · [Usage guide](../docs/guide.md) · [Examples](../examples/) · [Benchmark fixtures](fixtures/) · [Earlier builds](before/)
+[Project overview](../README.md) · [Studio checks](../docs/studio.md#rebuild-and-check-the-download) · [Usage guide](../docs/guide.md) · [Examples](../examples/) · [Benchmark fixtures](fixtures/) · [Earlier builds](before/)
 
 The runner uses JDK 25 and Python 3.11+ with a temporary world under `target/` and logs to `target/gametest.log`. Structures export in Java 1.21.1 format (DataVersion 3955) and are tested in vanilla **Java Edition 26.4.1** via headless GameTest (`verification/run.py` + `verification/Probe.java`). Java 1.21.1 runtime compatibility is untested.
 

@@ -355,5 +355,5 @@ pub(super) fn build(
         "Read {} on {count} gold pads, low digit first from west to east.",
         out.name
     );
-    export.save_litematic(&c.grid)
+    export.save_schematics(&c.grid)
 }

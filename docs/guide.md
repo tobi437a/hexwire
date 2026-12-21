@@ -1,6 +1,6 @@
 # Using Hexwire
 
-[Project overview](../README.md) · [Expression language](language.md) · [Benchmarks and verification](../verification/README.md) · [Carry-cancel adders](cca.md) · [Routing into an existing machine](routing.md)
+[Project overview](../README.md) · [Offline 3D studio](studio.md) · [Expression language](language.md) · [Benchmarks and verification](../verification/README.md) · [Carry-cancel adders](cca.md) · [Routing into an existing machine](routing.md)
 
 ## Load a structure
 
@@ -14,7 +14,7 @@ Try A = 9 and B = 7 on the [half adder](../examples/spatial_adder.svg). The sum 
 
 ## Design CLI
 
-Use stable Rust from the repository root. To work from a schematic, [analyze the existing ports and optimize a copy](import.md). Start with `cargo run --release --locked -- design min max` for a text plan or [`compile FILE.hw`](language.md) for your own expressions. Add `--svg sort.svg --nbt sort.nbt --litematic sort.litematic` to save all three formats. Exports and builds above 24 devices print a short report by default. Add `--verbose` for the text plan and available gate equations. Use [`route SITE`](routing.md) for fixed ports, obstacles and deadlines.
+Use stable Rust from the repository root. To work from a schematic, [analyze the existing ports and optimize a copy](import.md). Start with `cargo run --release --locked -- design min max` for a text plan or [`compile FILE.hw`](language.md) for your own expressions. Add `--svg sort.svg --nbt sort.nbt --litematic sort.litematic --schem sort.schem` to save all four formats. Exports and builds above 24 devices print a short report by default. Add `--verbose` for the text plan and available gate equations. Use [`route SITE`](routing.md) for fixed ports, obstacles and deadlines.
 
 | To build | Use after `cargo run --release --locked --` |
 | --- | --- |
@@ -43,7 +43,7 @@ For [four operations](alu.md), use `alu4` or one 1,024-digit table with `--input
 - Use `--2d` for a quicker planar search or `--3d` for spatial search alone. `--height H` selects spatial search with 2–48 layers including supports. Spatial search can return a flat winner. Add `--torches` to allow standing torches. [Material profiles](primitives.md) add wall torches, constant options and repeater tuning.
 - Choose `--inputs barrel` (default) or `--inputs wire`. Use `--flow` for west inputs and east outputs. `--internal-flag` allows a staged binary output inside the footprint.
 - Use `--tile z:P` side by side (pitch 1–24) or `--tile y:P` vertically (pitch 2–24, spatial search). Both imply `--flow`. Vertical pitch also sets the default height limit. Chained carry or borrow needs wire inputs.
-- With `--tile`, `--slices N` assembles 1–16 copies and checks the structure size even during preview. The NBT includes the whole assembly. The SVG and timing cover one slice. For `cca`, both exports cover the whole adder.
+- With `--tile`, `--slices N` assembles 1–16 copies and checks the structure size even during preview. The NBT includes the whole assembly. The SVG and timing cover one slice. For `cca`, all exports cover the whole adder.
 
 ### Built-in targets
 | Target | Meaning | Target | Meaning |

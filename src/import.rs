@@ -23,6 +23,11 @@ use std::{
     path::Path,
 };
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn library_layout(bytes: &[u8]) -> Result<Layout, String> {
+    Ok(blocks::Board::read(&file::File::parse(bytes)?, &Ports::default())?.layout)
+}
+
 pub const HELP: &str = "hexwire analyze FILE [options]
 hexwire optimize FILE --preserve-ports [--fast | --glitch-free] --output NEW_FILE
 

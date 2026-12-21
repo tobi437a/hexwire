@@ -6,12 +6,12 @@ use crate::{
 use flate2::{Compression, write::GzEncoder};
 use std::io::Write;
 
+const DATA_VERSION: i32 = 3955; // Java 1.21.1
 const INT: u8 = 3;
 const STRING: u8 = 8;
 const LIST: u8 = 9;
 const COMPOUND: u8 = 10;
 
-// Structure block palettes only need ASCII names, integers, lists and compounds.
 #[derive(Default)]
 struct Nbt(Vec<u8>);
 
@@ -50,7 +50,7 @@ impl Nbt {
 }
 
 #[derive(PartialEq, Eq)]
-struct State(&'static str, Vec<(&'static str, &'static str)>);
+pub(crate) struct State(pub &'static str, pub Vec<(&'static str, &'static str)>);
 
 pub fn palette_entry(grid: &Grid, pos: Pos, block: Block) -> fastnbt::Value {
     use fastnbt::Value::{Compound, String};
@@ -71,7 +71,7 @@ pub fn palette_entry(grid: &Grid, pos: Pos, block: Block) -> fastnbt::Value {
     Compound(map)
 }
 
-fn state(grid: &Grid, pos: Pos, block: Block) -> State {
+pub(crate) fn state(grid: &Grid, pos: Pos, block: Block) -> State {
     let stone = match grid.at(pos.above()) {
         Some(Block::Source(A) | Block::InputWire(A)) => "blue_concrete",
         Some(Block::Source(B) | Block::InputWire(B)) => "orange_concrete",
@@ -227,7 +227,7 @@ pub fn encode(
     }
     let mut n = Nbt::default();
     n.tag(COMPOUND, "");
-    n.int("DataVersion", 3955); // Java 1.21.1
+    n.int("DataVersion", DATA_VERSION);
     let size = [w, h, l];
     n.xyz("size", size);
     n.palette("palette", palette);
@@ -238,7 +238,7 @@ pub fn encode(
         n.int("state", state);
         if let Some(name) = entity(block) {
             n.tag(COMPOUND, "nbt");
-            n.entity(block, &name);
+            n.entity(block, &name, true);
             n.end();
         }
         n.end();
@@ -266,9 +266,26 @@ fn entity(block: Block) -> Option<String> {
 }
 
 impl Nbt {
-    fn entity(&mut self, block: Block, name: &str) {
+    fn entity(&mut self, block: Block, name: &str, include_id: bool) {
+        let kind = match block {
+            Block::Lectern(_) => "minecraft:lectern",
+            Block::Furnace(_) => "minecraft:furnace",
+            _ => "minecraft:barrel",
+        };
+        if include_id {
+            self.string("id", kind);
+        } else {
+            self.string("Id", kind);
+            self.tag(COMPOUND, "Data");
+        }
+        self.payload(block, name);
+        if !include_id {
+            self.end();
+        }
+    }
+
+    fn payload(&mut self, block: Block, name: &str) {
         if let Block::Lectern(n) = block {
-            self.string("id", "minecraft:lectern");
             self.int("Page", i32::from(n) - 1);
             self.tag(COMPOUND, "Book");
             self.string("id", "minecraft:writable_book");
@@ -285,7 +302,6 @@ impl Nbt {
             return;
         }
         if let Block::Furnace(level) = block {
-            self.string("id", "minecraft:furnace");
             // Fill the output first. When both fuel and input are present,
             // a full output prevents smelting and preserves the signal.
             let mut items = if level == 0 {
@@ -307,7 +323,6 @@ impl Nbt {
             }
             return;
         }
-        self.string("id", "minecraft:barrel");
         self.string("CustomName", &format!(r#"{{"text":"{name}"}}"#));
         if let Block::Barrel(level) = block {
             // Each unstackable item fills one of the 27 slots.
@@ -384,11 +399,15 @@ pub fn pack(
     data
 }
 
-// Single-region Litematic. Index zero is air. Unlike modern chunk sections,
-// palette indices here straddle word boundaries, least significant bits first.
-pub fn litematic(grid: &Grid) -> Result<Vec<u8>, String> {
-    let Pos(w, h, l) = grid.size;
-    let volume = w * h * l;
+struct Volume {
+    palette: Vec<State>,
+    blocks: Vec<(usize, usize)>,
+    entities: Vec<(i32, i32, i32, Block, String)>,
+}
+
+// Air at index zero. X varies fastest in both schematic formats.
+fn volume_data(grid: &Grid) -> Volume {
+    let Pos(w, _, l) = grid.size;
     let Pos(x0, y0, z0) = grid.min;
     let mut palette = vec![State("air", vec![])];
     let mut blocks = Vec::with_capacity(grid.cells.len());
@@ -403,12 +422,28 @@ pub fn litematic(grid: &Grid) -> Result<Vec<u8>, String> {
             entities.push((x, y, z, b, name))
         }
     }
+    Volume {
+        palette,
+        blocks,
+        entities,
+    }
+}
+
+// Litematic indices straddle word boundaries, least significant bits first.
+pub fn litematic(grid: &Grid) -> Result<Vec<u8>, String> {
+    let Pos(w, h, l) = grid.size;
+    let volume = w * h * l;
+    let Volume {
+        palette,
+        blocks,
+        entities,
+    } = volume_data(grid);
     let data = pack(volume as usize, palette.len(), blocks);
     let mut n = Nbt::default();
     n.tag(COMPOUND, "");
     n.int("Version", 6);
     n.int("SubVersion", 1);
-    n.int("MinecraftDataVersion", 3955);
+    n.int("MinecraftDataVersion", DATA_VERSION);
     n.tag(COMPOUND, "Metadata");
     n.string("Name", "Hexwire");
     n.string("Author", "Hexwire");
@@ -440,11 +475,156 @@ pub fn litematic(grid: &Grid) -> Result<Vec<u8>, String> {
         n.int("x", x);
         n.int("y", y);
         n.int("z", z);
-        n.entity(b, &name);
+        n.entity(b, &name, true);
         n.end();
     }
     n.end();
     n.end();
     n.end();
     n.compress()
+}
+
+// Sponge v3 uses an unnamed root, a nested Schematic compound and
+// unsigned varints for palette indices, including air in empty slots.
+fn varint(data: &mut Vec<u8>, mut value: usize) {
+    while value >= 128 {
+        data.push((value as u8) | 128);
+        value >>= 7;
+    }
+    data.push(value as u8);
+}
+
+pub fn schem(grid: &Grid) -> Result<Vec<u8>, String> {
+    let Pos(w, h, l) = grid.size;
+    let Volume {
+        palette,
+        blocks,
+        entities,
+    } = volume_data(grid);
+    let mut n = Nbt::default();
+    n.tag(COMPOUND, "");
+    n.tag(COMPOUND, "Schematic");
+    n.int("Version", 3);
+    n.int("DataVersion", DATA_VERSION);
+    for (field, size) in [("Width", w), ("Height", h), ("Length", l)] {
+        n.tag(2, field);
+        n.0.extend(
+            u16::try_from(size)
+                .map_err(|_| "schematic dimension exceeds 65535")?
+                .to_be_bytes(),
+        );
+    }
+    n.tag(COMPOUND, "Blocks");
+    n.tag(COMPOUND, "Palette");
+    for (i, State(name, props)) in palette.into_iter().enumerate() {
+        let mut key = format!("minecraft:{name}");
+        if !props.is_empty() {
+            let properties = props
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+                .join(",");
+            key.push_str(&format!("[{properties}]"));
+        }
+        n.int(&key, i as i32);
+    }
+    n.end();
+    let mut indices = vec![0; (w * h * l) as usize];
+    for (i, v) in blocks {
+        indices[i] = v;
+    }
+    let mut data = Vec::with_capacity(indices.len());
+    for v in indices {
+        varint(&mut data, v);
+    }
+    n.tag(7, "Data");
+    n.0.extend((data.len() as i32).to_be_bytes());
+    n.0.extend(data);
+    n.list("BlockEntities", COMPOUND, entities.len());
+    for (x, y, z, b, name) in entities {
+        n.tag(11, "Pos");
+        for v in [3, x, y, z] {
+            n.0.extend(v.to_be_bytes());
+        }
+        n.entity(b, &name, false);
+        n.end();
+    }
+    n.end();
+    n.end();
+    n.end();
+    n.compress()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fastnbt::Value;
+    use flate2::read::GzDecoder;
+
+    fn field<'a>(v: &'a Value, key: &str) -> &'a Value {
+        let Value::Compound(map) = v else {
+            panic!("expected compound")
+        };
+        &map[key]
+    }
+
+    #[test]
+    fn sponge_blocks_and_inventory_are_relative_to_the_minimum_corner() {
+        let grid = Grid::new(&Layout(vec![
+            (Pos(-1, 4, 2), Block::Barrel(15)),
+            (Pos(0, 4, 2), Block::Comparator(Dir::West, Mode::Sub)),
+            (Pos(1, 4, 2), Block::Pad),
+            (Pos(1, 4, 3), Block::Glass),
+        ]))
+        .unwrap();
+        let data = schem(&grid).unwrap();
+        let root: Value = fastnbt::from_reader(GzDecoder::new(&data[..])).unwrap();
+        let s = field(&root, "Schematic");
+        assert_eq!(field(s, "Version"), &Value::Int(3));
+        assert_eq!(field(s, "DataVersion"), &Value::Int(3955));
+        assert_eq!(field(s, "Width"), &Value::Short(3));
+        assert_eq!(field(s, "Height"), &Value::Short(2));
+        assert_eq!(field(s, "Length"), &Value::Short(2));
+        let b = field(s, "Blocks");
+        let p = field(b, "Palette");
+        let Value::ByteArray(d) = field(b, "Data") else {
+            panic!()
+        };
+        assert_eq!(d.len(), 12);
+        for (i, key) in [
+            (2, "gold_block"),
+            (3, "air"),
+            (6, "barrel[facing=up,open=false]"),
+            (7, "comparator[facing=west,mode=subtract,powered=false]"),
+            (11, "glass"),
+        ] {
+            assert_eq!(
+                field(p, &format!("minecraft:{key}")),
+                &Value::Int(i32::from(d[i]))
+            );
+        }
+        let Value::List(entities) = field(b, "BlockEntities") else {
+            panic!()
+        };
+        assert_eq!(entities.len(), 1);
+        let e = &entities[0];
+        assert_eq!(field(e, "Id").as_str(), Some("minecraft:barrel"));
+        let Value::IntArray(pos) = field(e, "Pos") else {
+            panic!()
+        };
+        assert_eq!(&pos[..], &[0, 1, 0]);
+        let Value::List(items) = field(field(e, "Data"), "Items") else {
+            panic!()
+        };
+        assert_eq!(items.len(), 27);
+    }
+
+    #[test]
+    fn sponge_varints_cross_byte_boundaries() {
+        let mut bytes = vec![];
+        for n in [0, 127, 128, 255, 16384] {
+            varint(&mut bytes, n);
+        }
+        assert_eq!(bytes, [0, 127, 128, 1, 255, 1, 128, 128, 1]);
+    }
 }

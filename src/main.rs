@@ -3,6 +3,7 @@ mod circuit;
 mod compiler;
 mod compose;
 mod design;
+mod export;
 mod fabric;
 mod grid;
 mod help;
@@ -20,10 +21,13 @@ mod search;
 mod settled;
 mod specs;
 mod stages;
+#[cfg(target_arch = "wasm32")]
+mod studio;
 mod synthesis;
 mod tile;
 
 use design::{Constraints, InputMode, RankMode};
+use export::Exports;
 use search::{LIMIT, synthesize};
 use specs::Targets;
 use std::{env, fs, process::ExitCode};
@@ -34,62 +38,6 @@ use help::{CCA_HELP, DESIGN_HELP, HELP, PROBE_HELP, SOLVE_HELP};
 fn read_table(args: &mut impl Iterator<Item = String>) -> Result<Vec<u8>, String> {
     let path = args.next().ok_or("missing table path")?;
     specs::load_target(std::path::Path::new(&path))
-}
-
-#[derive(Default)]
-struct Exports {
-    svg: Option<String>,
-    nbt: Option<String>,
-    litematic: Option<String>,
-}
-
-impl Exports {
-    fn parse(&mut self, flag: &str, args: &mut impl Iterator<Item = String>) -> Result<(), String> {
-        let path = args
-            .next()
-            .filter(|s| !s.starts_with("--"))
-            .ok_or_else(|| format!("missing path for {flag}"))?;
-        if [&self.nbt, &self.svg, &self.litematic]
-            .into_iter()
-            .flatten()
-            .any(|other| other == &path)
-        {
-            return Err("use different files for each export".into());
-        }
-        let slot = match flag {
-            "--litematic" => &mut self.litematic,
-            "--svg" => &mut self.svg,
-            "--nbt" => &mut self.nbt,
-            _ => unreachable!(),
-        };
-        if slot.is_some() {
-            return Err(format!("repeated {flag}"));
-        }
-        *slot = Some(path);
-        Ok(())
-    }
-
-    fn save_litematic(&self, grid: &grid::Grid) -> Result<(), String> {
-        if let Some(file) = &self.litematic {
-            fs::write(file, nbt::litematic(grid)?).map_err(|e| format!("{file}: {e}"))?;
-            println!("Saved {file}.");
-        }
-        Ok(())
-    }
-
-    fn save_plan(
-        &self,
-        board: &layout::Layout,
-        depth: usize,
-        names: &[String],
-    ) -> Result<(), String> {
-        if let Some(file) = &self.svg {
-            fs::write(file, plan::svg(board, board.devices(), depth, names))
-                .map_err(|e| format!("{file}: {e}"))?;
-            println!("Saved {file}.");
-        }
-        Ok(())
-    }
 }
 
 fn parse_size(s: &str) -> Option<layout::Footprint> {
@@ -203,7 +151,7 @@ fn run_design(
                 )
             }
             "--verbose" => verbose = true,
-            "--svg" | "--nbt" | "--litematic" => export.parse(&arg, &mut args)?,
+            flag if Exports::accepts(flag) => export.parse(flag, &mut args)?,
             "--emit-tables" if compiled && emit.is_none() => {
                 emit = Some(
                     args.next()
@@ -286,11 +234,7 @@ fn run_design(
             println!("Modes in order: capped A+B, clamped A-B, minimum, maximum.");
         }
     }
-    if verbose
-        || (d.devices <= stages::MAX_DEVICES
-            && export.svg.is_none()
-            && export.nbt.is_none()
-            && export.litematic.is_none())
+    if verbose || (d.devices <= stages::MAX_DEVICES && export.svg.is_none() && !export.needs_grid())
     {
         println!("{d:#}");
     } else {
@@ -353,53 +297,8 @@ fn run_design(
     };
     export.save_plan(&d.layout, d.depth, &names)?;
     let board = assembled.as_ref().unwrap_or(&d.layout);
-    if export.litematic.is_some() {
-        export.save_litematic(&grid::Grid::new(board)?)?;
-    }
-    if let Some(path) = export.nbt {
-        save(path, board, limits.inputs)?;
-    }
-    Ok(())
-}
-
-fn save(path: String, layout: &layout::Layout, inputs: InputMode) -> Result<(), String> {
-    let structure = nbt::structure(layout)?;
-    let [w, h, l] = structure.size;
-    fs::write(&path, structure.data).map_err(|e| format!("{path}: {e}"))?;
-    let quantity = |n, singular, plural| {
-        let noun = if n == 1 { singular } else { plural };
-        format!("{n} {noun}")
-    };
-    println!(
-        "Saved {path} ({w} x {h} x {l}, {}, {}, {}).",
-        quantity(structure.comparators, "comparator", "comparators"),
-        quantity(structure.repeaters, "repeater", "repeaters"),
-        quantity(structure.torches, "torch", "torches")
-    );
-    use circuit::{A, B, C, D};
-    use layout::Block::{InputWire, Source};
-    let ports = [
-        (A, "A (blue)"),
-        (B, "B (orange)"),
-        (C, "C (lime, 0 or 15)"),
-        (D, "D (magenta, 0 or 15)"),
-    ];
-    let labels: Vec<_> = ports
-        .into_iter()
-        .filter_map(|(id, label)| {
-            layout
-                .0
-                .iter()
-                .any(|&(_, b)| b == Source(id) || b == InputWire(id))
-                .then_some(label)
-        })
-        .collect();
-    if !labels.is_empty() {
-        let action = match inputs {
-            InputMode::Barrel => "Set the input barrels",
-            InputMode::Wire => "Strongly power the input stones",
-        };
-        println!("{action} for {}.", labels.join(", "));
+    if export.needs_grid() {
+        export.save_build(&grid::Grid::new(board)?)?;
     }
     Ok(())
 }

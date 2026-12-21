@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hexwire · Redstone studio</title>
+<style>{{style.css}}</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 40 42" width="36" height="38" aria-hidden="true">
+    <path d="M20 1 38 11 20 21 2 11Z" fill="#ff7456"/><path d="M2 11 20 21V41L2 31Z" fill="#ea4334"/>
+    <path d="M38 11 20 21V41L38 31Z" fill="#ab2525"/><path d="M11 16V10L20 5 29 10V16L20 21V30" stroke="white" fill="none" stroke-width="3"/>
+  </svg>Hexwire</div>
+  <span class="subtitle">Redstone studio</span>
+  <div class="spacer"></div>
+  <button id="share" disabled data-icon="share">Share</button>
+  <button id="export" disabled class="primary" data-icon="download">Export</button>
+</header>
+<div id="jump"><a href="#left">Circuits &amp; design</a><a href="#right">Results &amp; build</a></div>
+<main>
+<aside id="left">
+  <nav><button id="libraryTab" aria-pressed="true" data-icon="library">Library</button>
+    <button id="designTab" aria-pressed="false" data-icon="add">Design</button></nav>
+  <section id="library">
+    <label class="search" data-icon="search"><input type="search" id="search" aria-label="Search circuits" placeholder="Search circuits"></label>
+    <h3 id="count"></h3>
+    <div id="list"></div>
+  </section>
+  <form id="designer" hidden>
+    <label>Function<select id="function"></select></label>
+    <label id="codeLabel" hidden>Hexwire program<textarea id="code" rows="6" maxlength="2048" spellcheck="false">output near = abs(A - B) &lt;= 2</textarea></label>
+    <label>Inputs<select id="mode"><option value="wire">Wire</option><option value="barrel">Barrel</option></select></label>
+    <label>Optimize for<select id="rank"><option value="devices">Fewest devices</option><option value="speed">Speed</option><option value="floor">Smallest floor</option><option value="quiet">Fewest glitches</option></select></label>
+    <label class="check"><input type="checkbox" id="torches">Allow redstone torches</label>
+    <button class="primary" data-icon="spark">Generate</button>
+    <p>Search 2D and 3D layouts for hex digits and binary controls. Large searches can take a minute. Up to 512 devices.</p>
+    <a href="https://github.com/tobi437a/hexwire/blob/main/docs/language.md" target="_blank" rel="noopener">Language guide ↗</a>
+  </form>
+  <button id="load" data-icon="import">Open shared spec</button>
+</aside>
+<section id="center">
+  <div id="stage">
+    <canvas id="scene" tabindex="0" aria-label="Circuit preview. Arrow keys rotate, plus and minus zoom, Home resets. Use Build for text instructions."></canvas>
+    <div id="caption"><h1 id="title">Hexwire</h1><div id="variant"></div></div>
+    <div id="tools">
+      <button id="top" title="Toggle top view" aria-label="Toggle top view" data-icon="layers"></button>
+      <button id="tags" title="Toggle port labels" aria-label="Toggle port labels" aria-pressed="true" data-icon="tag"></button>
+      <button id="minus" aria-label="Zoom out" data-icon="minus"></button>
+      <button id="plus" aria-label="Zoom in" data-icon="add"></button>
+      <button id="reset" title="Reset camera" aria-label="Reset camera" data-icon="reset"></button>
+    </div>
+    <div id="hint">Drag to orbit · Scroll to zoom</div>
+    <div id="inspect" hidden></div>
+    <div id="busy"><span>Opening studio…</span><noscript>Enable JavaScript and WebAssembly to use Hexwire.</noscript><button hidden id="cancel">Cancel</button></div>
+  </div>
+  <div id="deck">
+    <div class="transport">
+      <button id="play" class="primary" aria-label="Play transition" data-icon="play"></button>
+      <button id="back" aria-label="Previous game tick" data-icon="prev"></button>
+      <button id="forward" aria-label="Next game tick" data-icon="next"></button>
+      <input type="range" id="time" aria-label="Game tick" min="0" max="0" value="0">
+      <span id="tick"></span>
+    </div>
+    <div id="signals"><div id="inputs"></div><div id="outputs" aria-live="polite"></div></div>
+    <div id="transition"></div>
+  </div>
+</section>
+<aside id="right">
+  <nav><button id="resultsTab" aria-pressed="true" data-icon="chart">Results</button>
+    <button id="buildTab" aria-pressed="false" data-icon="layers">Build</button></nav>
+  <section id="results">
+    <div id="verified"></div>
+    <p id="note"></p>
+    <div id="metrics"></div>
+    <button id="compare" data-icon="compare">Compare designs</button>
+    <div class="row heading"><h2>Materials</h2><span id="total"></span></div>
+    <div id="materials"></div>
+    <p class="fine">Simulated timing. Glitches use the worse of two update orders. In-game timing can vary.</p>
+  </section>
+  <section id="build" hidden>
+    <div class="row"><button id="down" data-icon="left" aria-label="Previous layer"></button><b id="layer"></b><button id="up" data-icon="right" aria-label="Next layer"></button></div>
+    <label class="check"><input type="checkbox" id="solo" checked>Only this layer</label>
+    <p>Start at the northwest corner. X increases east, Z south. Build from the bottom up. Keep unlisted positions clear.</p>
+    <div id="steps"></div>
+  </section>
+</aside>
+</main>
+<dialog id="modal" aria-labelledby="modalTitle">
+  <div class="row"><h2 id="modalTitle"></h2><button id="close" aria-label="Close dialog" data-icon="close"></button></div>
+  <div id="body"></div>
+</dialog>
+<div id="status" role="alert" hidden></div>
+<script id="worker" type="text/plain">{{worker.js}}</script>
+<script id="wasm" type="text/plain">{{wasm}}</script>
+<script id="catalog" type="application/json">{{library}}</script>
+<script>
+"use strict";
+{{scene.js}}
+{{app.js}}
+</script>
+</body></html>

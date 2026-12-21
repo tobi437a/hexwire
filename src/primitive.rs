@@ -1,7 +1,7 @@
 //! Small exportable circuits. Feedback and state changes are verified by
 //! sequence in PrimitiveProbe, never passed off as truth-table functions.
 use crate::{
-    Exports, InputMode,
+    Exports,
     circuit::{A, B, FULL, Mode::Compare},
     grid::Grid,
     layout::{
@@ -14,7 +14,7 @@ use crate::{
 };
 
 pub const HELP: &str =
-    "hexwire primitive NAME [--profile NAME] [--nbt FILE] [--litematic FILE] [--svg FILE]
+    "hexwire primitive NAME [--profile NAME] [--nbt FILE] [--litematic FILE] [--schem FILE] [--svg FILE]
   repeater --delay 1..4     Redstone ticks (two game ticks each)
   furnace --level 0..15     Fixed inventory
   lectern --level 1..15     Page in a 15-page book
@@ -185,7 +185,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> {
                     return Err(format!("repeated {flag}"));
                 }
             }
-            "--nbt" | "--litematic" | "--svg" => export.parse(&flag, &mut args)?,
+            opt if Exports::accepts(opt) => export.parse(opt, &mut args)?,
             _ => return Err(format!("unknown primitive option '{flag}'")),
         }
     }
@@ -210,11 +210,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> {
         0
     };
     export.save_plan(&layout, depth, &[name])?;
-    export.save_litematic(&grid)?;
-    if let Some(path) = export.nbt {
-        crate::save(path, &layout, InputMode::Wire)?;
-    }
-    Ok(())
+    export.save_build(&grid)
 }
 
 #[cfg(test)]

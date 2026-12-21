@@ -1,6 +1,6 @@
 //! Experimental links. Static checks do not certify pulse timing or recovery.
 use crate::{
-    Exports, InputMode, cca,
+    Exports, cca,
     circuit::{A, B, C, Mode::*},
     grid::Grid,
     layout::{Block::*, Dir::*, Layout, Pos},
@@ -9,7 +9,8 @@ use crate::{
     settled::{check_and_time, inputs_for},
 };
 
-pub const HELP: &str = "hexwire instant NAME [options] [--nbt FILE] [--litematic FILE] [--svg FILE]
+pub const HELP: &str =
+    "hexwire instant NAME [options] [--nbt FILE] [--litematic FILE] [--schem FILE] [--svg FILE]
   bus        Three binary taps, --span 3..47 (12), --min 1..14 (1)
   carry      Carry-out only, --slices 1..4 (4)
   borrow     Borrow-out only, --slices 1..4 (4)
@@ -102,7 +103,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let mut minimum = None;
     while let Some(flag) = args.next() {
         let (slot, max, low) = match (name.as_str(), flag.as_str()) {
-            (_, "--svg" | "--nbt" | "--litematic") => {
+            (_, opt) if Exports::accepts(opt) => {
                 export.parse(&flag, &mut args)?;
                 continue;
             }
@@ -205,11 +206,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     );
     let names = vec![name; board.pads().len()];
     export.save_plan(&board, depth, &names)?;
-    export.save_litematic(&grid)?;
-    if let Some(path) = export.nbt {
-        crate::save(path, &board, InputMode::Wire)?;
-    }
-    Ok(())
+    export.save_build(&grid)
 }
 
 #[cfg(test)]

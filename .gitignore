@@ -3,3 +3,4 @@
 !examples/*.nbt
 !verification/before/*.nbt
 !verification/fixtures/*.nbt
+__pycache__/

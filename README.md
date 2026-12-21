@@ -2,6 +2,8 @@
 
 Hexwire turns analog redstone logic into build plans and loadable Minecraft Java structures. Each input wire carries a hex digit (strength 0–15). Hexwire searches for a circuit, routes it in 2D and 3D, and checks every input combination for a single slice.
 
+**[Download Hexwire Studio](https://github.com/tobi437a/hexwire/raw/refs/heads/main/Hexwire.html)** and open the saved HTML file in your browser. It runs offline without Rust or a terminal. Explore **64 builds**, generate a design, replay signals in 3D and export a Java structure, Litematic or Sponge schematic. [Studio guide](docs/studio.md)
+
 ## Try a circuit
 
 [Load the sorter](docs/guide.md#load-a-structure) or build it from [the plan](examples/sort.svg). Set the blue barrel to strength 9 and the orange one to 3. After settling, the dust on gold reads **3 at O1** and **9 at O2**. Swap the inputs and the outputs stay in the same order.

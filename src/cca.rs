@@ -353,7 +353,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> {
                 )
             }
             "--profile" => profile.parse(&mut args)?,
-            "--svg" | "--nbt" => export.parse(&arg, &mut args)?,
+            flag if crate::Exports::accepts(flag) => export.parse(flag, &mut args)?,
             _ => return Err(format!("unknown or repeated cca option '{arg}'")),
         }
     }
@@ -378,10 +378,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let mut names: Vec<_> = (0..n).map(|i| format!("Sum {i}")).collect();
     names.insert(n - 1, "Cout".into());
     export.save_plan(&board, depth, &names)?;
-    if let Some(path) = export.nbt {
-        crate::save(path, &board, crate::InputMode::Wire)?;
-    }
-    Ok(())
+    export.save_build(&compiled.grid)
 }
 
 #[cfg(test)]

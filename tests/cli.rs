@@ -240,6 +240,7 @@ fn compiler_labels_tables_and_exports_the_verified_grid() {
     let dir = std::env::temp_dir().join(format!("hexwire-program-{}", std::process::id()));
     let nbt = dir.join("near.nbt");
     let lite = dir.join("near.litematic");
+    let schem = dir.join("near.schem");
     let out = cli()
         .args([
             "compile",
@@ -255,6 +256,8 @@ fn compiler_labels_tables_and_exports_the_verified_grid() {
         .arg(&nbt)
         .arg("--litematic")
         .arg(&lite)
+        .arg("--schem")
+        .arg(&schem)
         .output()
         .unwrap();
     assert!(
@@ -276,6 +279,10 @@ fn compiler_labels_tables_and_exports_the_verified_grid() {
     ] {
         assert!(data.windows(key.len()).any(|s| s == key.as_bytes()));
     }
+    let data = unpack(&fs::read(&schem).unwrap());
+    for key in ["Schematic", "BlockEntities", "minecraft:redstone_torch"] {
+        assert!(data.windows(key.len()).any(|s| s == key.as_bytes()));
+    }
     let table = dir.join("O1_enabled.hex");
     let expected: String = (0..256_i32)
         .map(|i| {
@@ -290,7 +297,7 @@ fn compiler_labels_tables_and_exports_the_verified_grid() {
         fs::read_to_string(&table).unwrap().replace('\n', ""),
         expected
     );
-    for path in [nbt, lite, table] {
+    for path in [nbt, lite, schem, table] {
         fs::remove_file(path).unwrap();
     }
     fs::remove_dir(dir).unwrap();

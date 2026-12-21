@@ -37,6 +37,7 @@ Each target names an output pad, in order. Use --table FILE for .hex or single-p
 Build
   --nbt FILE          Save a Java structure
   --litematic FILE    Save a Litematica schematic
+  --schem FILE        Save a Sponge v3 schematic
   --svg FILE          Save a layer plan for one slice
   --verbose           Include the network and text plan when exporting
   --inputs wire       Drive input stones instead of the default barrels
@@ -67,7 +68,7 @@ Choose one priority. The default minimizes devices, then peak and mean ticks.
   --glitch-free       Minimize glitches on 512 transitions (1024 for four modes)
                       Check the reported count before connecting a latch.";
 
-pub const CCA_HELP: &str = "hexwire cca [--profile NAME] [--slices 1..4] [--svg FILE] [--nbt FILE]
+pub const CCA_HELP: &str = "hexwire cca [--profile NAME] [--slices 1..4] [--svg FILE] [--nbt FILE] [--litematic FILE] [--schem FILE]
 Build a carry-cancel adder with wire inputs. Each slice adds one hex digit.
 The default is four digits (16 bits). The lowest digit goes at the bottom.";
 

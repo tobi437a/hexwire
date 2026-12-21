@@ -198,7 +198,7 @@ impl Program {
             })
             .collect()
     }
-    fn tables(&self) -> Result<Targets, String> {
+    pub(crate) fn tables(&self) -> Result<Targets, String> {
         if self.wide() {
             return Err("uint8 inputs require a word build".into());
         }

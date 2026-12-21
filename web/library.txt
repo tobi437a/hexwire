@@ -1,0 +1,28 @@
+# Title | Behavior | Output specs (@ = .hex table) | Benchmark fixtures, preferred first
+Sorter | O1 gives the smaller input and O2 gives the larger one. | min max | sort auto_wire_sort wire_sort
+Half adder | O1 gives (A + B) mod 16. O2 lights for a carry. | wrap carry | spatial_adder adder compact_adder fast_adder low_adder
+Full adder | Adds A, B and one if C is on. O1 gives the low digit and O2 the carry. | full-sum full-carry | stack_full_adder full_adder low_stack_full_adder low_full_adder wire_full_adder flow_full_adder
+Half subtractor | O1 gives (A − B) mod 16. O2 lights for a borrow. | wrap-sub borrow | shallow_subtractor subtractor compact_subtractor wire_subtractor
+Full subtractor | Subtracts B and the borrow bit C from A. O1 gives the low digit and O2 the borrow. | full-diff full-borrow | stack_full_subtractor full_subtractor low_stack_full_subtractor wire_full_subtractor
+Four-mode ALU | Select with DC. 00 subtracts, 01 clears, 10 adds, 11 passes B. Arithmetic clamps to 0–15. | alu4 | alu_small alu_low
+Mixed ALU | Select with DC. 00 adds, 01 subtracts, 10 takes min, 11 takes max. Arithmetic clamps to 0–15. | alu-mix | alu_mix_opt alu_mix_low alu_mix
+Carry | Lights when A + B reaches 16. | carry | carry fast_carry low_carry auto_wire_carry wire_carry
+Full carry | Lights when A + B plus the C bit reaches 16. | full-carry | auto_full_carry full_carry wire_full_carry
+Full borrow | Lights when A is less than B plus the C bit. | full-borrow | full_borrow wire_full_borrow
+Saturating adder | Adds A and B up to a maximum of 15. | sat-add | auto_sat_add sat_add wire_sat_add auto_wire_sat_add
+Split adder | O1 fills up to 15 and the excess goes to O2. | sat-add excess | split_add wire_split_add
+Absolute difference | Gives the distance between A and B. | abs | stack_abs abs wire_abs
+Minimum | Passes the weaker signal. | min | min auto_wire_min wire_min
+Maximum | Passes the stronger signal. | max | max stack_max
+Equality | Lights when A and B match. | eq | equal
+Inequality | Lights when A and B differ. | ne | unequal
+Less or equal | Lights when A is at most B. | @torch_le | torch_le
+Distance & equality | O1 gives the distance. O2 lights when A and B match. | abs eq | abs_equal
+Tolerance | Lights when A and B differ by at most two. | within:2 | within_two
+Range detector | Lights for A from 3 through 8, inclusive. | range:3:8 | standing_range
+Attenuator | Subtracts four from A down to a minimum of zero. | @slab_loss4 | slab_loss4
+Multiplexer | Passes A with C off or B with C on. | @select_mux | select_mux
+Add or subtract | With C off, subtract B from A. With C on, add. Both clamp to 0–15. | @select_sat | select_sat_free select_sat
+Wrapping arithmetic | With C off, add. With C on, subtract. Wraps modulo 16. | @select_wrap | select_wrap
+Selectable difference | With C off, subtract down to zero. With C on, take the absolute difference. | @select_abs | select_abs
+Min or max | With C off, pass the weaker signal. With C on, pass the stronger one. | @select_min | select_min
