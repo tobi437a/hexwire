@@ -56,17 +56,17 @@ Run `cargo run --release --locked -- --help` (or `design --help`) for all comman
 - **Built for real machines:** Route into [fixed sockets and obstacles](docs/routing.md), choose [material profiles](docs/primitives.md) (`survival`, `creative`, `computational`, `silent`, `pistonless`, `torchless`), stack tileable slices (`--tile`), export standalone components (`primitive`), or test experimental [zero-tick links](docs/instant.md) (`instant`).
 - **Schematic import & verification:** Reverse-engineer feed-forward builds (`analyze`) and shrink or speed them up while keeping port positions and pad arms fixed (`optimize`). Every single-slice build is checked across all 256, 512, or 1,024 settled states and timed in a discrete-tick simulator.
 
-## Measured in Vanilla Minecraft 26.4.1
+## Hexwire vs. Human Builds
 
-All 74 general benchmark builds, 8 ALU builds, 50 component builds, 4 carry-cancel widths, 3 ROM builds, and the 8-bit multiplier passed headless vanilla Java 26.4.1 GameTest verification with zero final errors ([full results and methodology](verification/README.md)).
+All Hexwire builds below passed headless vanilla Java 26.4.1 GameTest verification ([full results](verification/README.md)), compared against mechanically verified human designs on [RedstoneDB](https://redstonedb.com/leaderboards) (`1 redstone tick = 2 game ticks`; RedstoneDB excludes outer I/O layers and pure output-repeater delay, while Hexwire includes support floors and I/O pads).
 
-| Benchmark | Result (vanilla Java 26.4.1) | Trade-off |
-| --- | --- | --- |
-| [16-bit carry-cancel vs ripple](docs/cca.md) | **18** vs 46 peak ticks (2,016 stress trials) | 110 vs 92 devices; 16 × 7 vs 10 × 12 floor |
-| [Imported mixed ALU (`optimize`)](docs/import.md#vanilla-results) | **158 → 101** devices (`--fast`), **60 → 46** peak ticks | Glitch trials rose 659 → 1,560 (`--glitch-free`: 124 devices, 46 peak, 551 glitches) |
-| [4-op wire ALU (`--glitch-free`)](docs/alu.md) | **941 → 120** stress glitch trials (4,352 trials), 6 peak ticks | +1 comparator (5 → 6); mean ticks 3.157 → 3.538 |
-| [Survival wall-torch range detector](docs/primitives.md#vanilla-verification) | **30% less volume** (7 × 2 × 3 vs 5 × 3 × 4), tied at 1.456 / 4 ticks | +1 floor block (20 → 21); uses furnace + cake |
-| [8-bit multiplier (`product8`)](docs/language.md#two-8-bit-inputs) | **64 / 64** products verified (409 × 55 × 141) | 27,590 devices, 1,478 peak ticks (~74 s) |
+| Category | Hexwire (vanilla 26.4.1) | Top human builds (RedstoneDB) | Takeaway |
+| --- | --- | --- | --- |
+| 4-bit hex half adder | **9 devices**, 47 blocks (105 vol), **8 gt** peak, tileable (`y:3`) | **6 gt** synced (139 blocks, 260 vol) or **8 gt** synced (40 blocks, 48 vol) | Hexwire matches 4 rt speed with fewer comparators; humans are smaller and synced |
+| 4-bit hex full adder | 21–23 devices, 126–164 blocks, **18 gt** peak, unsynced | **6–8 gt** synced (153–308 blocks) or **12 gt** 2-high stackable (70–75 blocks) | Humans are 2–3× faster, tighter, and glitch-free using torches and targets |
+| Multi-digit adders | 16-bit [CCA](docs/cca.md): 110 devices, 644 blocks (1,904 vol), **18 gt** | 8-bit binary CCA: **6 gt** synced (630 vol); 32-bit hex: **10 gt** synced (1,080 vol) | Hexwire CCA beats ripple (46 → 18 gt) but trails hand-tuned human CCAs |
+| Small ops & 4-op ALU | [4-op hex ALU](docs/alu.md): **5–6 cmp**, 36–39 blocks, **6 gt**; `max`/`mux`/`range`: 1–5 cmp, **2–6 gt** | 8-bit binary ALUs: 92+ devices, 931+ vol, **6 gt** synced (`ADD`/`AND`/`XOR`/`NAND`) | Hexwire shines on compact analog ops, filters, and saturating 4-op ALUs |
+| Multipliers & XOR | [8-bit multiplier](docs/language.md#two-8-bit-inputs): 90,732 blocks, **1,478 gt**; 4-bit XOR ROM: 11,038 blocks | 8×8→16 multipliers: **1,556–1,834 blocks**, **44–50 gt** synced | ROM fallback loses badly (~50× larger, ~30× slower); storage/decoders also missing |
 
 ## Documentation
 
