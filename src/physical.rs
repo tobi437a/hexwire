@@ -393,6 +393,15 @@ impl Compiled {
     }
 
     pub fn from_grid(grid: Grid, expected_pads: usize) -> Result<Self, String> {
+        Self::compile(grid, Some(expected_pads))
+    }
+
+    /// Compile an unfinished board that has no pads yet.
+    pub(crate) fn partial(grid: Grid) -> Result<Self, String> {
+        Self::compile(grid, None)
+    }
+
+    fn compile(grid: Grid, expected_pads: Option<usize>) -> Result<Self, String> {
         if grid.cells.iter().any(|&(_, b)| b.sequential()) {
             return Err("temporal primitive requires a sequence test".into());
         }
@@ -438,7 +447,7 @@ impl Compiled {
             }
         }
         pads.sort_by_key(|&i| grid.cells[i].0.scan_order());
-        if pads.len() != expected_pads || pads.is_empty() {
+        if expected_pads.is_some_and(|n| pads.len() != n || pads.is_empty()) {
             return Err("wrong number of output pads".into());
         }
         // A wire's level is the latest device that can reach it. Each round

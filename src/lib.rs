@@ -29,3 +29,4 @@ pub mod specs;
 pub mod stages;
 pub mod synthesis;
 pub mod tile;
+mod weave;

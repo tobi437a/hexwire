@@ -68,13 +68,14 @@ function tab(a, b, first) {
   $(a + "Tab").setAttribute("aria-pressed", first);
   $(b + "Tab").setAttribute("aria-pressed", !first);
 }
-function left(design) {
-  tab("library", "design", !design);
-  $("library").hidden = design;
-  $("designer").hidden = !design;
+const panels = { libraryTab: "library", designTab: "designer", importerTab: "importer" };
+function left(shown) {
+  for (const [button, panel] of Object.entries(panels)) {
+    $(button).setAttribute("aria-pressed", panel === shown);
+    $(panel).hidden = panel !== shown;
+  }
 }
-$("libraryTab").onclick = () => left(false);
-$("designTab").onclick = () => left(true);
+for (const [button, panel] of Object.entries(panels)) $(button).onclick = () => left(panel);
 const decode = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const wasm = WebAssembly.compile(decode($("wasm").textContent));
 const workerURL = URL.createObjectURL(new Blob([$("worker").textContent], { type: "text/javascript" }));
@@ -133,6 +134,8 @@ let active,
   board,
   spec,
   group,
+  kin,
+  failure,
   frames,
   from = 0,
   to = 0,
@@ -165,6 +168,10 @@ function symbol(g) {
       select_wrap: "%",
       select_abs: "Δ",
       select_min: "⇅",
+      wrap: "+",
+      and: "∧",
+      or: "∨",
+      xor: "⊻",
     }[name] || "◇"
   );
 }
@@ -188,6 +195,11 @@ function list() {
   if (!el.childElementCount) add(el, "p", "No matches. Try “adder” or “ALU”.");
 }
 $("search").oninput = list;
+// Imported files by number. A spec refers to one with `file`.
+const imports = new Map();
+const groupOf = (s) => findGroup(s.id || s.fn || imports.get(s.file)?.fn);
+const family = (s) => groupOf(s)?.title ?? s.source ?? "file " + s.file;
+const titleOf = (s) => imports.get(s.file)?.base || groupOf(s)?.title || "Custom circuit";
 const findGroup = (id) => library.find((g) => Object.hasOwn(g.variants, id));
 const firstId = (g) => Object.keys(g.variants)[0];
 for (const g of library) $("function").add(new Option(g.title, firstId(g)));
@@ -214,9 +226,14 @@ $("designer").onsubmit = (e) => {
 };
 function command(s, op = "build", preview = 0) {
   const g = findGroup(s.id || s.fn);
+  const source = imports.get(s.file);
+  if (source && !s.redesign)
+    return { op, file: source.bytes, ...source.ports, improve: s.improve, kept: s.kept, preview };
+  if (source) s = { ...s, outputs: source.outputs };
   if (s.id) return { op, outputs: g.outputs, fixture: [...decode(g.variants[s.id])] };
-  if (s.kept) return { op, outputs: g?.outputs, source: s.source, fixture: s.kept };
-  return { op, outputs: g?.outputs, source: s.source, rank: s.rank, wire: s.wire, torches: s.torches, preview };
+  const outputs = s.outputs || g?.outputs;
+  if (s.kept) return { op, outputs, source: s.source, fixture: s.kept };
+  return { op, outputs, source: s.source, rank: s.rank, wire: s.wire, torches: s.torches, preview };
 }
 function label(s) {
   if (s.id) {
@@ -229,12 +246,19 @@ function label(s) {
     if (id.startsWith("compact_")) return "Compact";
     if (id.startsWith("shallow_")) return "Shallow";
     if (id.startsWith("flow_") || id === "select_sat") return "West to east";
+    if (id === "wire_adder") return "Fewest devices";
     if (id.endsWith("_opt")) return "Optimized";
     if (id.endsWith("_free")) return "Flexible ports";
     return "Standard";
   }
+  const priority = { speed: "Speed", devices: "Devices", floor: "Floor", quiet: "Glitches" };
+  if (s.file && !s.redesign)
+    return s.improve
+      ? "Improved · " + priority[s.improve] + (s.kept ? " · best so far" : "")
+      : "Your build";
   return (
-    { speed: "Speed", devices: "Devices", floor: "Floor", quiet: "Glitches" }[s.rank] +
+    (s.redesign ? "Redesign · " : "") +
+    priority[s.rank] +
     (s.torches ? " · torches allowed" : "") +
     (s.kept ? " · best so far" : "")
   );
@@ -250,10 +274,15 @@ function busy(value, live = false) {
   $("cancel").hidden = !active && !live;
   $("cancel").textContent = live ? "Stop & keep best" : "Cancel";
   if (!live) $("busy").querySelector("span").textContent = "Generating and verifying…";
-  for (const id of ["export", "share", "compare", "buildTab"]) $(id).disabled = value || !active;
+  const raw = document.body.classList.contains("raw");
+  for (const id of ["export", "share", "compare", "buildTab", "resultsTab"])
+    $(id).disabled = value || !active || raw;
+  if (spec?.file) $("share").disabled = true;
+  $("share").title = spec?.file ? "Imported builds have no share code. Export the file instead." : "";
+  for (const id of ["improve", "redesign", "openImport"]) $(id).disabled = value;
 }
 $("cancel").onclick = () => pending?.stop(bestProgress ? "KeepBest" : "Cancelled");
-const keyOf = (s) => JSON.stringify({ ...s, kept: !!s.kept });
+const keyOf = ({ against, ...s }) => JSON.stringify({ ...s, kept: !!s.kept });
 async function openSpec(s, start) {
   pause();
   pending?.stop();
@@ -261,9 +290,10 @@ async function openSpec(s, start) {
   busy(true, false);
   let job;
   let previewed = false;
-  const g = findGroup(s.id || s.fn);
-  const same = board && (g ? g === group : spec?.source === s.source);
-  const next = start ?? (same ? [from, to] : [0, 9 * 16 + 3]);
+  let g = groupOf(s);
+  let same = board && family(s) === kin;
+  let next = start ?? (same ? [from, to] : [0, 9 * 16 + 3]);
+  failure = null;
   try {
     job = pending = session(await wasm);
     const result = await job.send(command(s, "build", next[1]), (p) => {
@@ -279,7 +309,8 @@ async function openSpec(s, start) {
       } else {
         scene.draw();
       }
-      $("title").textContent = g?.title || "Custom circuit";
+      document.body.classList.remove("raw");
+      $("title").textContent = titleOf(s);
       $("variant").textContent = inputMode(p) + " inputs · " + label(s) + " · searching…";
       results(p, true);
       busy(true, true);
@@ -293,6 +324,11 @@ async function openSpec(s, start) {
         " ticks · still searching…";
     });
     if (pending !== job) return;
+    if (s.file) learn(imports.get(s.file), result);
+    result.against = imports.get(s.against)?.stats;
+    g = groupOf(s);
+    same = board && family(s) === kin;
+    if (Math.max(...next) >= result.rows) next = [0, 9 * 16 + 3];
     const trace = await job.send({ op: "trace", from: next[0], to: next[1] });
     if (pending !== job) return;
     active?.stop();
@@ -301,6 +337,8 @@ async function openSpec(s, start) {
     board = result;
     spec = s;
     group = g;
+    kin = family(s);
+    document.body.classList.remove("raw");
     if (!same) choices.clear();
     choices.set(keyOf(s), { s, result });
     [from, to] = next;
@@ -311,7 +349,7 @@ async function openSpec(s, start) {
     scene.layer = null;
     scene.reset();
     if (g) $("function").value = firstId(g);
-    else {
+    else if (s.source) {
       $("function").value = "custom";
       $("code").value = s.source;
     }
@@ -319,24 +357,26 @@ async function openSpec(s, start) {
     $("rank").value = s.rank || "devices";
     $("torches").checked = s.torches ?? board.cells.some((c) => c.kind.includes("torch"));
     formMode();
-    $("title").textContent = g?.title || "Custom circuit";
+    $("title").textContent = titleOf(s);
     $("variant").textContent = inputMode(board) + " inputs · " + label(s);
     $("variant").title = s.id || (s.kept ? "Best build found before stopping" : "Generated in this session");
-    $("note").textContent =
-      g?.note || s.source + "\n" + board.names.map((name, i) => "O" + (i + 1) + " = " + name).join(" · ");
+    $("note").textContent = s.file
+      ? importNote(s)
+      : g?.note || s.source + "\n" + board.names.map((name, i) => "O" + (i + 1) + " = " + name).join(" · ");
     list();
     results();
     buildMode(false);
     controls();
     setFrames(trace.frames);
     if (matchMedia("(max-width:680px)").matches) $("center").scrollIntoView();
+    return true;
   } catch (e) {
     if (job !== active) job?.stop();
     const saved = e.message === "KeepBest" && job === pending ? bestProgress : null;
     bestProgress = null;
     if (saved) {
       pending = null;
-      await openSpec({ ...s, kept: saved.nbt }, next);
+      const opened = await openSpec({ ...s, kept: saved.nbt }, next);
       notice(
         "Stopped search — kept best build found so far (" +
           saved.devices +
@@ -344,18 +384,20 @@ async function openSpec(s, start) {
           saved.peak +
           " peak ticks).",
       );
-      return;
+      return opened;
     }
     if (previewed && board) {
       scene.build = board;
       scene.power = frames?.at(tick);
       scene.reset();
-      $("title").textContent = group?.title || "Custom circuit";
+      $("title").textContent = titleOf(spec);
       $("variant").textContent = inputMode(board) + " inputs · " + label(spec);
       results();
     }
     if (!active) $("busy").querySelector("span").textContent = "Unable to open the studio. " + e.message;
-    if (e.message !== "Cancelled") notice(e.message);
+    failure = plain(e.message);
+    if (e.message !== "Cancelled") notice(failure);
+    return false;
   } finally {
     if (job === pending) {
       pending = null;
@@ -369,7 +411,6 @@ function nameOf(k) {
     {
       redstone_wire: "redstone dust",
       redstone_wall_torch: "redstone torch",
-      smooth_stone_slab: "smooth stone slab",
     }[k] || k.replaceAll("_", " ");
   return name[0].toUpperCase() + name.slice(1);
 }
@@ -406,11 +447,11 @@ function describe(c) {
   if (k === "redstone_wall_torch") text += " · points " + p.facing;
   if (k === "composter") text += " · level 1";
   if (c.fixed != null) {
-    if (k === "barrel") text += " · " + shovels(c.fixed) + " wooden shovels";
+    if (k === "barrel" && !board?.format) text += " · " + shovels(c.fixed) + " wooden shovels";
     if (k === "cake") text += " · " + p.bites + " bites taken";
     text += " · strength " + c.fixed;
   }
-  if (c.port?.startsWith("O")) text += " · " + c.port + " on gold";
+  if (c.port?.startsWith("O")) text += " · " + c.port + (board?.format ? "" : " on gold");
   else if (c.port) text += " · " + c.port + (k === "barrel" ? " input" : " · strongly power");
   return text;
 }
@@ -419,11 +460,28 @@ function results(r = board, searching = false) {
   icon(badge, "check");
   add(badge, "span", (searching ? "Best so far · " : "Verified · ") + r.rows.toLocaleString() + " states");
   const m = clear("metrics");
-  row(m, "Size (X × Y × Z)", r.size.join(" × "));
-  row(m, "Devices", r.devices);
-  row(m, "Mean delay", r.mean.toFixed(3) + " game ticks");
-  row(m, "Peak delay", r.peak + " game ticks");
-  row(m, "Glitch trials", r.glitches + " / " + r.trials);
+  const old = r.changes?.length ? r.before : r.against;
+  const metric = (name, now, was, unit = "") => {
+    const value = row(m, name, now + unit).lastChild;
+    if (old && was !== now) {
+      const s = document.createElement("s");
+      s.textContent = was;
+      s.setAttribute("aria-label", "Before " + was);
+      value.prepend(s);
+    }
+  };
+  metric("Size (X × Y × Z)", r.size.join(" × "), r.against?.size.join(" × ") || r.size.join(" × "));
+  metric("Devices", r.devices, old?.devices);
+  metric("Mean delay", r.mean.toFixed(3), old?.mean.toFixed(3), " game ticks");
+  metric("Peak delay", r.peak, old?.peak, " game ticks");
+  metric("Glitch trials", r.glitches, old?.glitches, " / " + r.trials);
+  $("warning").hidden = !r.fallback;
+  $("warning").textContent = r.fallback
+    ? "No compact circuit found for this function, so this is a lookup table with " +
+      r.devices.toLocaleString() +
+      " devices. It works, but try splitting the function into simpler steps."
+    : "";
+  changes(r);
   const items = new Map();
   for (const { kind } of r.cells) {
     const title = nameOf(kind);
@@ -435,18 +493,39 @@ function results(r = board, searching = false) {
   for (const [name, { kind, n }] of [...items].sort((a, b) => b[1].n - a[1].n)) {
     const el = row(materials, name, n);
     const square = add(el, "i");
-    square.style.background = palette[kind] || "#bbb";
+    square.style.background = blockColor(kind);
     el.prepend(square);
   }
   $("total").textContent = r.cells.length + " blocks";
   const fill = r.cells.reduce((n, c) => n + (c.kind === "barrel" && c.fixed ? shovels(c.fixed) : 0), 0);
-  if (fill)
+  if (fill && !r.format)
     add(
       materials,
       "p",
       "Fixed barrels need " + fill + " wooden shovels in total. See Build for each fill level.",
       "fine",
     );
+}
+function changes(r) {
+  const el = clear("changes");
+  if (!r.changes?.length) return;
+  const head = add(el, "div", "", "row heading");
+  add(head, "h2", "Changes");
+  add(head, "span", r.changes.length + " blocks").className = "fine";
+  add(el, "p", "Replace these in your build, or export the improved file. Leave everything else alone.");
+  for (const was of r.changes) {
+    const c = r.cells[was.i];
+    const button = add(el, "button");
+    add(button, "b", "X" + c.x + " Y" + c.y + " Z" + c.z);
+    const text = add(button, "span", describe(c));
+    add(text, "div", "was " + describe(was), "fine");
+    button.onclick = () => {
+      scene.selected = scene.selected === was.i ? null : was.i;
+      for (const other of el.querySelectorAll("button"))
+        other.setAttribute("aria-pressed", other === button && scene.selected !== null);
+      scene.draw();
+    };
+  }
 }
 function buildMode(on) {
   tab("results", "build", !on);
@@ -646,12 +725,16 @@ $("compare").onclick = async () => {
 };
 $("export").onclick = () => {
   const el = modal("Export circuit");
+  const own = spec.file && !spec.redesign;
   add(
     el,
     "p",
-    "Java 1.21.1 block data. Exports include supports and fixed containers. Set the inputs after placement.",
+    own
+      ? "The first option is your own file with only the changed blocks replaced. The others rebuild the circuit from Hexwire’s standard blocks."
+      : "Java 1.21.1 block data. Exports include supports and fixed containers. Set the inputs after placement.",
   );
   for (const [op, title] of [
+    ...(own ? [["original", "Your file and materials"]] : []),
     ["litematic", "Litematica"],
     ["nbt", "Java structure"],
     ["schem", "Sponge v3"],
@@ -659,13 +742,16 @@ $("export").onclick = () => {
     const button = add(el, "button");
     icon(button, "download");
     add(button, "span", title);
-    add(button, "b", "." + op);
+    const extension = op === "original" ? board.format : op;
+    add(button, "b", "." + extension);
     button.onclick = async () => {
       try {
         const bytes = await active.send({ op });
         const link = document.createElement("a");
         link.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
-        link.download = (spec.id || spec.fn + "-" + spec.rank) + "." + op;
+        const name = imports.get(spec.file)?.base || spec.fn;
+        const goal = spec.improve ? "improved-" + spec.improve : spec.rank;
+        link.download = (spec.id || [name, goal].filter(Boolean).join("-")) + "." + extension;
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 30000);
         $("modal").close();
@@ -676,7 +762,7 @@ $("export").onclick = () => {
   }
 };
 function shareCode() {
-  const { kept, ...shared } = spec;
+  const { kept, against, ...shared } = spec;
   const raw = JSON.stringify({ s: shared, from, to });
   return "HW1-" + btoa(String.fromCharCode(...new TextEncoder().encode(raw)));
 }
@@ -743,6 +829,215 @@ $("load").onclick = () => {
     }
   };
 };
+
+// Import. `draft` is the file being set up, shown raw until its ports are
+// known. Reading it turns the draft into an ordinary design in this session.
+let draft, picking;
+const plain = (message) =>
+  message
+    .replace(/,? (supply|specify) --.*$/, ". Choose the missing ports below.")
+    .replace(/Pos\((\d+), (\d+), (\d+)\)/g, "X$1 Y$2 Z$3")
+    .replaceAll("minecraft:", "")
+    .replace(/^./, (c) => c.toUpperCase());
+const at = (c) => [c.x, c.y, c.z];
+const loose =
+  /^(redstone_(wire|torch|wall_torch|block)|comparator|repeater|target|cake|composter|glowstone|.*glass|.*_slab)$/;
+function candidates(name) {
+  const { cells } = draft.info;
+  const all = cells.map((c, i) => i);
+  if (name.startsWith("O")) return all.filter((i) => cells[i].kind === "redstone_wire");
+  // A comparator can read a barrel through a block. A powered block only
+  // matters beside or below something that reads it.
+  const reads = new Set(
+    cells.filter((c) => /^(redstone_wire|comparator|repeater)$/.test(c.kind)).map((c) => at(c).join()),
+  );
+  const near = ({ x, y, z }) =>
+    [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]].some(([a, b, c]) =>
+      reads.has([x + a, y + b, z + c].join()),
+    );
+  const barrel = (i) => Number(cells[i].kind === "barrel");
+  return all
+    .filter((i) => (barrel(i) ? name !== "D" : !loose.test(cells[i].kind) && near(cells[i])))
+    .sort((a, b) => barrel(b) - barrel(a) || a - b);
+}
+function portList() {
+  const el = clear("ports");
+  for (const name of ["A", "B", "C", "D", "O1", "O2"]) {
+    const line = add(el, "div", "", "port");
+    add(line, "b", name);
+    const select = add(line, "select");
+    select.setAttribute(
+      "aria-label",
+      { C: "Input C, 0 or 15", D: "Input D, 0 or 15" }[name] ||
+        (name.startsWith("O") ? "Output " : "Input ") + name,
+    );
+    select.add(new Option("Not used", ""));
+    for (const i of candidates(name)) {
+      const c = draft.info.cells[i];
+      select.add(new Option(coords(c) + " · " + nameOf(c.kind), i));
+    }
+    const now = draft.ports[name];
+    if (now != null && ![...select.options].some((o) => o.value === String(now)))
+      select.add(new Option(coords(draft.info.cells[now]), now));
+    select.value = now ?? "";
+    select.onchange = () => assign(name, select.value === "" ? null : +select.value);
+    const pick = add(line, "button", "Pick", "pick");
+    pick.setAttribute("aria-pressed", picking === name);
+    pick.setAttribute("aria-label", "Pick " + name + " in the preview");
+    pick.onclick = () => {
+      picking = picking === name ? null : name;
+      showRaw();
+    };
+  }
+}
+function assign(name, i) {
+  for (const other of Object.keys(draft.ports)) if (draft.ports[other] === i) draft.ports[other] = null;
+  draft.ports[name] = i;
+  picking = null;
+  showRaw(i);
+}
+// Show the file as it is, before any port or function is known.
+function showRaw(selected = null) {
+  pause();
+  pending?.stop();
+  const fresh = !document.body.classList.contains("raw");
+  document.body.classList.add("raw");
+  document.body.classList.toggle("picking", !!picking);
+  const cells = draft.info.cells.map((c) => ({ ...c }));
+  for (const [name, i] of Object.entries(draft.ports)) if (i != null) cells[i].port = name;
+  scene.build = { ...draft.info, cells };
+  scene.power = cells.map(() => 0);
+  scene.selected = selected;
+  scene.layer = null;
+  if (fresh) scene.reset();
+  else scene.draw();
+  $("title").textContent = draft.base;
+  $("variant").textContent = picking
+    ? "Click the block for " + picking + ". Top view can help."
+    : "Imported file · " + draft.info.size.join(" × ");
+  $("portPanel").hidden = draft.info.blocked;
+  $("openImport").hidden = false;
+  $("improver").hidden = true;
+  portList();
+  if (!pending) busy(false);
+}
+scene.onpick = (i) => {
+  if (!picking || i == null) return;
+  if (candidates(picking).includes(i)) assign(picking, i);
+  else
+    notice(
+      picking.startsWith("O")
+        ? "Pick redstone dust for an output."
+        : "Pick the barrel, or the solid block that receives the signal, next to dust or a comparator.",
+    );
+};
+async function loadFile(file) {
+  if (!file) return;
+  left("importer");
+  if (file.size > 1 << 24) return notice("That file is larger than 16 MB.");
+  const base = file.name.replace(/\.[^.]*$/, "");
+  const bytes = [...new Uint8Array(await file.arrayBuffer())];
+  const job = session(await wasm);
+  try {
+    const info = await job.send({ op: "inspect", file: bytes });
+    const find = (p) => info.cells.findIndex((c) => at(c).join() === p.join());
+    const ports = {};
+    for (const [name, p] of Object.entries(info.ports.inputs)) ports[name] = find(p);
+    info.ports.pads.slice(0, 2).forEach((p, i) => (ports["O" + (i + 1)] = find(p)));
+    draft = { base, bytes, info, ports };
+  } catch (e) {
+    return notice(plain(e.message));
+  } finally {
+    job.stop();
+  }
+  picking = null;
+  $("fileName").textContent = file.name;
+  $("fileInfo").textContent =
+    draft.info.size.join(" × ") + " · " + draft.info.cells.length + " blocks · choose another";
+  $("importBody").hidden = false;
+  $("importHelp").hidden = true;
+  $("importProblem").textContent = draft.info.problem
+    ? plain(draft.info.problem) + (draft.info.blocked ? ". Replace it, save the file and import it again." : "")
+    : "";
+  document.body.classList.remove("raw");
+  showRaw();
+  if (!draft.info.problem) await readBuild();
+}
+async function readBuild() {
+  const { base, bytes, info, ports } = draft;
+  const place = (name) => at(info.cells[ports[name]]);
+  const used = (names) => names.filter((n) => ports[n] != null);
+  if (!used(["A", "B", "C", "D"]).length || !used(["O1", "O2"]).length) {
+    $("importProblem").textContent = "Choose at least one input and one output under Ports.";
+    return;
+  }
+  const id = imports.size + 1;
+  const inputs = Object.fromEntries(used(["A", "B", "C", "D"]).map((n) => [n, place(n)]));
+  imports.set(id, { base, bytes, ports: { inputs, pads: used(["O1", "O2"]).map(place) } });
+  picking = null;
+  document.body.classList.remove("picking");
+  const ok = await openSpec({ file: id });
+  $("importProblem").textContent = ok || !failure ? "" : failure;
+  if (!ok) return;
+  draft.id = id;
+  $("openImport").hidden = true;
+  $("improver").hidden = false;
+}
+// Name the recovered function, so library designs can stand beside it.
+function learn(source, result) {
+  if (source.outputs || !result.tables) return;
+  source.outputs = result.names.map((name, i) => ({ name, hex: result.tables[i] }));
+  const { size, devices, mean, peak, glitches } = result;
+  source.stats = { size, devices, mean, peak, glitches };
+  source.wire = inputMode(result) === "Wire" || result.rows > 512;
+  const match = library.find(
+    (g) =>
+      g.outputs.length === source.outputs.length &&
+      g.outputs.every((o, i) => {
+        const mine = source.outputs[i];
+        return o.hex ? o.hex === mine.hex : o.name === mine.name;
+      }),
+  );
+  if (match) source.fn = firstId(match);
+}
+function importNote(s) {
+  const text = "This build computes " + board.names
+    .map((name, i) => "O" + (i + 1) + " = " + (name === "table" ? "a custom table" : name))
+    .join(" and ") + ".";
+  const nothing = " No better version found with the ports in place. Try a redesign, or another priority.";
+  const known = " The library has this function too. Compare designs shows how yours measures up.";
+  return text + (s.improve && !board.changes.length ? nothing : "") + (group ? known : "");
+}
+$("openImport").onclick = readBuild;
+$("improve").onclick = () => openSpec({ file: draft.id, improve: $("improveRank").value });
+$("redesign").onclick = () => {
+  const { fn, wire } = imports.get(draft.id);
+  const goal = { wire, rank: $("improveRank").value, torches: $("improveTorches").checked, against: draft.id };
+  openSpec(fn ? { fn, ...goal } : { file: draft.id, redesign: true, ...goal });
+};
+$("file").onchange = () => {
+  loadFile($("file").files[0]);
+  $("file").value = "";
+};
+$("drop").onkeydown = (e) => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  e.preventDefault();
+  $("file").click();
+};
+addEventListener("dragover", (e) => {
+  if (!e.dataTransfer.types.includes("Files")) return;
+  e.preventDefault();
+  document.body.classList.add("dropping");
+});
+addEventListener("dragleave", (e) => {
+  if (!e.relatedTarget) document.body.classList.remove("dropping");
+});
+addEventListener("drop", (e) => {
+  if (!e.dataTransfer.files.length) return;
+  e.preventDefault();
+  document.body.classList.remove("dropping");
+  loadFile(e.dataTransfer.files[0]);
+});
 list();
 async function startStudio() {
   await openSpec({ id: firstId(library[0]) });

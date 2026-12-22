@@ -69,6 +69,11 @@ tiled2_full_adder          nbt      design full-sum full-carry --inputs wire --t
 tiled2_full_subtractor     nbt      design full-diff full-borrow --inputs wire --tile y:5 --slices 2
 tiled4_full_adder          nbt      design full-sum full-carry --inputs wire --tile y:4 --slices 4
 torch_le                   nbt+svg  design --table examples/tables/torch_le.hex --3d --torches --inputs wire --flow --max 2
+bit_and                    nbt      design and --inputs wire
+bit_or                     nbt      design or --inputs wire --flow
+bit_xor                    nbt      design xor
+wire_adder                 nbt      design wrap carry --inputs wire
+wire_wrap                  nbt      design wrap --inputs wire
 wire_abs                   nbt      design abs --3d --inputs wire --max 4
 wire_abs                   nbt      design abs --inputs wire --max 4
 wire_carry                 nbt      design --2d carry --inputs wire --flow

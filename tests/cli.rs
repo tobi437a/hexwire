@@ -732,7 +732,7 @@ fn lookup_fallback_respects_limits_and_rejects_bad_bounds() {
     }
     let out = cli()
         .args([
-            "design", "xor", "--3d", "--inputs", "wire", "--max", "3366", "--depth", "114",
+            "design", "mod", "--3d", "--inputs", "wire", "--max", "3366", "--depth", "114",
         ])
         .output()
         .unwrap();
@@ -742,6 +742,37 @@ fn lookup_fallback_respects_limits_and_rejects_bad_bounds() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(String::from_utf8_lossy(&out.stdout).contains("3366 devices"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("lookup table"));
+}
+
+#[test]
+fn bitwise_targets_need_no_table_and_schematics_import() {
+    let dir = std::env::temp_dir().join(format!("hexwire-bits-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    for (name, most) in [("and", 56), ("or", 57), ("xor", 58)] {
+        let path = dir.join(format!("{name}.schem"));
+        let out = cli()
+            .args(["design", name, "--inputs", "wire", "--flow", "--schem"])
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(out.status.success() && out.stderr.is_empty(), "{name}");
+        let report = String::from_utf8(out.stdout).unwrap();
+        let devices = report
+            .lines()
+            .find(|l| l.contains(" devices, depth"))
+            .unwrap();
+        let n: usize = devices.split(' ').next().unwrap().parse().unwrap();
+        assert!(n <= most, "{devices}");
+        // The file names its own function when read back.
+        let out = cli().arg("analyze").arg(&path).output().unwrap();
+        let report = String::from_utf8(out.stdout).unwrap();
+        assert!(
+            out.status.success() && report.contains(&format!("({name})")),
+            "{report}"
+        );
+    }
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

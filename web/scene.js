@@ -21,6 +21,34 @@ const palette = {
   cake: "#ffdbcb",
 };
 const directions = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] };
+// Imported builds keep their own blocks. Dyed ones share their dye's color.
+const dyes = {
+  white: "#e9ecec",
+  light_gray: "#a5a49b",
+  gray: "#6b7175",
+  black: "#4a4c52",
+  brown: "#99714f",
+  red: "#c4504a",
+  orange: "#ff984b",
+  yellow: "#f5cf53",
+  lime: "#90d369",
+  green: "#6b8c42",
+  cyan: "#3fa3a8",
+  light_blue: "#77c3e6",
+  blue: "#539bec",
+  purple: "#9a5cc2",
+  magenta: "#df83c8",
+  pink: "#f0a5c0",
+};
+function blockColor(kind) {
+  if (palette[kind]) return palette[kind];
+  const dye = Object.keys(dyes)
+    .sort((a, b) => b.length - a.length)
+    .find((d) => kind.startsWith(d + "_"));
+  if (dye) return dyes[dye];
+  if (/_(planks|log|wood|stem|hyphae|slab)$/.test(kind)) return "#c6a06c";
+  return "#c9cbcf";
+}
 const color = (hex, light) => {
   const n = parseInt(hex.slice(1), 16);
   const channel = (shift) => Math.round(((n >> shift) & 255) * light);
@@ -57,6 +85,10 @@ class Scene {
         this.pitch = drag[3] + y / 140;
       }
       this.draw();
+    };
+    canvas.onpointerup = (e) => {
+      if (drag && Math.hypot(e.clientX - drag[0], e.clientY - drag[1]) < 5)
+        this.onpick?.(this.pick(e.offsetX, e.offsetY));
     };
     canvas.onlostpointercapture = () => (drag = null);
     canvas.oncontextmenu = (e) => e.preventDefault();
@@ -227,7 +259,7 @@ class Scene {
       const { x, y, z, kind: k, props: p, port } = cell;
       i = cell.i;
       const power = this.power[i],
-        fill = palette[k] || "#c9cbcf";
+        fill = blockColor(k);
       const ink = power ? color("#ff4a30", 0.6 + power / 36) : "#722b32";
       const [fx, fz] = directions[p.facing] || [0, 0];
       const torch = (X, Y, Z, on) => {
@@ -297,8 +329,8 @@ class Scene {
         box(x + 0.44 - fx * 0.26, y, z + 0.44 - fz * 0.26, 0.12, 0.36, 0.12, "#97643d");
         torch(x + 0.5 - fx * 0.26, y + 0.34, z + 0.5 - fz * 0.26, power);
       } else {
-        const half = k.endsWith("_slab");
-        if (k === "glass") c.globalAlpha = 0.48;
+        const half = k.endsWith("_slab") && p.type !== "double";
+        if (k.endsWith("glass")) c.globalAlpha = 0.48;
         box(x, y + (half ? 0.5 : 0), z, 1, half ? 0.5 : 1, 1, fill);
         c.globalAlpha = 1;
         if (k === "barrel" || k === "composter") {

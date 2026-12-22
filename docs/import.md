@@ -1,6 +1,6 @@
 # Analyze and optimize an existing build
 
-Use a standalone, feed-forward circuit. Start by checking which ports Hexwire found. Run the following from the repository root with stable Rust.
+[Studio](studio.md#import-and-improve-a-build) does this without a terminal. Use a standalone, feed-forward circuit. Start by checking which ports Hexwire found. Run the following from the repository root with stable Rust.
 
 ```sh
 cargo run --release --locked -- analyze examples/spatial_adder.nbt --emit-tables target/adder
@@ -43,10 +43,10 @@ The search always keeps ports in place. `--preserve-ports` makes that explicit. 
 
 ## Scope and limits
 
-- Gzipped Java structures with one palette or a single Litematic v5–7 region. Maximum 48 blocks per side, 8,192 non-air blocks, 512 active devices and 16 MiB compressed or decompressed. NBT depth, array and tag counts are bounded.
-- Comparators, unlocked repeaters, dust, standing and wall torches, targets, redstone blocks, level-one composters, cakes, barrels, common solid supports, glass and dry top stone or smooth stone slabs. Include the supports. Dust must match the shape computed from the included neighbors.
+- Gzipped Java structures with one palette, a single Litematic v5–7 region or a Sponge `.schem` v2–3 (saved as v3). Maximum 48 blocks per side, 8,192 non-air blocks, 512 active devices and 16 MiB compressed or decompressed. NBT depth, array and tag counts are bounded.
+- Comparators, unlocked repeaters, dust, standing and wall torches, targets, redstone blocks, level-one composters, cakes, barrels, most full solid blocks (stone, wood, wool, concrete, bricks, lamps and similar), glass, glowstone and any dry top or double slab. Include the supports. Dust must match the shape computed from the included neighbors.
 - Fixed barrel contents support plain wooden shovels, wooden swords, water buckets, stone, cobblestone, dirt, redstone and sticks. Unrecognized stack sizes, loot tables and item components are rejected.
-- Feedback, locking, entities other than supported block entities, pending updates, waterlogged parts, unsupported blocks and repeated input markers are rejected. Multi-digit buses and tiled builds need a single isolated slice.
+- Feedback, locking, entities other than supported block entities, pending updates, waterlogged parts, unsupported blocks and repeated input markers are rejected, with positions. Replace levers and buttons by an input marker. Import one digit of a multi-digit or tiled build at a time.
 - The guarantee covers declared ports and settled strengths in the model. Pulse shapes and timing can change. Outside connections, saved transient power, burnout, coordinate-dependent update order and mod placement are outside the check. Test a copy where it will be used before connecting memory.
 
 ## Vanilla results

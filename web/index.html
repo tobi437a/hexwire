@@ -21,7 +21,8 @@
 <main>
 <aside id="left">
   <nav><button id="libraryTab" aria-pressed="true" data-icon="library">Library</button>
-    <button id="designTab" aria-pressed="false" data-icon="add">Design</button></nav>
+    <button id="designTab" aria-pressed="false" data-icon="add">Design</button>
+    <button id="importerTab" aria-pressed="false" data-icon="import">Import</button></nav>
   <section id="library">
     <label class="search" data-icon="search"><input type="search" id="search" aria-label="Search circuits" placeholder="Search circuits"></label>
     <h3 id="count"></h3>
@@ -37,7 +38,28 @@
     <p>Search 2D and 3D layouts for hex digits and binary controls. Large searches can take a minute. Up to 512 devices.</p>
     <a href="https://github.com/tobi437a/hexwire/blob/main/docs/language.md" target="_blank" rel="noopener">Language guide ↗</a>
   </form>
-  <button id="load" data-icon="import">Open shared spec</button>
+  <section id="importer" hidden>
+    <label id="drop" tabindex="0" role="button"><input type="file" id="file" accept=".litematic,.schem,.nbt" hidden><b id="fileName">Choose your build</b><span id="fileInfo">or drop a .litematic, .schem or .nbt file here</span></label>
+    <p id="importHelp">Hexwire works out what your build does, then looks for a smaller, faster or quieter version. The file stays on this computer.</p>
+    <div id="importBody" hidden>
+      <p id="importProblem" role="status"></p>
+      <div id="portPanel">
+        <h3>Ports</h3>
+        <div id="ports"></div>
+        <button id="openImport" class="primary" data-icon="check">Read build</button>
+      </div>
+      <div id="improver">
+        <h3>Improve</h3>
+        <label>Optimize for<select id="improveRank"><option value="devices">Fewest devices</option><option value="speed">Speed</option><option value="quiet">Fewest glitches</option></select></label>
+        <label class="check"><input type="checkbox" id="improveTorches">Allow redstone torches in a redesign</label>
+        <button id="improve" class="primary" data-icon="spark">Improve in place</button>
+        <p class="fine">Keeps your ports, size and materials. Swaps single blocks only.</p>
+        <button id="redesign" data-icon="add">Redesign from scratch</button>
+        <p class="fine">Searches for a new build with the same outputs. Ports can move.</p>
+      </div>
+    </div>
+  </section>
+  <button id="load" data-icon="share">Open shared spec</button>
 </aside>
 <section id="center">
   <div id="stage">
@@ -72,8 +94,10 @@
   <section id="results">
     <div id="verified"></div>
     <p id="note"></p>
+    <p id="warning" hidden></p>
     <div id="metrics"></div>
     <button id="compare" data-icon="compare">Compare designs</button>
+    <div id="changes"></div>
     <div class="row heading"><h2>Materials</h2><span id="total"></span></div>
     <div id="materials"></div>
     <p class="fine">Simulated timing. Glitches use the worse of two update orders. In-game timing can vary.</p>

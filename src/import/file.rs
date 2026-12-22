@@ -1,15 +1,10 @@
 //! Keep the original NBT tree. Only edited block states, affected dust
 //! arms and obsolete comparator entities change on export.
 use super::*;
-#[cfg(not(target_arch = "wasm32"))]
-use fastnbt::LongArray;
-use fastnbt::Value;
-use flate2::read::GzDecoder;
-#[cfg(not(target_arch = "wasm32"))]
-use flate2::{Compression, write::GzEncoder};
-use std::io::Read;
-#[cfg(not(target_arch = "wasm32"))]
-use std::io::Write;
+mod sponge;
+use fastnbt::{LongArray, Value};
+use flate2::{Compression, read::GzDecoder, write::GzEncoder};
+use std::io::{Read, Write};
 
 pub type Map = HashMap<String, Value>;
 
@@ -129,6 +124,9 @@ fn validate(mut bytes: &[u8]) -> Result<(), String> {
 pub struct File {
     root: Map,
     region: Option<String>,
+    // Fields to carry over when the file is a Sponge schematic. Its blocks
+    // live in `root` in structure form, without air.
+    sponge: Option<Map>,
     pub size: Pos,
 }
 
@@ -149,6 +147,8 @@ impl File {
         }
         validate(&bytes)?;
         let root: Map = fastnbt::from_bytes(&bytes).map_err(|e| format!("NBT: {e}"))?;
+        let mut root = root;
+        let sponge = sponge::unpack(&mut root)?;
         let (region, size) = if let Some(regions) = root.get("Regions") {
             if !matches!(root.get("Version"), Some(Value::Int(5..=7))) {
                 return Err("expected Litematic version 5, 6 or 7".into());
@@ -176,16 +176,47 @@ impl File {
         {
             return Err("import requires dimensions in 1..48".into());
         }
-        Ok(Self { root, region, size })
+        Ok(Self {
+            root,
+            region,
+            sponge,
+            size,
+        })
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn extension(&self) -> &'static str {
         if self.region.is_some() {
             "litematic"
+        } else if self.sponge.is_some() {
+            "schem"
         } else {
             "nbt"
         }
+    }
+
+    pub fn raw(&self) -> Result<Vec<Raw>, String> {
+        let mut blocks = vec![];
+        for (pos, cell) in self.cells()? {
+            let name = cell.state.get("Name").and_then(Value::as_str);
+            let name = name.ok_or("expected a block name")?;
+            let name = name.strip_prefix("minecraft:").unwrap_or(name);
+            if name.ends_with("air") {
+                continue;
+            }
+            let mut props = BTreeMap::new();
+            if let Some(p) = cell.state.get("Properties") {
+                for (k, v) in map(p)? {
+                    props.insert(k.clone(), v.as_str().unwrap_or_default().to_string());
+                }
+            }
+            blocks.push(Raw {
+                pos,
+                name: name.to_string(),
+                props,
+            });
+        }
+        blocks.sort_by_key(|b| b.pos.scan_order());
+        Ok(blocks)
     }
 
     pub fn cells<'a>(&'a self) -> Result<HashMap<Pos, Cell<'a>>, String> {
@@ -259,8 +290,8 @@ impl File {
         Ok(cells)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn export(mut self, before: &Grid, after: &Grid) -> Result<Vec<u8>, String> {
+    pub fn export(&self, before: &Grid, after: &Grid) -> Result<Vec<u8>, String> {
+        let mut root = self.root.clone();
         let mut edits = HashMap::new();
         for &(p, b) in &after.cells {
             if before.at(p) != Some(b) || (b.dust() && before.arms(p) != after.arms(p)) {
@@ -275,7 +306,7 @@ impl File {
             }))
         };
         if let Some(name) = &self.region {
-            let Some(Value::Compound(regions)) = self.root.get_mut("Regions") else {
+            let Some(Value::Compound(regions)) = root.get_mut("Regions") else {
                 unreachable!()
             };
             let Some(Value::Compound(r)) = regions.get_mut(name) else {
@@ -311,10 +342,10 @@ impl File {
                 });
             }
         } else {
-            let Some(Value::List(mut palette)) = self.root.remove("palette") else {
+            let Some(Value::List(mut palette)) = root.remove("palette") else {
                 unreachable!()
             };
-            let Some(Value::List(blocks)) = self.root.get_mut("blocks") else {
+            let Some(Value::List(blocks)) = root.get_mut("blocks") else {
                 unreachable!()
             };
             for tag in blocks {
@@ -329,13 +360,16 @@ impl File {
                     }
                 }
             }
-            self.root.insert("palette".into(), Value::List(palette));
+            root.insert("palette".into(), Value::List(palette));
         }
         if !edits.is_empty() {
             return Err("rewrite needs an absent block".into());
         }
+        if let Some(fields) = &self.sponge {
+            root = sponge::pack(&root, fields, self.size)?;
+        }
         let mut gzip = GzEncoder::new(Vec::new(), Compression::default());
-        let bytes = fastnbt::to_bytes(&self.root).map_err(|e| e.to_string())?;
+        let bytes = fastnbt::to_bytes(&root).map_err(|e| e.to_string())?;
         gzip.write_all(&bytes).map_err(|e| e.to_string())?;
         gzip.finish().map_err(|e| e.to_string())
     }

@@ -499,7 +499,7 @@ pub fn litematic_box(
 
 // Sponge v3 uses an unnamed root, a nested Schematic compound and
 // unsigned varints for palette indices, including air in empty slots.
-fn varint(data: &mut Vec<u8>, mut value: usize) {
+pub fn varint(data: &mut Vec<u8>, mut value: usize) {
     while value >= 128 {
         data.push((value as u8) | 128);
         value >>= 7;

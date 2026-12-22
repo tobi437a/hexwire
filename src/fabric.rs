@@ -441,7 +441,7 @@ impl<'a> Placer<'a> {
         placer.same_edge_outputs = limits.same_edge_outputs;
         placer.input_pitch = limits.input_pitch;
         if let Some(height) = limits.height {
-            placer.spatial = Some(spatial::Search::new(height, targets));
+            placer.spatial = Some(spatial::Search::new(height, targets, limits.effort));
             placer.size = limits.size.unwrap_or(Footprint(48, 48));
         }
         placer

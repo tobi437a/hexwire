@@ -1,3 +1,4 @@
+mod bitwise;
 mod dag;
 mod modes;
 pub mod optimize;
@@ -8,6 +9,11 @@ use crate::{
     layout::{Footprint, Layout, Pos},
     settled::rank_layout,
 };
+
+/// Builds this large only come from the table generators.
+pub fn is_table(d: &Design) -> bool {
+    d.devices > 200
+}
 
 fn finish(layout: Layout, targets: &[Vec<u8>], limits: Constraints) -> Result<Design, String> {
     // Full ROMs expose both pads on the roof. Their inputs are on
@@ -53,6 +59,114 @@ pub fn lookup(targets: &[Vec<u8>], limits: Constraints) -> Result<Design, String
     finish(rom::build(targets, limits.inputs), targets, limits)
 }
 
+// The default pass gives up early to stay responsive. Spend more effort
+// before settling for thousands of devices, starting with exact routing.
+fn rescue(targets: &[Vec<u8>], limits: Constraints) -> Option<Design> {
+    let patient = Constraints {
+        effort: 4,
+        ..limits
+    };
+    let torches: &[bool] = if limits.torches {
+        &[true, false]
+    } else {
+        &[false]
+    };
+    let mut found: Vec<Design> = torches
+        .iter()
+        .filter_map(|&torches| {
+            crate::design::search(targets, Constraints { torches, ..patient }).ok()
+        })
+        .collect();
+    if found.is_empty() {
+        found.extend(with_flag(targets, patient));
+    }
+    if found.is_empty() {
+        let circuit = match targets {
+            [t] if t.len() == 256 => {
+                let spec = t.as_slice().try_into().unwrap();
+                crate::search::beam::solve(spec, crate::search::beam::MAX.min(limits.budget))
+            }
+            _ => None,
+        };
+        found.extend(
+            circuit
+                .as_ref()
+                .and_then(|c| dag::route_circuit(c, targets, limits)),
+        );
+        if found.is_empty() {
+            found.extend(match targets[0].len() {
+                256 => dag::weave::<4>(targets, circuit.as_ref(), limits),
+                _ => dag::weave::<8>(targets, circuit.as_ref(), limits),
+            });
+        }
+    }
+    found
+        .into_iter()
+        .min_by_key(|d| d.physical_score(limits.rank))
+}
+
+fn bits(targets: &[Vec<u8>], limits: Constraints) -> Option<Design> {
+    let [target] = targets else { return None };
+    if limits.tile.is_some() {
+        return None;
+    }
+    let mut best: Option<Design> = None;
+    for layout in bitwise::build(target, limits.inputs) {
+        let Ok(mut d) = finish(layout, targets, limits) else {
+            continue;
+        };
+        let _ =
+            crate::physical::rewrite::shrink(&mut d, targets, limits, |_, _| true, |_, _| Ok(()));
+        debug_assert!(crate::compose::ports_valid(&d.layout, true));
+        let score = |d: &Design| d.physical_score(limits.rank);
+        if best.as_ref().is_none_or(|b| score(&d) < score(b)) {
+            best = Some(d);
+        }
+    }
+    best
+}
+
+// A carry can split a wrapped result into two easy halves even when the
+// builder only asked for the result. Build the pair, then cover its pad.
+fn with_flag(targets: &[Vec<u8>], limits: Constraints) -> Option<Design> {
+    use crate::layout::Block::{Pad, Wire};
+    let [value] = targets else { return None };
+    if value.len() != 256 {
+        return None;
+    }
+    let mut best: Option<Design> = None;
+    for flag in ["carry", "borrow"] {
+        let flag = crate::specs::builtin(flag).unwrap().to_vec();
+        let pair = [value.clone(), flag];
+        // Both halves should at least be simpler than the whole table.
+        let Ok(mut d) = crate::design::search(&pair, limits) else {
+            continue;
+        };
+        let pads = d.layout.pads();
+        for (p, b) in &mut d.layout.0 {
+            if *b == Pad && *p == pads[1] {
+                *b = Wire;
+            }
+        }
+        let Ok((depth, timing)) = rank_layout(&d.layout, targets, true) else {
+            continue;
+        };
+        (d.depth, d.timing) = (depth, timing);
+        d.cells.clear();
+        d.pads.clear();
+        // Drop devices that only served the hidden flag.
+        let _ =
+            crate::physical::rewrite::shrink(&mut d, targets, limits, |_, _| true, |_, _| Ok(()));
+        if best
+            .as_ref()
+            .is_none_or(|b| d.physical_score(limits.rank) < b.physical_score(limits.rank))
+        {
+            best = Some(d);
+        }
+    }
+    best
+}
+
 pub fn fallback(
     targets: &[Vec<u8>],
     mut compact: Constraints,
@@ -74,6 +188,15 @@ pub fn fallback(
         if let Some(design) = result {
             return Ok(design);
         }
+        if targets[0].len() < 1024
+            && limits.height.is_some()
+            && let Some(design) = rescue(targets, compact)
+        {
+            return Ok(design);
+        }
+    }
+    if let Some(design) = bits(targets, limits) {
+        return Ok(design);
     }
     if targets[0].len() > 256
         && targets.len() == 1
@@ -138,4 +261,34 @@ fn address(signal: Vec<u8>, limits: Constraints) -> Option<(Layout, crate::layou
         board.0.push((Pos(k, 0, 0), Comparator(West, Compare)));
     }
     Some((board, Wire))
+}
+
+#[test]
+fn reasonable_requests_never_fall_back_to_a_table() {
+    use crate::{design::InputMode, specs::builtin};
+    let table = |n: &str| builtin(n).unwrap().to_vec();
+    let options = optimize::Options::default();
+    for (names, torches, most) in [
+        (&["wrap", "carry"][..], false, 8),
+        (&["wrap", "carry"], true, 8),
+        (&["wrap"], false, 7),
+    ] {
+        let targets: Vec<_> = names.iter().map(|n| table(n)).collect();
+        let limits = Constraints {
+            inputs: InputMode::Wire,
+            torches,
+            ..Default::default()
+        };
+        let expanded = Constraints {
+            budget: usize::MAX,
+            depth: usize::MAX,
+            height: Some(48),
+            ..limits
+        };
+        let d = options.build(&targets, limits, expanded).unwrap();
+        assert!(d.devices <= most && !is_table(&d), "{names:?}");
+        let (depth, timing) = rank_layout(&d.layout, &targets, false).unwrap();
+        assert_eq!(depth, d.depth);
+        assert_eq!(timing.worst, d.timing.worst);
+    }
 }

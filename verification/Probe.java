@@ -322,7 +322,11 @@ public class Probe {
                 case "abs_equal" -> first == Math.abs(x-y) && read(world,1) == (x==y ? 15 : 0);
                 case "rom_remap" -> first == Character.digit("0B371F95AD268E4C".charAt(x),16);
                 case "rom_product" -> first == (x*y)%16 && read(world,1) == (x*y)/16;
-                case "rom_xor" -> first == (x^y);
+                case "rom_xor", "bit_xor" -> first == (x^y);
+                case "bit_and" -> first == (x&y);
+                case "bit_or" -> first == (x|y);
+                case "wire_wrap" -> first == (x+y)%16;
+                case "wire_adder" -> first == (x+y)%16 && read(world,1) == (x+y>=16?15:0);
                 case "min", "wire_min" -> first == Math.min(x,y);
                 case "max", "stack_max" -> first == Math.max(x,y);
                 case "abs", "stack_abs", "wire_abs" -> first == Math.abs(x-y);
@@ -669,7 +673,7 @@ public class Probe {
     void tick(GameTestServer server) {
         var world=server.overworld();
         if (time==-300 && ROM) {
-            for (int cx=4;cx<=18;cx++) for (int cz=4;cz<=7;cz++) world.setChunkForced(cx,cz,true);
+            for (int cx=4;cx<=28;cx++) for (int cz=4;cz<=7;cz++) world.setChunkForced(cx,cz,true);
         } else if (time==-60 && ALU) {
             boolean custom = Files.exists(Path.of("custom.hex"));
             int end = aluX(ALUS.size() + (IMPORTS ? IMPORTED.size() : 0)) + (custom ? 50 : -1);
@@ -701,7 +705,7 @@ public class Probe {
                 for (int cx=4;cx<=6;cx++) for (int cz=8;cz<=10;cz++) world.setChunkForced(cx,cz,true);
         }
         if (time==-270 && ROM) {
-            var names = new ArrayList<>(List.of("rom_product","rom_xor","rom_remap"));
+            var names = new ArrayList<>(List.of("rom_product","rom_xor","rom_remap","bit_xor","bit_and","bit_or"));
             if (Files.exists(Path.of("custom.hex"))) names.add("custom");
             for (String id : names) {
                 Build build = new Build(id);
@@ -776,7 +780,7 @@ public class Probe {
                 {190,180}, {214,180}, {238,180}, {184,276}, {208,276},
                 {68,225}, {88,225}, {108,225}, {128,225}, {148,225}, {168,225},
                 {68,296}, {88,296}, {108,296}, {128,296}, {148,296}, {174,296}, {194,292}, {240,244}, {258,163},
-                {275,100}, {291,100}
+                {275,100}, {291,100}, {214,160}, {236,160}
             };
             String[] extraIds = {
                 "full_adder", "full_subtractor", "full_carry", "full_borrow", "fast_adder", "fast_carry",
@@ -791,7 +795,7 @@ public class Probe {
                 "select_mux", "select_abs", "select_min", "select_sat", "select_wrap", "select_sat_free",
                 "equal", "unequal", "within_two", "in_range", "abs_equal",
                 "route_difference", "route_branch", "route_flag", "tiled2_route_difference",
-                "standing_range", "survival_range"
+                "standing_range", "survival_range", "wire_adder", "wire_wrap"
             };
             for (int idx = 0; idx < extraIds.length; idx++) {
                 Build build = new Build(extraIds[idx]);
@@ -848,6 +852,7 @@ public class Probe {
                 compare("tiled2_full_adder","cca2");
                 compare("tiled4_full_adder","cca4");
             }
+            if (errors==0 && ROM) compare("rom_xor","bit_xor");
             if (errors==0 && ALU) {
                 compare("alu_small","alu_low");
                 compare("alu_arith","alu_arith_low");
@@ -885,6 +890,7 @@ public class Probe {
                 compare("full_borrow","wire_full_borrow");
                 compare("full_carry","wire_full_carry");
                 compare("adder","spatial_adder");
+                compare("spatial_adder","wire_adder");
                 compare("compact_subtractor","wire_subtractor");
                 compare("min","sort","max");
                 compare("adder", "fast_adder");

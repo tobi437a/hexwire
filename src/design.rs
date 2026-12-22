@@ -240,6 +240,8 @@ pub struct Constraints {
     pub same_edge_outputs: bool,
     pub input_pitch: Option<u32>,
     pub rank: RankMode,
+    // Multiplies the spatial routing budget.
+    pub effort: usize,
 }
 
 impl Default for Constraints {
@@ -259,6 +261,7 @@ impl Default for Constraints {
             same_edge_outputs: false,
             input_pitch: None,
             rank: RankMode::Latency,
+            effort: 1,
         }
     }
 }

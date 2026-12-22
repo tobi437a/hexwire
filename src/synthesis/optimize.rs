@@ -145,11 +145,30 @@ impl Options {
         expanded: Constraints,
     ) -> Result<Design, String> {
         let auto = !self.planar && limits.height.is_none();
-        let compact = |l| {
-            if auto {
-                design::search_auto(targets, l)
-            } else {
-                design::search(targets, l)
+        let compact = |l: Constraints| {
+            let run = |l| {
+                if auto {
+                    design::search_auto(targets, l)
+                } else {
+                    design::search(targets, l)
+                }
+            };
+            let found = run(l);
+            if !l.torches {
+                return found;
+            }
+            // Torches widen the search enough to exhaust its budget. An
+            // extra part must never lose a design that works without it.
+            match (
+                found,
+                run(Constraints {
+                    torches: false,
+                    ..l
+                }),
+            ) {
+                (Ok(a), Ok(b)) if b.physical_score(l.rank) < a.physical_score(l.rank) => Ok(b),
+                (Ok(a), _) => Ok(a),
+                (Err(_), other) => other,
             }
         };
         if self.pick.is_some() && !self.pareto {

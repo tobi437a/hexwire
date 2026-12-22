@@ -266,6 +266,35 @@ impl Net<'_> {
 }
 
 pub(super) fn route<const W: usize>(targets: &[Vec<u8>], limits: Constraints) -> Option<Design> {
+    place(networks::<W>(targets, limits), targets, limits)
+}
+
+/// Large networks can exceed the exact router. Place them approximately.
+pub(super) fn weave<const W: usize>(
+    targets: &[Vec<u8>],
+    circuit: Option<&crate::circuit::Circuit>,
+    limits: Constraints,
+) -> Option<Design> {
+    let mut options = networks::<W>(targets, limits);
+    if let Some(c) = circuit {
+        let cells: Vec<_> = c.gates.iter().copied().map(Cell::Logic).collect();
+        variants(&cells, &[c.output], limits, &mut options);
+    }
+    let nets: Vec<_> = options.into_iter().map(|(_, c, p)| (c, p)).collect();
+    crate::weave::weave::<W>(
+        &nets,
+        targets,
+        Constraints {
+            height: Some(crate::weave::HEIGHT),
+            budget: 200,
+            depth: 100,
+            ..limits
+        },
+        60_000,
+    )
+}
+
+fn networks<const W: usize>(targets: &[Vec<u8>], limits: Constraints) -> Vec<OptionNet> {
     let mut options = vec![];
     let library = Library::<W>::new(limits.torches, false);
     for dust in [false, true] {
@@ -280,7 +309,7 @@ pub(super) fn route<const W: usize>(targets: &[Vec<u8>], limits: Constraints) ->
         };
         variants(&lib.cells, &roots, limits, &mut options);
     }
-    place(options, targets, limits)
+    options
 }
 
 pub(super) fn route_circuit(

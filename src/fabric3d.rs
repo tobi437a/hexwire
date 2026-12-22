@@ -52,10 +52,11 @@ pub(crate) struct Search {
     remaining: usize,
     last_devs: usize,
     pub(crate) pass_scale: usize,
+    pool: usize,
 }
 
 impl Search {
-    pub fn new(height: i32, targets: &[Vec<u8>]) -> Self {
+    pub fn new(height: i32, targets: &[Vec<u8>], effort: usize) -> Self {
         // The router forbids external input stone touching an output pad.
         // Every change must pass at least one diode, including on wire builds.
         let batches = plans(targets[0].len());
@@ -77,16 +78,17 @@ impl Search {
             height,
             best: crate::design::MAX_SCORE,
             floor,
-            remaining: 5_000_000,
+            remaining: 5_000_000 * effort,
             last_devs: 0,
             pass_scale: 1,
+            pool: 5_000_000 * effort,
         }
     }
 
     pub fn offer(&mut self, placer: &mut Placer, cells: &[Cell], pads: &[Output], depth: usize) {
         let devices = cells.iter().filter(|c| c.is_device()).count();
         if placer.best.is_none() && devices > self.last_devs {
-            self.remaining = 5_000_000 * self.pass_scale;
+            self.remaining = self.pool * self.pass_scale;
             self.last_devs = devices;
         }
         if self.remaining == 0
@@ -922,7 +924,7 @@ mod tests {
     #[test]
     fn a_timing_tie_can_trade_volume_for_footprint_only_in_compact_mode() {
         let targets = [table(u8::max).to_vec()];
-        let t = Search::new(4, &targets).floor;
+        let t = Search::new(4, &targets, 1).floor;
         assert_eq!((t.worst, t.total), (2, 942));
         for mode in [RankMode::Latency, RankMode::Fast, RankMode::Compact] {
             let flat = score(mode, 2, t, 5, 2, 10);

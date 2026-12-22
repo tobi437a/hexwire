@@ -124,7 +124,7 @@ with tempfile.TemporaryDirectory(dir=target, prefix="gametest-") as tmp:
                 subprocess.run([exe, "optimize", source, "--preserve-ports", flag, "--output",
                                 work / (name + ".litematic")], cwd=ROOT, check=True)
         for name in sorted({line.split()[0] for line in recipes if line.split()[1].startswith("nbt")}):
-            if name.startswith("alu_") != args.alu or name.startswith("rom_") != args.rom:
+            if name.startswith("alu_") != args.alu or name.startswith(("rom_", "bit_")) != args.rom:
                 continue
             shutil.copyfile(fixture(name + ".nbt"), data / "structure" / (name + ".nbt"))
         if tables:

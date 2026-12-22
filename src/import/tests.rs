@@ -25,43 +25,132 @@ fn chain() -> Layout {
 }
 
 #[test]
-fn both_formats_shrink_and_keep_outputs_and_inventory() {
+fn every_format_shrinks_and_keeps_outputs_and_inventory() {
     let source = chain();
-    for data in [
-        nbt::structure(&source).unwrap().data,
-        nbt::litematic(&Grid::new(&source).unwrap()).unwrap(),
+    let grid = Grid::new(&source).unwrap();
+    for (format, data) in [
+        ("nbt", nbt::structure(&source).unwrap().data),
+        ("litematic", nbt::litematic(&grid).unwrap()),
+        ("schem", nbt::schem(&grid).unwrap()),
     ] {
-        let b = board(&data).unwrap();
-        let net = Compiled::build(&b.layout, 1).unwrap();
-        let targets = net.analyze(256, false);
+        let b = Import::open(data, Ports::default()).unwrap();
+        assert_eq!(b.format(), format);
+        let (seed, targets) = b.analyze(false).unwrap();
         assert_eq!(targets.tables[0], table(|a, _| a));
-        let (depth, timing) = rank_layout(&b.layout, &targets.tables, true).unwrap();
-        assert_eq!(timing.worst, 18);
-        let seed = Design {
-            devices: b.layout.devices(),
-            layout: b.layout.clone(),
-            depth,
-            timing,
-            cells: vec![],
-            pads: vec![],
-        };
-        let (best, n) = search(seed, &targets.tables, &b.ports, RankMode::Fast).unwrap();
-        assert!(n > 0 && best.devices < source.devices() && best.timing.worst < 18);
-        let data = file::File::parse(&data)
-            .unwrap()
-            .export(
-                &Grid::new(&b.layout).unwrap(),
-                &Grid::new(&best.layout).unwrap(),
-            )
+        assert_eq!(seed.timing.worst, 18);
+        // Saving an unchanged build returns the file itself.
+        assert_eq!(b.export(&seed, &targets.tables).unwrap(), b.bytes);
+        let mut seen = 0;
+        let done = b
+            .improve(seed, &targets.tables, RankMode::Fast, |_| seen += 1)
             .unwrap();
-        let saved = board(&data).unwrap();
+        let best = done.design;
+        assert!(seen > 0 && done.rewrites > 0 && done.modes.is_none());
+        assert!(best.devices < source.devices() && best.timing.worst < 18);
+        let data = b.export(&best, &targets.tables).unwrap();
+        let saved = Import::open(data, Ports::default()).unwrap();
+        assert_eq!(saved.format(), format);
         assert_eq!(saved.layout.0, best.layout.0);
         assert!(saved.ports == b.ports);
-        assert_eq!(
-            rank_layout(&saved.layout, &targets.tables, true).unwrap().1,
-            best.timing
-        );
     }
+}
+
+#[test]
+fn sponge_files_keep_metadata_materials_and_both_versions() {
+    let grid = Grid::new(&chain()).unwrap();
+    let v3 = change(&nbt::schem(&grid).unwrap(), |root| {
+        let Value::Compound(s) = root.get_mut("Schematic").unwrap() else {
+            panic!()
+        };
+        s.insert(
+            "Offset".into(),
+            Value::IntArray(fastnbt::IntArray::new(vec![4, 5, 6])),
+        );
+        let Value::Compound(b) = s.get_mut("Blocks").unwrap() else {
+            panic!()
+        };
+        let Value::Compound(p) = b.get_mut("Palette").unwrap() else {
+            panic!()
+        };
+        let i = p.remove("minecraft:smooth_stone").unwrap();
+        p.insert("minecraft:oak_planks".into(), i);
+    });
+    // Version 2 keeps the fields unnested and the inventory beside Pos.
+    let v2 = change(&v3, |root| {
+        let Value::Compound(mut s) = root.remove("Schematic").unwrap() else {
+            panic!()
+        };
+        let Value::Compound(mut b) = s.remove("Blocks").unwrap() else {
+            panic!()
+        };
+        s.insert("Version".into(), Value::Int(2));
+        s.insert("Palette".into(), b.remove("Palette").unwrap());
+        s.insert("BlockData".into(), b.remove("Data").unwrap());
+        let Value::List(mut entities) = b.remove("BlockEntities").unwrap() else {
+            panic!()
+        };
+        for e in &mut entities {
+            let Value::Compound(e) = e else { panic!() };
+            let Value::Compound(data) = e.remove("Data").unwrap() else {
+                panic!()
+            };
+            e.extend(data);
+        }
+        s.insert("BlockEntities".into(), Value::List(entities));
+        *root = s;
+    });
+    for data in [v3, v2] {
+        let b = Import::open(data, Ports::default()).unwrap();
+        assert_eq!(
+            b.layout.0,
+            board(&nbt::schem(&grid).unwrap()).unwrap().layout.0
+        );
+        let (seed, targets) = b.analyze(false).unwrap();
+        let done = b
+            .improve(seed, &targets.tables, RankMode::Latency, |_| {})
+            .unwrap();
+        let data = b.export(&done.design, &targets.tables).unwrap();
+        let root: file::Map = fastnbt::from_reader(GzDecoder::new(&data[..])).unwrap();
+        let s = file::map(&root["Schematic"]).unwrap();
+        assert_eq!(s["Version"], Value::Int(3));
+        assert_eq!(
+            s["Offset"],
+            Value::IntArray(fastnbt::IntArray::new(vec![4, 5, 6]))
+        );
+        let saved = Import::open(data, Ports::default()).unwrap();
+        assert!(saved.materials.contains_key("oak_planks"));
+    }
+}
+
+#[test]
+fn preview_offers_every_block_when_ports_are_unclear() {
+    let mut l = chain();
+    l.0.push((Pos(4, 0, 4), Wire));
+    let data = nbt::structure(&l).unwrap().data;
+    let unmarked = change(&data, |root| {
+        let Value::List(pal) = root.get_mut("palette").unwrap() else {
+            panic!()
+        };
+        for state in pal {
+            let Value::Compound(m) = state else { panic!() };
+            if m["Name"].as_str().unwrap().ends_with("_concrete") {
+                m.insert("Name".into(), Value::String("minecraft:bricks".into()));
+            }
+            if m["Name"].as_str() == Some("minecraft:gold_block") {
+                m.insert("Name".into(), Value::String("minecraft:lever".into()));
+            }
+        }
+    });
+    let p = preview(&unmarked, &Ports::default()).unwrap();
+    assert!(p.blocked && p.problem.unwrap().contains("lever"));
+    assert_eq!(p.blocks.len(), Grid::new(&l).unwrap().cells.len());
+    let clear = preview(&data, &Ports::default()).unwrap();
+    assert!(clear.problem.is_none());
+    assert_eq!(clear.ports.inputs[&A], Pos(0, 1, 0));
+    // Two digits marked with the same color need a slice, not a guess.
+    l.0.push((Pos(0, 0, 6), Source(A)));
+    let two = preview(&nbt::structure(&l).unwrap().data, &Ports::default()).unwrap();
+    assert!(!two.blocked && two.problem.unwrap().contains("one digit"));
 }
 
 #[test]

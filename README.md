@@ -5,7 +5,7 @@
 Most redstone compilers lower logic into binary torch-and-repeater gates. Hexwire uses Minecraft's native signal strengths (`0–15`) directly—synthesizing compact 2D and 3D comparator circuits from expressions, truth tables, or existing schematics, verifying every settled input state, and exporting `.nbt`, `.litematic`, `.schem`, and SVG build plans.
 
 > [!TIP]
-> **No Rust or terminal needed:** [**Download Hexwire Studio**](https://github.com/tobi437a/hexwire/releases/latest/download/Hexwire.html) and open the saved HTML file in your browser. It runs completely offline with **64 verified builds**, live 3D tick-by-tick signal replay, layer-by-layer build instructions, custom `.hw` compilation, and `.nbt` / `.litematic` / `.schem` export. ([Studio guide](docs/studio.md))
+> **No Rust or terminal needed:** [**Download Hexwire Studio**](https://github.com/tobi437a/hexwire/releases/latest/download/Hexwire.html) and open the saved HTML file in your browser. It runs completely offline with **69 verified builds**, live 3D tick-by-tick signal replay, layer-by-layer build instructions, custom `.hw` compilation, **import and improvement of your own builds**, and `.nbt` / `.litematic` / `.schem` export. ([Studio guide](docs/studio.md))
 
 ![Sorter floor plan](examples/sort.svg)
 
@@ -42,7 +42,7 @@ cargo run --release --locked -- cca --slices 4 --schem adder16.schem
 # 4. Route modules between exact ports, obstacles, and tick deadlines
 cargo run --release --locked -- route verification/routes/difference.site --nbt diff.nbt
 
-# 5. Analyze or optimize an existing feed-forward .nbt / .litematic build in place
+# 5. Analyze or optimize an existing feed-forward .nbt / .litematic / .schem build in place
 cargo run --release --locked -- analyze examples/spatial_adder.nbt
 cargo run --release --locked -- optimize adder.litematic --fast --output faster.litematic
 ```
@@ -54,7 +54,7 @@ Run `cargo run --release --locked -- --help` (or `design --help`) for all comman
 - **High-level expressions & truth tables:** Write readable [`.hw` programs](docs/language.md) (arithmetic, comparisons, 4-way `match` ALUs, 8-bit `+`/`*`) or pass custom [hex tables](examples/tables/). When compact search misses, [decomposition and lookup synthesis](docs/synthesis.md) provide a verified fallback.
 - **Coupled logic + 3D physical optimization:** Routes dust attenuation, glass/top-slab steps, and torches together. Prioritize device count, speed (`--fast`), floor area (`--compact`), or [fewer glitches (`--glitch-free`)](docs/glitches.md), compare [Pareto trade-offs (`--pareto`)](docs/optimization.md), or rewrite larger circuits in place (`--optimize`).
 - **Built for real machines:** Route into [fixed sockets and obstacles](docs/routing.md), choose [material profiles](docs/primitives.md) (`survival`, `creative`, `computational`, `silent`, `pistonless`, `torchless`), stack tileable slices (`--tile`), export standalone components (`primitive`), or test experimental [zero-tick links](docs/instant.md) (`instant`).
-- **Schematic import & verification:** Reverse-engineer feed-forward builds (`analyze`) and shrink or speed them up while keeping port positions and pad arms fixed (`optimize`). Every single-slice build is checked across all 256, 512, or 1,024 settled states and timed in a discrete-tick simulator.
+- **Schematic import & verification:** Import your own builds in Studio or the CLI, recover what they compute (`analyze`) and shrink or speed them up while keeping port positions and pad arms fixed (`optimize`). Every single-slice build is checked across all 256, 512, or 1,024 settled states and timed in a discrete-tick simulator.
 
 ## Hexwire vs. Human Builds
 
@@ -62,11 +62,11 @@ All Hexwire builds below passed headless vanilla Java 26.4.1 GameTest verificati
 
 | Category | Hexwire (vanilla 26.4.1) | Top human builds (RedstoneDB) | Takeaway |
 | --- | --- | --- | --- |
-| 4-bit hex half adder | **9 devices**, 47 blocks (105 vol), **8 gt** peak, tileable (`y:3`) | **6 gt** synced (139 blocks, 260 vol) or **8 gt** synced (40 blocks, 48 vol) | Hexwire matches 4 rt speed with fewer comparators; humans are smaller and synced |
+| 4-bit hex half adder | **8 devices**, 54 blocks (84 vol), **8 gt** peak, or 9 devices tileable (`y:3`) | **6 gt** synced (139 blocks, 260 vol) or **8 gt** synced (40 blocks, 48 vol) | Hexwire matches 4 rt speed with fewer comparators; humans are smaller and synced |
 | 4-bit hex full adder | 21–23 devices, 126–164 blocks, **18 gt** peak, unsynced | **6–8 gt** synced (153–308 blocks) or **12 gt** 2-high stackable (70–75 blocks) | Humans are 2–3× faster, tighter, and glitch-free using torches and targets |
 | Multi-digit adders | 16-bit [CCA](docs/cca.md): 110 devices, 644 blocks (1,904 vol), **18 gt** | 8-bit binary CCA: **6 gt** synced (630 vol); 32-bit hex: **10 gt** synced (1,080 vol) | Hexwire CCA beats ripple (46 → 18 gt) but trails hand-tuned human CCAs |
 | Small ops & 4-op ALU | [4-op hex ALU](docs/alu.md): **5–6 cmp**, 36–39 blocks, **6 gt**; `max`/`mux`/`range`: 1–5 cmp, **2–6 gt** | 8-bit binary ALUs: 92+ devices, 931+ vol, **6 gt** synced (`ADD`/`AND`/`XOR`/`NAND`) | Hexwire shines on compact analog ops, filters, and saturating 4-op ALUs |
-| Multipliers & XOR | [8-bit multiplier](docs/language.md#two-8-bit-inputs): 90,732 blocks, **1,478 gt**; 4-bit XOR ROM: 11,038 blocks | 8×8→16 multipliers: **1,556–1,834 blocks**, **44–50 gt** synced | ROM fallback loses badly (~50× larger, ~30× slower); storage/decoders also missing |
+| Multipliers & XOR | [8-bit multiplier](docs/language.md#two-8-bit-inputs): 90,732 blocks, **1,478 gt**; [4-bit XOR](docs/synthesis.md#vanilla-java-2641): 58 devices, 294 blocks, **36 gt** | 8×8→16 multipliers: **1,556–1,834 blocks**, **44–50 gt** synced | Multiplication still falls back to a ROM and loses badly (~50× larger, ~30× slower); storage/decoders also missing |
 
 ## Documentation
 

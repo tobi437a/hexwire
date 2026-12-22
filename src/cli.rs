@@ -217,6 +217,12 @@ pub(crate) fn run_design(
     } else {
         println!("{d}");
     }
+    if synthesis::is_table(&d) && !options.rom {
+        eprintln!(
+            "Warning: no compact circuit was found, so this is a lookup table with {} devices. Try fewer constraints, another formula, or one output at a time.",
+            d.devices
+        );
+    }
     let pads = names
         .iter()
         .enumerate()

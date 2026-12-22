@@ -59,18 +59,108 @@ fn inventory(entity: Option<&Map>) -> Result<u8, String> {
     })
 }
 
-fn block(cell: &Cell, id: &str) -> Result<Option<Block>, String> {
+enum Kind {
+    Air,
+    Known(Block),
+    Unknown,
+}
+
+// Full opaque cubes that conduct power and hold components. Anything with
+// gravity, a block entity or its own redstone behavior stays out.
+fn conducts(id: &str) -> bool {
+    if matches!(id, "chiseled_bookshelf" | "melon_stem" | "pumpkin_stem")
+        || id.starts_with("attached_")
+    {
+        return false;
+    }
+    const FAMILIES: &[&str] = &[
+        "stone",
+        "granite",
+        "diorite",
+        "andesite",
+        "deepslate",
+        "tuff",
+        "calcite",
+        "basalt",
+        "blackstone",
+        "sandstone",
+        "red_sandstone",
+        "prismarine",
+        "dark_prismarine",
+        "netherrack",
+        "end_stone",
+        "obsidian",
+        "bedrock",
+        "dirt",
+        "coarse_dirt",
+        "grass_block",
+        "clay",
+        "packed_mud",
+        "purpur_block",
+        "purpur_pillar",
+        "quartz_block",
+        "quartz",
+        "quartz_pillar",
+        "bone_block",
+        "bookshelf",
+        "hay_block",
+        "melon",
+        "pumpkin",
+        "note_block",
+        "redstone_lamp",
+        "snow_block",
+        "terracotta",
+        "cobblestone",
+        "mossy_cobblestone",
+        "cobbled_deepslate",
+        "bricks",
+    ];
+    let bare = [
+        "smooth_",
+        "polished_",
+        "cut_",
+        "chiseled_",
+        "cracked_",
+        "mossy_",
+    ]
+    .iter()
+    .fold(id, |id, p| id.strip_prefix(p).unwrap_or(id));
+    FAMILIES.contains(&id)
+        || FAMILIES.contains(&bare)
+        || matches!(
+            id,
+            "gold_block"
+                | "iron_block"
+                | "diamond_block"
+                | "emerald_block"
+                | "lapis_block"
+                | "coal_block"
+                | "netherite_block"
+        )
+        || [
+            "_concrete",
+            "_wool",
+            "_planks",
+            "_terracotta",
+            "_bricks",
+            "_log",
+            "_wood",
+            "_stem",
+            "_hyphae",
+        ]
+        .iter()
+        .any(|end| id.ends_with(end))
+}
+
+fn block(cell: &Cell, id: &str) -> Result<Kind, String> {
     let props = cell.state.get("Properties").map(map).transpose()?;
     let prop = |k: &str| props.and_then(|m| m.get(k)).and_then(Value::as_str);
     let facing = || Dir::parse(prop("facing").ok_or("missing facing")?);
     if prop("waterlogged") == Some("true") || prop("locked") == Some("true") {
         return Err("waterlogged blocks and locked repeaters are unsupported".into());
     }
-    if cell.entity.is_some() && !matches!(id, "barrel" | "comparator") {
-        return Err(format!("unexpected block entity on {id}"));
-    }
-    Ok(Some(match id {
-        "air" | "cave_air" => return Ok(None),
+    Ok(Kind::Known(match id {
+        "air" | "cave_air" | "void_air" | "structure_void" => return Ok(Kind::Air),
         "redstone_wire" => Wire,
         "comparator" => Comparator(
             facing()?,
@@ -99,37 +189,41 @@ fn block(cell: &Cell, id: &str) -> Result<Option<Block>, String> {
         "redstone_block" => Source(FULL),
         "composter" if prop("level") == Some("1") => Source(ONE),
         "barrel" => Barrel(inventory(cell.entity)?),
-        "glass" => Glass,
-        "stone_slab" | "smooth_stone_slab" if prop("type") == Some("top") => TopSlab,
-        "gold_block" | "iron_block" | "smooth_stone" | "stone" | "cobblestone" | "stone_bricks"
-        | "quartz_block" | "dirt" | "deepslate" | "terracotta" => Solid,
-        s if s.ends_with("_concrete")
-            || s.ends_with("_wool")
-            || s.ends_with("_planks")
-            || s.ends_with("_terracotta") =>
-        {
-            Solid
-        }
+        "glass" | "tinted_glass" | "glowstone" => Glass,
         s if s.ends_with("_stained_glass") => Glass,
-        _ => return Err(format!("unsupported block minecraft:{id}")),
+        s if s.ends_with("_slab") && prop("type") == Some("top") => TopSlab,
+        s if s.ends_with("_slab") && prop("type") == Some("double") => Solid,
+        s if conducts(s) => Solid,
+        _ => return Ok(Kind::Unknown),
     }))
 }
 
 pub struct Board {
     pub layout: Layout,
-    #[cfg(not(target_arch = "wasm32"))]
     pub materials: BTreeMap<String, usize>,
-    #[cfg(not(target_arch = "wasm32"))]
     pub ports: Ports,
+    pub notes: Vec<String>,
 }
 
-impl Board {
-    pub fn read(file: &file::File, manual: &Ports) -> Result<Self, String> {
+/// Blocks and whatever ports could be found. A missing or ambiguous port is
+/// a `problem` rather than a failure, so an editor can ask for the rest.
+pub struct Scan {
+    pub layout: Layout,
+    pub materials: BTreeMap<String, usize>,
+    pub ports: Ports,
+    pub notes: Vec<String>,
+    pub problem: Option<String>,
+}
+
+impl Scan {
+    pub fn new(file: &file::File, manual: &Ports) -> Result<Self, String> {
         let cells = file.cells()?;
         let mut layout = Layout::default();
-        #[cfg(not(target_arch = "wasm32"))]
         let mut materials = BTreeMap::new();
         let mut ports = manual.clone();
+        let mut notes = vec![];
+        let mut problem = None;
+        let mut unknown = BTreeMap::<&str, (usize, Pos)>::new();
         let mut empty = vec![];
         let mut dust = vec![];
         let mut order: Vec<_> = cells.keys().copied().collect();
@@ -137,13 +231,15 @@ impl Board {
         for p in order {
             let cell = &cells[&p];
             let id = name(cell)?;
-            let Some(b) = block(cell, id).map_err(|why| format!("{p:?}: {why}"))? else {
-                continue;
+            let b = match block(cell, id).map_err(|why| format!("{p:?}: {why}"))? {
+                Kind::Air => continue,
+                Kind::Unknown => {
+                    unknown.entry(id).or_insert((0, p)).0 += 1;
+                    continue;
+                }
+                Kind::Known(b) => b,
             };
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                *materials.entry(id.to_string()).or_default() += 1;
-            }
+            *materials.entry(id.to_string()).or_default() += 1;
             let floor = cells.get(&p.below()).map(name).transpose()?;
             if b == Wire {
                 dust.push(p);
@@ -160,21 +256,36 @@ impl Board {
                     _ => None,
                 };
                 if let Some(k) = key {
-                    ports.add(k, p)?;
+                    if let Err(why) = ports.add(k, p) {
+                        problem.get_or_insert(why);
+                    }
                 } else if b == Barrel(0) {
                     empty.push(p);
                 }
             }
             layout.0.push((p, b));
         }
-        if ports.inputs.is_empty() && !empty.is_empty() {
-            if empty.len() > 2 {
-                return Err("ambiguous barrel inputs, supply --input NAME=X,Y,Z".into());
-            }
+        if !unknown.is_empty() {
+            let list: Vec<_> = unknown
+                .iter()
+                .map(|(id, (n, p))| format!("minecraft:{id} ({n}, first at {p:?})"))
+                .collect();
+            let hint = if unknown.keys().any(|id| {
+                *id == "lever" || id.ends_with("_button") || id.ends_with("_pressure_plate")
+            }) {
+                ". Remove levers and buttons, then mark the block they power as the input"
+            } else {
+                ""
+            };
+            return Err(format!("unsupported block {}{hint}", list.join(", ")));
+        }
+        if ports.inputs.is_empty() && empty.len() > 2 {
+            problem.get_or_insert("ambiguous barrel inputs, supply --input NAME=X,Y,Z".into());
+        } else if ports.inputs.is_empty() && !empty.is_empty() {
             for (k, p) in [A, B].into_iter().zip(empty) {
                 ports.add(k, p)?;
             }
-            println!("Inferred inputs from empty barrels in scan order.");
+            notes.push("Inferred inputs from empty barrels in scan order.".into());
         }
         if ports.outputs.is_empty() {
             let grid = Grid::new(&layout)?;
@@ -204,15 +315,40 @@ impl Board {
                     drivers == 1
                 })
                 .collect();
-            let [p] = ends[..] else {
-                return Err("missing or ambiguous dust outputs, supply --pad X,Y,Z".into());
-            };
-            ports.outputs.insert(p);
-            println!("Inferred output from a terminal dust wire.");
+            if let [p] = ends[..] {
+                ports.outputs.insert(p);
+                notes.push("Inferred output from a terminal dust wire.".into());
+            } else {
+                problem
+                    .get_or_insert("missing or ambiguous dust outputs, supply --pad X,Y,Z".into());
+            }
         }
         if ports.outputs.len() > 2 {
-            return Err("expected one or two output pads".into());
+            problem.get_or_insert("expected one or two output pads".into());
         }
+        Ok(Self {
+            layout,
+            materials,
+            ports,
+            notes,
+            problem,
+        })
+    }
+}
+
+impl Board {
+    pub fn read(file: &file::File, manual: &Ports) -> Result<Self, String> {
+        let Scan {
+            mut layout,
+            materials,
+            ports,
+            notes,
+            problem,
+        } = Scan::new(file, manual)?;
+        if let Some(why) = problem {
+            return Err(why);
+        }
+        let cells = file.cells()?;
         let mut marked = 0;
         for (p, b) in &mut layout.0 {
             if let Some((&k, _)) = ports.inputs.iter().find(|&(_, q)| q == p) {
@@ -270,10 +406,9 @@ impl Board {
         }
         Ok(Self {
             layout,
-            #[cfg(not(target_arch = "wasm32"))]
             materials,
-            #[cfg(not(target_arch = "wasm32"))]
             ports,
+            notes,
         })
     }
 }

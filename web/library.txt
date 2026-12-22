@@ -1,6 +1,6 @@
 # Title | Behavior | Output specs (@ = .hex table) | Benchmark fixtures, preferred first
 Sorter | O1 gives the smaller input and O2 gives the larger one. | min max | sort auto_wire_sort wire_sort
-Half adder | O1 gives (A + B) mod 16. O2 lights for a carry. | wrap carry | spatial_adder adder compact_adder fast_adder low_adder
+Half adder | O1 gives (A + B) mod 16. O2 lights for a carry. | wrap carry | spatial_adder adder compact_adder fast_adder low_adder wire_adder
 Full adder | Adds A, B and one if C is on. O1 gives the low digit and O2 the carry. | full-sum full-carry | stack_full_adder full_adder low_stack_full_adder low_full_adder wire_full_adder flow_full_adder
 Half subtractor | O1 gives (A − B) mod 16. O2 lights for a borrow. | wrap-sub borrow | shallow_subtractor subtractor compact_subtractor wire_subtractor
 Full subtractor | Subtracts B and the borrow bit C from A. O1 gives the low digit and O2 the borrow. | full-diff full-borrow | stack_full_subtractor full_subtractor low_stack_full_subtractor wire_full_subtractor
@@ -26,3 +26,7 @@ Add or subtract | With C off, subtract B from A. With C on, add. Both clamp to 0
 Wrapping arithmetic | With C off, add. With C on, subtract. Wraps modulo 16. | @select_wrap | select_wrap
 Selectable difference | With C off, subtract down to zero. With C on, take the absolute difference. | @select_abs | select_abs
 Min or max | With C off, pass the weaker signal. With C on, pass the stronger one. | @select_min | select_min
+Wrapping sum | Gives (A + B) mod 16 without a carry pad. | wrap | wire_wrap
+Bitwise AND | Keeps the binary bits that A and B share. 12 and 10 give 8. | and | bit_and
+Bitwise OR | Combines the binary bits of A and B. 12 and 10 give 14. | or | bit_or
+Bitwise XOR | Keeps the binary bits where A and B differ. 12 and 10 give 6. | xor | bit_xor
